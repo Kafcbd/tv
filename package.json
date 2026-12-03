@@ -1,6 +1,6 @@
 {
   "name": "nuvio-magyar-http",
-  "version": "2.7.0",
+  "version": "2.7.2",
   "description": "Magyar HTTP Streaming Addon Nuvio & Stremio kliensekhez (magyar filmek, sorozatok, feliratok & Élő TV EPG)",
   "main": "server.js",
   "scripts": {
