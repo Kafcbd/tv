@@ -337,10 +337,148 @@ async function scrapeOnianime(meta) {
   return streams;
 }
 
+/**
+ * Build a Stremio/Nuvio catalog meta preview from an OniAnime anime object.
+ * Uses title: IDs so existing getMediaMeta + scrapeOnianime work without extra prefixes.
+ */
+function animeToMeta(anime, { episode = null, descriptionSuffix = '' } = {}) {
+  if (!anime) return null;
+  const name = anime.eng_name || anime.name || anime.slug || 'Anime';
+  const titleId = `title:${encodeURIComponent(name).replace(/%20/g, '+')}`;
+  let id = titleId;
+  if (episode != null && !isNaN(parseInt(episode, 10))) {
+    id = `${titleId}:1:${parseInt(episode, 10)}`;
+  }
+
+  const progress = anime.progress;
+  const part = progress && progress.part != null ? parseInt(progress.part, 10) : null;
+  const descParts = [];
+  if (anime.description) descParts.push(String(anime.description).slice(0, 280));
+  if (part) descParts.push(`Folytatás: ${part}. rész`);
+  if (descriptionSuffix) descParts.push(descriptionSuffix);
+
+  const meta = {
+    id,
+    name,
+    type: 'series',
+    poster: anime.image || anime.poster || null,
+    background: anime.image || null,
+    description: descParts.filter(Boolean).join('\n\n') || undefined,
+    releaseInfo: anime.release_year
+      ? String(anime.release_year)
+      : anime.status || 'Anime',
+    genres: Array.isArray(anime.tags) ? anime.tags : undefined,
+    posterShape: 'poster'
+  };
+
+  if (part && !episode) {
+    meta.behaviorHints = {
+      defaultVideoId: `${titleId}:1:${part}`
+    };
+  } else if (episode != null) {
+    meta.behaviorHints = {
+      defaultVideoId: id
+    };
+  }
+
+  return meta;
+}
+
+/** Continue watching (logged-in): /api/continue */
+async function fetchContinueCatalog() {
+  const cookie = await login(false);
+  if (!cookie) return [];
+  const data = await apiGet('/api/continue', cookie);
+  const list = Array.isArray(data) ? data : [];
+  return list
+    .map((a) =>
+      animeToMeta(a, {
+        episode: a.progress && a.progress.part,
+        descriptionSuffix: '📺 OniAnime – folytatás'
+      })
+    )
+    .filter(Boolean);
+}
+
+/** Watch history (logged-in): /api/users/me/history */
+async function fetchHistoryCatalog() {
+  const cookie = await login(false);
+  if (!cookie) return [];
+  const data = await apiGet('/api/users/me/history', cookie);
+  const items = data?.items || (Array.isArray(data) ? data : []);
+  return items
+    .map((a) => animeToMeta(a, { descriptionSuffix: '📜 OniAnime – korábban nézett' }))
+    .filter(Boolean);
+}
+
+/** Favourites (logged-in): ids → /api/anime/{id} */
+async function fetchFavouritesCatalog() {
+  const cookie = await login(false);
+  if (!cookie) return [];
+  const data = await apiGet('/api/users/me/favourites', cookie);
+  const ids = data?.ids || [];
+  if (!ids.length) return [];
+  const metas = await Promise.all(
+    ids.slice(0, 30).map(async (id) => {
+      const anime = await apiGet(`/api/anime/${id}`, cookie);
+      return animeToMeta(anime, { descriptionSuffix: '⭐ OniAnime – kedvenc' });
+    })
+  );
+  return metas.filter(Boolean);
+}
+
+/** Popular from public catalog, sorted by watched count */
+async function fetchPopularCatalog(limit = 40) {
+  const animes = await getCatalog();
+  const sorted = [...animes].sort(
+    (a, b) => (b.watched || 0) - (a.watched || 0)
+  );
+  return sorted
+    .slice(0, limit)
+    .map((a) => animeToMeta(a, { descriptionSuffix: '🔥 OniAnime – népszerű' }))
+    .filter(Boolean);
+}
+
+/**
+ * Router for OniAnime catalog shelves (used from searchCatalog / fetchCatalogItems).
+ */
+async function fetchOnianimeCatalogItems(catalogId, { search = '' } = {}) {
+  const q = String(search || '').trim().toLowerCase();
+  let items = [];
+  switch (catalogId) {
+    case 'hu-onianime-continue':
+      items = await fetchContinueCatalog();
+      break;
+    case 'hu-onianime-history':
+      items = await fetchHistoryCatalog();
+      break;
+    case 'hu-onianime-favourites':
+      items = await fetchFavouritesCatalog();
+      break;
+    case 'hu-onianime-popular':
+      items = await fetchPopularCatalog(50);
+      break;
+    default:
+      items = [];
+  }
+  if (!q) return items;
+  return items.filter(
+    (m) =>
+      normalize(m.name).includes(normalize(q)) ||
+      normalize(m.description || '').includes(normalize(q))
+  );
+}
+
 module.exports = {
   scrapeOnianime,
   login,
   findAnime,
   getCatalog,
-  fetchParts
+  fetchParts,
+  animeToMeta,
+  fetchContinueCatalog,
+  fetchHistoryCatalog,
+  fetchFavouritesCatalog,
+  fetchPopularCatalog,
+  fetchOnianimeCatalogItems
 };
