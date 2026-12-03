@@ -2,6 +2,7 @@
  * Hungarian Catalog & Search Engine for Nuvio & Stremio
  * Enables direct searching and browsing for Hungarian titles (e.g. "Magyar népmesék", "Bosszúállók").
  */
+const { fetchOnianimeCatalogItems } = require('./scrapers/onianime');
 
 const { getMediaMeta } = require('./utils/meta');
 const {
