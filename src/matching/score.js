@@ -102,12 +102,11 @@ function scoreMatch(meta, stream) {
 
   const titleScore = Math.round(bestTitleScore * 100);
 
-  // Keep title and verification evidence on the same 100-point scale.
-  // An unverified stream receives the title component only (max 85 points);
-  // a positively verified stream receives the remaining 15-point bonus.
-  const score = Math.round(
-    titleScore * 0.85 + (stream.yearVerified === true ? 15 : 0)
-  );
+  // Verification may improve an imperfect title match, but never exceed 100.
+  // Exact title matches already have the maximum score.
+  const score = stream.yearVerified === true
+    ? Math.round(Math.min(100, titleScore * 0.85 + 15))
+    : titleScore;
 
   return {
     score,
