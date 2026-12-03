@@ -62,12 +62,12 @@ test("Ellenőrzött évszám előnyt ad", () => {
   const meta = { hungarianTitle: "A sötét lovag" };
 
   const verified = scoreMatch(meta, {
-    title: "A sötét lovag",
+    title: "A sötét lovag (2008)",
     yearVerified: true
   });
 
   const unverified = scoreMatch(meta, {
-    title: "A sötét lovag"
+    title: "A sötét lovag (2008)"
   });
 
   assert.ok(verified.score > unverified.score);
