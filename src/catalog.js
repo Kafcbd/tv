@@ -277,7 +277,14 @@ async function executeMultiSourceSearch(type, query) {
       }
     }
   }
-
+// OniAnime personal + popular shelves
+    if (catalogId && catalogId.startsWith('hu-onianime-')) {
+      return fetchOnianimeCatalogItems(catalogId, {
+        search: trimmedQuery,
+        skip: skipNum
+      });
+    }
+  
   // Match across all 490+ MédiaKlikk shows, series, and archive programs
   try {
     const allPrograms = getMediaKlikkPrograms();
