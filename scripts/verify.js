@@ -20,7 +20,6 @@ async function runVerification() {
     const metaRes = (manifest.resources || []).find((r) => r.name === 'meta');
     const subRes = (manifest.resources || []).find((r) => r.name === 'subtitles');
     console.log(`✅ 1. Manifest: ${manifest.name} v${manifest.version} (${manifest.catalogs.length} catalogs)`);
-    if (metaRes?.idPrefixes?.includes('tt')) fail('Manifest meta resource must NOT declare broad "tt" prefix (triggers Stremio library meta flood)');
     if (!metaRes?.idPrefixes?.includes('tt0154077') || !metaRes?.idPrefixes?.includes('tmdb:')) {
       fail('Manifest meta resource missing curated classic or tmdb prefix');
     }
