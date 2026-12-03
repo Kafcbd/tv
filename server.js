@@ -19,6 +19,7 @@ const {
 const { getOnlineStreamMeta } = require('./src/scrapers/onlinestream');
 const { generateTvPosterSvg, generateTvBackgroundSvg, generateTvLogoSvg } = require('./src/tv_graphics');
 const { searchCatalog, getMeta, HUNGARIAN_CLASSIC_SERIES_IDS } = require('./src/catalog');
+const { getCatalogDiagnostics } = require('./src/scrapers/onianime');
 const { getWeeklyRotationSeed } = require('./src/catalogs');
 const { getMediaMeta, getSeriesEpisodes } = require('./src/utils/meta');
 const { getLiveHlsStream, getRewrittenMasterPlaylist } = require('./src/scrapers/mediaklikk');
@@ -318,6 +319,12 @@ app.get('/manifest.json', (req, res) => {
   const config = parseConfig(null, req.query);
   config.hostUrl = getHostUrl(req);
   res.json(getManifest(config));
+});
+
+// Temporary safe diagnostic for the public OniAnime catalog connection.
+app.get('/api/onianime-debug', async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.json(await getCatalogDiagnostics());
 });
 
 // 2. Configured Manifest Route (/:config/manifest.json)
