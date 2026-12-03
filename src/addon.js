@@ -395,11 +395,11 @@ function getManifest(config = {}) {
   });
 
   const cdnBase = getCdnPublicBaseUrl();
-  const logoUrl = rewriteStaticAssetUrl(`${hostUrl}/logo.png?v=2.7.0`, cdnBase);
+  const logoUrl = rewriteStaticAssetUrl(`${hostUrl}/logo.png?v=2.7.1`, cdnBase);
 
   return {
     id: 'org.nuvio.magyar.http',
-    version: '2.7.0',
+    version: '2.7.1',
     name,
     description: desc,
     logo: logoUrl,
