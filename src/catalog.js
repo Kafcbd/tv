@@ -876,6 +876,115 @@ async function fetchMetaUncached(type, id, baseHost) {
     };
   }
 
+  // Handle synthetic title: IDs (OniAnime catalogs and generic title search)
+  // Formats: title:Name | title:Name:season:episode
+  if (id.startsWith('title:')) {
+    const rest = id.slice('title:'.length);
+    const parts = rest.split(':');
+    let titleRaw = parts[0] || '';
+    try {
+      titleRaw = decodeURIComponent(titleRaw.replace(/\+/g, ' '));
+    } catch (e) {
+      titleRaw = titleRaw.replace(/\+/g, ' ');
+    }
+    let season = 1;
+    let focusEpisode = null;
+    if (parts.length >= 3 && /^\d+$/.test(parts[1]) && /^\d+$/.test(parts[2])) {
+      season = parseInt(parts[1], 10) || 1;
+      focusEpisode = parseInt(parts[2], 10) || null;
+    }
+
+    let poster = null;
+    let description = '';
+    let releaseInfo = '';
+    let videos = [];
+    let defaultVideoId = id;
+
+    try {
+      const { findAnime } = require('./scrapers/onianime');
+      const anime = await findAnime({
+        englishTitle: titleRaw,
+        hungarianTitle: titleRaw,
+        title: titleRaw,
+        type: 'series'
+      });
+      if (anime) {
+        poster = anime.image || poster;
+        description = anime.description || description;
+        releaseInfo = anime.release_year
+          ? String(anime.release_year)
+          : anime.status || releaseInfo;
+        const slugOrId = anime.slug || anime.id;
+        if (slugOrId) {
+          const epRes = await fetch(
+            `https://onianime.hu/api/anime/${encodeURIComponent(slugOrId)}/episodes`,
+            {
+              headers: { Accept: 'application/json', 'User-Agent': 'Mozilla/5.0' },
+              signal: AbortSignal.timeout(12000)
+            }
+          )
+            .then((r) => (r.ok ? r.json() : null))
+            .catch(() => null);
+          const episodes = epRes?.episodes || [];
+          if (episodes.length) {
+            const titleEnc = encodeURIComponent(titleRaw).replace(/%20/g, '+');
+            videos = episodes.map((e) => {
+              const epNum = Math.max(1, Number(e.ep) || 1);
+              return {
+                id: `title:${titleEnc}:1:${epNum}`,
+                title: String(e.title || `${epNum}. rész`),
+                season: 1,
+                episode: epNum,
+                released:
+                  e.air_date ||
+                  e.createdAt ||
+                  new Date(Date.UTC(2017, 0, Math.min(28, epNum))).toISOString(),
+                overview: String(e.description || ''),
+                thumbnail: String(e.thumbnail || anime.image || '')
+              };
+            });
+            if (focusEpisode) {
+              defaultVideoId = `title:${titleEnc}:1:${focusEpisode}`;
+            } else if (videos[0]) {
+              defaultVideoId = videos[0].id;
+            }
+          }
+        }
+      }
+    } catch (e) {}
+
+    if (!videos.length) {
+      // Fallback: single synthetic episode so the detail page still opens
+      const ep = focusEpisode || 1;
+      const vid = `title:${encodeURIComponent(titleRaw).replace(/%20/g, '+')}:1:${ep}`;
+      videos = [{
+        id: vid,
+        title: `${ep}. rész`,
+        season: 1,
+        episode: ep,
+        released: new Date().toISOString()
+      }];
+      defaultVideoId = vid;
+    }
+
+    return {
+      meta: {
+        id: `title:${encodeURIComponent(titleRaw).replace(/%20/g, '+')}`,
+        type: 'series',
+        name: titleRaw,
+        poster,
+        background: poster,
+        description: description || `${titleRaw} (OniAnime / title meta)`,
+        releaseInfo: releaseInfo || 'Anime',
+        genres: ['Anime'],
+        videos,
+        behaviorHints: {
+          defaultVideoId
+        }
+      }
+    };
+  }
+
   // Handle NetMozi items
   if (id.startsWith('netmozi:')) {
     if (id.startsWith('netmozi:series:')) {
