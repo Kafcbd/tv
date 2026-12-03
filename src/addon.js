@@ -367,6 +367,7 @@ function getManifest(config = {}) {
       types: ['movie', 'series', 'tv', 'channel'],
       idPrefixes: [
         'tt',
+        'title:',
         'onlinestream-live-',
         'mediaklikk-live-',
         'mediaklikk:',
@@ -407,7 +408,15 @@ function getManifest(config = {}) {
     resources,
     types: ['movie', 'series', 'tv', 'channel'],
     idPrefixes: supportedIdPrefixes,
-    catalogs: getEnabledManifestCatalogs(config.catalogs),
+    // Keep OniAnime shelves visible for existing saved addon configurations too.
+    catalogs: getEnabledManifestCatalogs([
+      ...new Set([...(config.catalogs || DEFAULT_CONFIG.catalogs),
+        'hu-onianime-continue',
+        'hu-onianime-history',
+        'hu-onianime-favourites',
+        'hu-onianime-popular'
+      ])
+    ]),
     behaviorHints: {
       configurable: true,
       configurationRequired: false
