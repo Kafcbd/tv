@@ -1,3 +1,4 @@
+```javascript
 const { getMediaMeta } = require('./utils/meta');
 const { searchCatalog, getMeta, HUNGARIAN_CLASSIC_SERIES_IDS } = require('./catalog');
 const { CATALOG_DEFINITIONS, getEnabledManifestCatalogs } = require('./catalogs');
@@ -367,6 +368,7 @@ function getManifest(config = {}) {
       name: 'meta',
       types: ['movie', 'series', 'tv', 'channel'],
       idPrefixes: [
+        'tt',
         'onlinestream-live-',
         'mediaklikk-live-',
         'mediaklikk:',
@@ -699,3 +701,4 @@ module.exports = {
   rewriteStaticAssetUrl,
   rewriteMetaMediaUrls
 };
+```
