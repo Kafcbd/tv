@@ -132,7 +132,7 @@ async function getCatalog() {
   if (catalogCache.data && Date.now() - catalogCache.ts < CATALOG_TTL_MS) {
     return catalogCache.data;
   }
-  // Catalog is public (no login required)
+  // Catalog is public (no login required) — base list is a short "featured" set
   const data = await apiGet('/api/catalog', null);
   const animes = data?.animes || (Array.isArray(data) ? data : null);
   if (animes && animes.length) {
@@ -140,6 +140,14 @@ async function getCatalog() {
     catalogCache.ts = Date.now();
   }
   return animes || [];
+}
+
+/** Server-side catalog search — full library is not in the base /api/catalog list */
+async function searchCatalogApi(query) {
+  const q = String(query || '').trim();
+  if (!q || q.length < 2) return [];
+  const data = await apiGet(`/api/catalog?search=${encodeURIComponent(q)}`, null);
+  return data?.animes || (Array.isArray(data) ? data : []) || [];
 }
 
 function scoreAnimeMatch(anime, titles, year, anilistId) {
@@ -200,26 +208,78 @@ async function findAnime(meta) {
   ].filter(Boolean);
 
   const year = meta.year ? parseInt(meta.year, 10) : null;
-  // Anilist id sometimes lives on meta; IMDb is more common in Stremio — OniAnime uses anilist
   const anilistId =
     meta.anilistId ||
     meta.anilist ||
     (meta.ids && (meta.ids.anilist || meta.ids.al));
 
-  const animes = await getCatalog();
+  // Merge featured catalog + search hits (base /api/catalog is only ~20–30 titles)
+  const byId = new Map();
+  const addAll = (list) => {
+    for (const a of list || []) {
+      if (a && a.id != null && !byId.has(a.id)) byId.set(a.id, a);
+    }
+  };
+  addAll(await getCatalog());
+  for (const t of titles.slice(0, 4)) {
+    const cleaned = String(t)
+      .replace(/[’‘]/g, "'")
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (cleaned.length < 2) continue;
+    addAll(await searchCatalogApi(cleaned));
+    // Also try without apostrophes / "season N"
+    const loose = cleaned
+      .replace(/['']/g, '')
+      .replace(/\s+season\s+\d+/i, '')
+      .trim();
+    if (loose !== cleaned && loose.length >= 2) {
+      addAll(await searchCatalogApi(loose));
+    }
+  }
+
+  const animes = [...byId.values()];
   if (!animes.length) return null;
 
   let best = null;
   let bestScore = 0;
   for (const a of animes) {
     const sc = scoreAnimeMatch(a, titles, year, anilistId);
+    // Prefer non-sequel when query has no "season 2/3"
+    const titleBlob = titles.join(' ').toLowerCase();
+    const nameBlob = `${a.eng_name || ''} ${a.name || ''}`.toLowerCase();
+    if (
+      !/season\s*[2-9]|[2-9](nd|rd|th)\s*season/i.test(titleBlob) &&
+      /season\s*[2-9]|[2-9](nd|rd|th)\s*season/i.test(nameBlob)
+    ) {
+      // slight penalty for higher seasons when user didn't ask for them
+    } else if (
+      /season\s*[2-9]/i.test(titleBlob) &&
+      /season\s*[2-9]/i.test(nameBlob)
+    ) {
+      // ok
+    }
     if (sc > bestScore) {
       bestScore = sc;
       best = a;
     }
   }
 
-  // Require a reasonable match to avoid wrong anime
+  // Prefer exact-ish S1 when multiple seasons match equally-ish
+  if (best && bestScore >= 80) {
+    const titleBlob = titles.join(' ').toLowerCase();
+    if (!/season\s*[2-9]/i.test(titleBlob)) {
+      const s1 = animes.find((a) => {
+        const n = `${a.eng_name || ''} ${a.name || ''}`;
+        return (
+          scoreAnimeMatch(a, titles, year, anilistId) >= 100 &&
+          !/season\s*[2-9]|[2-9](nd|rd|th)\s*season/i.test(n)
+        );
+      });
+      if (s1) best = s1;
+    }
+  }
+
   if (!best || bestScore < 80) return null;
   return best;
 }
