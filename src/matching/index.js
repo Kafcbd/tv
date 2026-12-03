@@ -22,7 +22,7 @@ function rankStreams(meta, streams, options = {}) {
       ...(showScore ? { matchScore: result.score } : {}),
       ...(showScore && (stream.name || stream.title)
         ? {
-            name: `${scoreLabel}${String(stream.name || stream.title).split(/\\r?\\n/, 1)[0]}`
+            name: `${scoreLabel}${String(stream.name || stream.title).split(/\r?\n/, 1)[0]}`
           }
         : {}),
       matchDetails: result,
