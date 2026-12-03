@@ -1,5 +1,5 @@
 
-const { normalizeText, normalizeYear } = require("./normalize");
+const { normalizeText } = require("./normalize");
 
 function levenshteinDistance(a, b) {
   const matrix = Array.from(
@@ -45,6 +45,16 @@ function tokenSimilarity(a, b) {
   return (2 * common) / (wordsA.size + wordsB.size);
 }
 
+function cleanStreamTitle(value) {
+  return String(value || "")
+    .replace(/⚠️/g, "")
+    .replace(/\[Lehet nem jó a videó!\]/gi, "")
+    .replace(/FIGYELEM:.*$/gim, "")
+    .replace(/Közösségi feltöltés.*$/gim, "")
+    .replace(/nem ellenőrzött évszám\/feltöltés/gi, "")
+    .trim();
+}
+
 function compareTitles(a, b) {
   const titleA = normalizeText(a);
   const titleB = normalizeText(b);
@@ -67,8 +77,8 @@ function scoreMatch(meta, stream) {
   ].filter(Boolean);
 
   const streamTitles = [
-    stream.title,
-    stream.name
+    cleanStreamTitle(stream.title),
+    cleanStreamTitle(stream.name)
   ].filter(Boolean);
 
   if (!metadataTitles.length || !streamTitles.length) {
@@ -91,26 +101,26 @@ function scoreMatch(meta, stream) {
     }
   }
 
-  const metadataYear = normalizeYear(meta.year);
-  const streamYear = normalizeYear(stream.year);
+  const titleScore = Math.round(bestTitleScore * 100);
 
   let yearScore = null;
+  let score;
 
-  if (metadataYear && streamYear) {
-    yearScore = metadataYear === streamYear ? 100 : 0;
-  }
-
-  let score = bestTitleScore * 100;
-
-  if (yearScore !== null) {
-    score = score * 0.85 + yearScore * 0.15;
+  if (stream.yearVerified === true) {
+    yearScore = 100;
+    score = bestTitleScore * 85 + 15;
+  } else if (stream.yearVerified === false) {
+    yearScore = 0;
+    score = bestTitleScore * 85;
+  } else {
+    score = bestTitleScore * 100;
   }
 
   score = Math.round(score);
 
   return {
     score,
-    titleScore: Math.round(bestTitleScore * 100),
+    titleScore,
     yearScore,
     matched: score >= 65
   };
