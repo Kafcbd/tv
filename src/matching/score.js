@@ -1,5 +1,5 @@
 
-const { normalizeText } = require("./normalize");
+const { normalizeText, normalizeYear } = require("./normalize");
 
 function levenshteinDistance(a, b) {
   const matrix = Array.from(
@@ -107,18 +107,27 @@ function scoreMatch(meta, stream) {
 
   // Verification may improve an imperfect title match, but never exceed 100.
   // Exact title matches already have the maximum score.
-  const score = stream.yearVerified === true
+  const targetYear = normalizeYear(meta.year);
+  const hasVerifiedMovieYear = Boolean(
+    targetYear &&
+    !meta.season &&
+    stream.yearVerified === true
+  );
+
+  const score = hasVerifiedMovieYear
     ? Math.round(Math.min(100, titleScore * 0.85 + 15))
     : titleScore;
 
   return {
     score,
     titleScore,
-    yearScore: stream.yearVerified === true
-      ? 100
-      : stream.yearVerified === false
-        ? 0
-        : null,
+    yearScore: !targetYear || meta.season
+      ? null
+      : stream.yearVerified === true
+        ? 100
+        : stream.yearVerified === false
+          ? 0
+          : null,
     matched: score >= 65
   };
 }
