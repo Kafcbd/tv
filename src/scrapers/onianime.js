@@ -1,0 +1,346 @@
+/**
+ * OniAnime.hu scraper
+ * Login-based session → public catalog/episodes → authenticated /parts stream API.
+ *
+ * Env (required for streams):
+ *   ONIANIME_USER
+ *   ONIANIME_PASS
+ *
+ * Streams are direct MP4 URLs from Indavideo (server=karks) and Videa (server=truecel).
+ */
+
+const BASE = 'https://onianime.hu';
+const UA =
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
+
+const SERVERS = [
+  { id: 'karks', label: 'Indavideo' },
+  { id: 'truecel', label: 'Videa' }
+];
+
+const TYPES = ['sub', 'dub'];
+
+/** @type {{ cookie: string, expiresAt: number } | null} */
+let sessionCache = null;
+const SESSION_TTL_MS = 6 * 60 * 60 * 1000; // 6h soft TTL; 401 forces re-login
+
+const catalogCache = { data: null, ts: 0 };
+const CATALOG_TTL_MS = 30 * 60 * 1000;
+
+function normalize(str) {
+  return String(str || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function getCredentials() {
+  const username = String(process.env.ONIANIME_USER || '').trim();
+  const password = String(process.env.ONIANIME_PASS || '').trim();
+  return { username, password };
+}
+
+function extractCookie(res) {
+  // Node fetch / undici may expose getSetCookie()
+  const list =
+    typeof res.headers.getSetCookie === 'function'
+      ? res.headers.getSetCookie()
+      : [];
+  if (list && list.length) {
+    return list
+      .map((c) => c.split(';')[0].trim())
+      .filter(Boolean)
+      .join('; ');
+  }
+  const raw = res.headers.get('set-cookie');
+  if (!raw) return '';
+  // Single header or comma-joined
+  return raw
+    .split(/,(?=\s*[^;=]+=[^;]+)/)
+    .map((c) => c.split(';')[0].trim())
+    .filter(Boolean)
+    .join('; ');
+}
+
+async function login(force = false) {
+  if (!force && sessionCache && sessionCache.expiresAt > Date.now()) {
+    return sessionCache.cookie;
+  }
+
+  const { username, password } = getCredentials();
+  if (!username || !password) {
+    return null;
+  }
+
+  const res = await fetch(`${BASE}/api/users/login`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+      'User-Agent': UA
+    },
+    body: JSON.stringify({ username, password }),
+    signal: AbortSignal.timeout(10000)
+  });
+
+  if (!res.ok) {
+    sessionCache = null;
+    return null;
+  }
+
+  const cookie = extractCookie(res);
+  if (!cookie) {
+    sessionCache = null;
+    return null;
+  }
+
+  sessionCache = {
+    cookie,
+    expiresAt: Date.now() + SESSION_TTL_MS
+  };
+  return cookie;
+}
+
+async function apiGet(path, cookie, retried = false) {
+  const res = await fetch(`${BASE}${path}`, {
+    headers: {
+      Accept: 'application/json',
+      'User-Agent': UA,
+      ...(cookie ? { Cookie: cookie } : {})
+    },
+    signal: AbortSignal.timeout(12000)
+  });
+
+  if (res.status === 401 && !retried) {
+    const fresh = await login(true);
+    if (!fresh) return null;
+    return apiGet(path, fresh, true);
+  }
+
+  if (!res.ok) return null;
+  try {
+    return await res.json();
+  } catch {
+    return null;
+  }
+}
+
+async function getCatalog() {
+  if (catalogCache.data && Date.now() - catalogCache.ts < CATALOG_TTL_MS) {
+    return catalogCache.data;
+  }
+  // Catalog is public (no login required)
+  const data = await apiGet('/api/catalog', null);
+  const animes = data?.animes || (Array.isArray(data) ? data : null);
+  if (animes && animes.length) {
+    catalogCache.data = animes;
+    catalogCache.ts = Date.now();
+  }
+  return animes || [];
+}
+
+function scoreAnimeMatch(anime, titles, year, anilistId) {
+  const aAnilist = String(anime.anilist || anime.anilist_id || '').replace(/\D/g, '');
+  if (anilistId && aAnilist && aAnilist === String(anilistId).replace(/\D/g, '')) {
+    return 1000;
+  }
+
+  const candidates = [
+    anime.eng_name,
+    anime.name,
+    anime.synonyms
+  ]
+    .filter(Boolean)
+    .join(' ')
+    .split(/[,;/|]/)
+    .map((s) => normalize(s))
+    .filter((s) => s.length >= 2);
+
+  const blob = normalize(
+    [anime.eng_name, anime.name, anime.synonyms].filter(Boolean).join(' ')
+  );
+
+  let best = 0;
+  for (const t of titles) {
+    const nt = normalize(t);
+    if (!nt || nt.length < 2) continue;
+    if (candidates.some((c) => c === nt)) {
+      best = Math.max(best, 200);
+      continue;
+    }
+    if (blob.includes(nt) || candidates.some((c) => c.includes(nt) || nt.includes(c))) {
+      best = Math.max(best, 120);
+    }
+    // token overlap for multi-word titles
+    const tw = nt.split(' ').filter((w) => w.length >= 3);
+    if (tw.length) {
+      const hits = tw.filter((w) => blob.includes(w)).length;
+      const ratio = hits / tw.length;
+      if (ratio >= 0.8) best = Math.max(best, Math.round(80 + ratio * 40));
+    }
+  }
+
+  if (year && anime.created_at) {
+    const y = parseInt(String(anime.created_at).slice(0, 4), 10);
+    if (!isNaN(y) && Math.abs(y - year) <= 1) best += 15;
+  }
+
+  return best;
+}
+
+async function findAnime(meta) {
+  const titles = [
+    meta.englishTitle,
+    meta.hungarianTitle,
+    meta.title,
+    meta.name
+  ].filter(Boolean);
+
+  const year = meta.year ? parseInt(meta.year, 10) : null;
+  // Anilist id sometimes lives on meta; IMDb is more common in Stremio — OniAnime uses anilist
+  const anilistId =
+    meta.anilistId ||
+    meta.anilist ||
+    (meta.ids && (meta.ids.anilist || meta.ids.al));
+
+  const animes = await getCatalog();
+  if (!animes.length) return null;
+
+  let best = null;
+  let bestScore = 0;
+  for (const a of animes) {
+    const sc = scoreAnimeMatch(a, titles, year, anilistId);
+    if (sc > bestScore) {
+      bestScore = sc;
+      best = a;
+    }
+  }
+
+  // Require a reasonable match to avoid wrong anime
+  if (!best || bestScore < 80) return null;
+  return best;
+}
+
+/**
+ * Absolute episode number for continuous series (e.g. Black Clover).
+ * If the site uses continuous numbering, season>1 maps via runtime estimate only
+ * when episode is already absolute; prefer meta.episode as site episode index.
+ */
+function resolveEpisodeNumber(meta) {
+  const ep = meta.episode != null ? parseInt(meta.episode, 10) : null;
+  if (ep == null || isNaN(ep)) return null;
+  // OniAnime episode lists are continuous absolute numbers for most long series.
+  // When season is provided and > 1, still use absolute episode if caller passes it;
+  // Stremio usually sends season+episode — we keep episode as-is and also try
+  // a simple offset only if needed later. Primary: episode field.
+  return ep;
+}
+
+async function fetchParts(slug, episode, type, server, cookie) {
+  const path =
+    `/api/anime/${encodeURIComponent(slug)}/parts` +
+    `?episode=${encodeURIComponent(episode)}` +
+    `&type=${encodeURIComponent(type)}` +
+    `&server=${encodeURIComponent(server)}`;
+  return apiGet(path, cookie);
+}
+
+/**
+ * Main scraper entry — same contract as other nuvio scrapers.
+ * @param {object} meta
+ * @returns {Promise<object[]>}
+ */
+async function scrapeOnianime(meta) {
+  const streams = [];
+  if (!meta) return streams;
+
+  // Movies: site is anime-series oriented; still allow if episode missing (treat as ep 1)
+  const isSeries = meta.type === 'series' || meta.season || meta.episode;
+  const episode = resolveEpisodeNumber(meta) || (isSeries ? null : 1);
+  if (episode == null) return streams;
+
+  const cookie = await login(false);
+  if (!cookie) {
+    // No credentials or login failed — cannot fetch streams
+    return streams;
+  }
+
+  const anime = await findAnime(meta);
+  if (!anime || !anime.slug) return streams;
+
+  const slug = anime.slug;
+  const titleLabel = anime.eng_name || anime.name || slug;
+
+  // Prefer sub, then dub; both servers
+  const tasks = [];
+  for (const type of TYPES) {
+    for (const server of SERVERS) {
+      tasks.push(
+        fetchParts(slug, episode, type, server.id, cookie).then((data) => ({
+          data,
+          type,
+          server
+        }))
+      );
+    }
+  }
+
+  const results = await Promise.all(tasks);
+  const seenUrls = new Set();
+
+  for (const { data, type, server } of results) {
+    const sources = data?.sources;
+    if (!Array.isArray(sources) || !sources.length) continue;
+
+    for (const src of sources) {
+      const url = src?.src || src?.url;
+      if (!url || typeof url !== 'string' || seenUrls.has(url)) continue;
+      seenUrls.add(url);
+
+      const label = String(src.label || '').toLowerCase();
+      let height = 0;
+      const m = label.match(/(\d{3,4})\s*p/);
+      if (m) height = parseInt(m[1], 10);
+      if (!height) {
+        const um = url.match(/(?:\/|_)(\d{3,4})p(?:\/|_|\.|\?)/i) || url.match(/[._-](\d{3,4})[._-]/);
+        if (um) height = parseInt(um[1], 10);
+      }
+      if (!height) height = 720;
+
+      const quality =
+        height >= 1080 ? '1080p' : height >= 720 ? '720p' : height >= 480 ? '480p' : '360p';
+      const qualLabel =
+        height >= 1080 ? '1080p FHD' : height >= 720 ? '720p HD' : `${height}p`;
+      const typeLabel = type === 'dub' ? 'Dub' : 'Felirat';
+
+      streams.push({
+        name: `[HU] OniAnime ${qualLabel}`,
+        title:
+          `${titleLabel} — E${episode} (${typeLabel})\n` +
+          `🇯🇵 OniAnime • ${server.label} • ${qualLabel}`,
+        url,
+        quality,
+        height,
+        source: 'onianime',
+        behaviorHints: {
+          bingeGroup: `hu-onianime-${server.id}-${type}-${qualLabel}`
+        }
+      });
+    }
+  }
+
+  // Prefer higher quality first
+  streams.sort((a, b) => (b.height || 0) - (a.height || 0));
+  return streams;
+}
+
+module.exports = {
+  scrapeOnianime,
+  login,
+  findAnime,
+  getCatalog,
+  fetchParts
+};
