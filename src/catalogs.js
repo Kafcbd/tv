@@ -8,6 +8,7 @@ const { LIVE_CHANNELS, VERIFIED_MEDIAKLIKK_CLASSICS } = require('./scrapers/medi
 const { ONLINESTREAM_CATEGORIES, getOnlineStreamChannels } = require('./scrapers/onlinestream');
 const { createBoundedCache } = require('./cache');
 const { getDynamicPool } = require('./catalogs/dynamic');
+const { fetchOnianimeCatalogItems } = require('./scrapers/onianime');
 
 const TMDB_API_KEY = process.env.TMDB_API_KEY || 'ffe7ef8916c61835264d2df68276ddc2';
 const TMDB_BASE_URL = 'https://api.themoviedb.org/3';
@@ -451,6 +452,12 @@ async function poolFor(shelfId, staticPool, catalogId, minItems = 8) {
  * Fetches catalog items for a given catalog ID and options
  */
 async function fetchCatalogItems(catalogId, type, { search = '', skip = 0, hostUrl = null } = {}) {
+  // OniAnime shelves are served by their dedicated authenticated/public API router.
+  if (catalogId && catalogId.startsWith('hu-onianime-')) {
+    const items = await fetchOnianimeCatalogItems(catalogId, { search });
+    return items.slice(skip, skip + 20);
+  }
+
   if (catalogId && catalogId.startsWith('hu-live-')) {
     const liveChannels = getOnlineStreamChannels(catalogId === 'hu-live-tv' ? 'all' : catalogId, search, hostUrl);
     return liveChannels.map(ch => ({
