@@ -144,6 +144,36 @@ function extractAnimeList(payload, depth = 0) {
   return [];
 }
 
+async function getCatalogDiagnostics() {
+  try {
+    const res = await fetch(`${BASE}/api/catalog`, {
+      headers: {
+        Accept: 'application/json',
+        'Accept-Language': 'hu-HU,hu;q=0.9,en;q=0.8',
+        'User-Agent': UA,
+        Referer: `${BASE}/`,
+        Origin: BASE
+      },
+      signal: AbortSignal.timeout(15000)
+    });
+    const contentType = res.headers.get('content-type') || '';
+    const body = await res.text();
+    let payload = null;
+    try { payload = JSON.parse(body); } catch {}
+    return {
+      ok: res.ok,
+      status: res.status,
+      contentType,
+      bodyLength: body.length,
+      topLevelKeys: payload && !Array.isArray(payload) && typeof payload === 'object' ? Object.keys(payload).slice(0, 12) : [],
+      animeCount: extractAnimeList(payload).length,
+      bodyPreview: payload ? undefined : body.slice(0, 180)
+    };
+  } catch (error) {
+    return { ok: false, error: String(error?.message || error) };
+  }
+}
+
 async function getCatalog() {
   if (catalogCache.data && Date.now() - catalogCache.ts < CATALOG_TTL_MS) {
     return catalogCache.data;
@@ -552,6 +582,7 @@ module.exports = {
   login,
   findAnime,
   getCatalog,
+  getCatalogDiagnostics,
   fetchParts,
   animeToMeta,
   fetchContinueCatalog,
