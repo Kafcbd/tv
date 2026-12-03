@@ -7,6 +7,7 @@
 const { LIVE_CHANNELS, VERIFIED_MEDIAKLIKK_CLASSICS } = require('./scrapers/mediaklikk');
 const { ONLINESTREAM_CATEGORIES, getOnlineStreamChannels } = require('./scrapers/onlinestream');
 const { createBoundedCache } = require('./cache');
+const { getDynamicPool } = require('./catalogs/dynamic');
 
 const TMDB_API_KEY = process.env.TMDB_API_KEY || 'ffe7ef8916c61835264d2df68276ddc2';
 const TMDB_BASE_URL = 'https://api.themoviedb.org/3';
@@ -435,6 +436,18 @@ async function fetchTwoTmdbPages(buildUrlFn, isSeries = false, allowRecentDays =
 }
 
 /**
+ * Dinamikus réteg, statikus tartalék-pool fallbackkel.
+ * Ha a TMDB discover nem ad elég elemet (rate limit, hálózat), a régi fix lista marad.
+ */
+async function poolFor(shelfId, staticPool, catalogId, minItems = 8) {
+  try {
+    const dynamic = await getDynamicPool(shelfId);
+    if (Array.isArray(dynamic) && dynamic.length >= minItems) return dynamic;
+  } catch (e) {}
+  return rotateWeekly([...staticPool], catalogId, 0);
+}
+
+/**
  * Fetches catalog items for a given catalog ID and options
  */
 async function fetchCatalogItems(catalogId, type, { search = '', skip = 0, hostUrl = null } = {}) {
@@ -475,7 +488,7 @@ async function fetchCatalogItems(catalogId, type, { search = '', skip = 0, hostU
 
       case 'hu-trending-movies': {
         if (page === 1) {
-          const verifiedRotated = rotateWeekly([...VERIFIED_POPULAR_MOVIES_POOL], catalogId, 0);
+          const verifiedRotated = await poolFor('popular-movies', VERIFIED_POPULAR_MOVIES_POOL, catalogId);
           const tmdbPool = await fetchTwoTmdbPages(
             p => `${TMDB_BASE_URL}/trending/movie/week?api_key=${TMDB_API_KEY}&language=hu-HU&page=${p}`,
             false,
@@ -500,7 +513,7 @@ async function fetchCatalogItems(catalogId, type, { search = '', skip = 0, hostU
 
       case 'hu-trending-series': {
         if (page === 1) {
-          const verifiedRotated = rotateWeekly([...VERIFIED_POPULAR_SERIES_POOL], catalogId, 0);
+          const verifiedRotated = await poolFor('popular-series', VERIFIED_POPULAR_SERIES_POOL, catalogId);
           const tmdbPool = await fetchTwoTmdbPages(
             p => `${TMDB_BASE_URL}/trending/tv/week?api_key=${TMDB_API_KEY}&language=hu-HU&page=${p}`,
             true,
@@ -524,9 +537,9 @@ async function fetchCatalogItems(catalogId, type, { search = '', skip = 0, hostU
       }
 
       case 'hu-cinema-movies': {
-        const verifiedRotated = rotateWeekly([...VERIFIED_POPULAR_MOVIES_POOL], catalogId, 0);
+        const verifiedRotated = await poolFor('new-movies', VERIFIED_POPULAR_MOVIES_POOL, catalogId);
         const tmdbPool = await fetchTwoTmdbPages(
-          p => `${TMDB_BASE_URL}/discover/movie?api_key=${TMDB_API_KEY}&language=hu-HU&region=HU&primary_release_date.gte=2023-01-01&primary_release_date.lte=2025-11-01&vote_count.gte=600&sort_by=popularity.desc&page=${p}`,
+          p => `${TMDB_BASE_URL}/discover/movie?api_key=${TMDB_API_KEY}&language=hu-HU&region=HU&primary_release_date.gte=${new Date(Date.now()-3*365*86400000).toISOString().slice(0,10)}&primary_release_date.lte=${new Date().toISOString().slice(0,10)}&vote_count.gte=600&sort_by=popularity.desc&page=${p}`,
           false
         );
         const seen = new Set();
@@ -542,7 +555,7 @@ async function fetchCatalogItems(catalogId, type, { search = '', skip = 0, hostU
       }
 
       case 'hu-hungarian-movies': {
-        const verifiedRotated = rotateWeekly([...VERIFIED_HUNGARIAN_MOVIES_POOL], catalogId, 0);
+        const verifiedRotated = await poolFor('hungarian-movies', VERIFIED_HUNGARIAN_MOVIES_POOL, catalogId);
         const tmdbHu = await fetchTwoTmdbPages(
           p => `${TMDB_BASE_URL}/discover/movie?api_key=${TMDB_API_KEY}&language=hu-HU&with_original_language=hu&vote_count.gte=15&sort_by=vote_count.desc&page=${p}`,
           false
