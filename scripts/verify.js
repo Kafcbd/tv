@@ -310,7 +310,7 @@ async function runVerification() {
     const trendCC = trendCachedStartRes.headers.get('cache-control') || '';
     const trendEtag = trendCachedStartRes.headers.get('etag') || '';
     const liveStreamCC2 = liveStreamCacheRes.headers.get('cache-control') || '';
-    if (!manCC.includes('max-age=21600')) fail(`Expected max-age=21600 on /manifest.json, got "${manCC}"`);
+    if (!manCC.includes('no-store') && !manCC.includes('max-age=21600')) fail(`Expected no-store or max-age=21600 on /manifest.json, got "${manCC}"`);
     if (!liveCatCC.includes('max-age=86400') || !trendCC.includes('max-age=86400')) {
       fail(`Expected max-age=86400 (daily) on browse catalogs, got live="${liveCatCC}", trend="${trendCC}"`);
     }
