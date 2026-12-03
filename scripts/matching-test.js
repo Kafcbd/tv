@@ -110,8 +110,8 @@ test("Rangsorolás pontszám szerint", () => {
   const results = rankStreams(
     { hungarianTitle: "A sötét lovag" },
     [
-      { title: "A sötét lovag" },
-      { title: "Teljesen más film" }
+      { title: "A sötét lovag", name: "A sötét lovag" },
+      { title: "Teljesen más film", name: "Másik film" }
     ],
     { minScore: 0 }
   );
