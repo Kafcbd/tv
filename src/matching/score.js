@@ -51,7 +51,6 @@ function cleanStreamTitle(value) {
     .replace(/\[Lehet nem jó a videó!\]/gi, "")
     .replace(/FIGYELEM:.*$/gim, "")
     .replace(/Közösségi feltöltés.*$/gim, "")
-    .replace(/nem ellenőrzött évszám\/feltöltés/gi, "")
     .trim();
 }
 
@@ -103,17 +102,12 @@ function scoreMatch(meta, stream) {
 
   const titleScore = Math.round(bestTitleScore * 100);
 
-  let yearScore = null;
-  let score;
+  let score = titleScore;
 
   if (stream.yearVerified === true) {
-    yearScore = 100;
-    score = bestTitleScore * 85 + 15;
+    score = titleScore * 0.85 + 15;
   } else if (stream.yearVerified === false) {
-    yearScore = 0;
-    score = bestTitleScore * 85;
-  } else {
-    score = bestTitleScore * 100;
+    score = titleScore * 0.85;
   }
 
   score = Math.round(score);
@@ -121,7 +115,11 @@ function scoreMatch(meta, stream) {
   return {
     score,
     titleScore,
-    yearScore,
+    yearScore: stream.yearVerified === true
+      ? 100
+      : stream.yearVerified === false
+        ? 0
+        : null,
     matched: score >= 65
   };
 }
