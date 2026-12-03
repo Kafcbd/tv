@@ -59,7 +59,7 @@ test("Üres cím nem lehet egyezés", () => {
 });
 
 test("Ellenőrzött évszám előnyt ad", () => {
-  const meta = { hungarianTitle: "A sötét lovag" };
+  const meta = { hungarianTitle: "A sötét lovag", year: 2008 };
 
   const verified = scoreMatch(meta, {
     title: "A sötét lovag (2008)",
@@ -96,6 +96,16 @@ test("A teljesen más cím kiesik balanced szűrésnél", () => {
   assert.equal(results[0].matchScore, 100);
 });
 
+test("Hiányzó cél évszámnál nincs évbónusz", () => {
+  const result = scoreMatch(
+    { hungarianTitle: "A sötét lovag" },
+    { title: "A sötét lovag", yearVerified: true }
+  );
+
+  assert.equal(result.score, 100);
+  assert.equal(result.yearScore, null);
+});
+
 test("Rangsorolás pontszám szerint", () => {
   const results = rankStreams(
     { hungarianTitle: "A sötét lovag" },
@@ -111,4 +121,4 @@ test("Rangsorolás pontszám szerint", () => {
   );
 });
 
-console.log(`\nSikeres tesztek: ${passed}/10`);
+console.log(`\nSikeres tesztek: ${passed}/11`);
