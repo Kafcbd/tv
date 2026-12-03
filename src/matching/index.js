@@ -15,9 +15,14 @@ function rankStreams(meta, streams, options = {}) {
   const ranked = streams.map((stream, index) => {
     const result = scoreMatch(meta, stream);
 
+    const scoreLabel = showScore ? `[${result.score}%] ` : "";
+
     return {
       ...stream,
       ...(showScore ? { matchScore: result.score } : {}),
+      ...(showScore && stream.name
+        ? { name: `${scoreLabel}${stream.name}` }
+        : {}),
       matchDetails: result,
       originalIndex: index
     };
