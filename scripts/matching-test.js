@@ -119,6 +119,7 @@ test("Rangsorolás pontszám szerint", () => {
   assert.ok(
     results[0].matchScore >= results[1].matchScore
   );
+  assert.match(results[0].name, /^\[100%\] /);
 });
 
 console.log(`\nSikeres tesztek: ${passed}/11`);
