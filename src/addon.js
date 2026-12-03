@@ -1,4 +1,4 @@
-```javascript
+
 const { getMediaMeta } = require('./utils/meta');
 const { searchCatalog, getMeta, HUNGARIAN_CLASSIC_SERIES_IDS } = require('./catalog');
 const { CATALOG_DEFINITIONS, getEnabledManifestCatalogs } = require('./catalogs');
@@ -109,7 +109,7 @@ function rewriteStaticAssetUrl(rawUrl, cdnBase = getCdnPublicBaseUrl()) {
   const s = String(rawUrl).trim();
   const match = s.match(/^https?:\/\/[^/]+(?:\/p\/[^/]+)?\/((?:tv-posters|tv-backgrounds|tv-logos|channels)\/[^?#\s]+\.png|logo\.png|icon\.png)(?:\?[^#\s]*)?$/i);
   if (!match) return s;
-  return `${cdnBase}/${match[1]}`;
+  return cdnBase + '/' + match[1];
 }
 
 function rewriteMetaMediaUrls(item, cdnBase = getCdnPublicBaseUrl()) {
