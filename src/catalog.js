@@ -2,7 +2,6 @@
  * Hungarian Catalog & Search Engine for Nuvio & Stremio
  * Enables direct searching and browsing for Hungarian titles (e.g. "Magyar népmesék", "Bosszúállók").
  */
-const { fetchOnianimeCatalogItems } = require('./scrapers/onianime');
 
 const { getMediaMeta } = require('./utils/meta');
 const {
@@ -17,6 +16,7 @@ const { fetchCatalogItems, rotateWeekly } = require('./catalogs');
 const { getOnlineStreamChannels, getOnlineStreamMeta } = require('./scrapers/onlinestream');
 const { getChannelEpg, formatEpgMetaText } = require('./epg');
 const { createBoundedCache } = require('./cache');
+const { fetchOnianimeCatalogItems } = require('./scrapers/onianime');
 
 const HUNGARIAN_CLASSIC_SERIES_IDS = new Set([
   'tt0154077', 'tt0861751', 'tt0129719', 'tt0056789', 'tt0136650',
@@ -277,14 +277,7 @@ async function executeMultiSourceSearch(type, query) {
       }
     }
   }
-// OniAnime personal + popular shelves
-    if (catalogId && catalogId.startsWith('hu-onianime-')) {
-      return fetchOnianimeCatalogItems(catalogId, {
-        search: trimmedQuery,
-        skip: skipNum
-      });
-    }
-  
+
   // Match across all 490+ MédiaKlikk shows, series, and archive programs
   try {
     const allPrograms = getMediaKlikkPrograms();
@@ -401,6 +394,14 @@ async function searchCatalog(type, query, catalogId = null, extra = {}) {
         }
       }
       return merged;
+    }
+
+    // OniAnime personal + popular shelves
+    if (catalogId && catalogId.startsWith('hu-onianime-')) {
+      return fetchOnianimeCatalogItems(catalogId, {
+        search: trimmedQuery,
+        skip: skipNum
+      });
     }
 
     // If MédiaKlikk classics catalog requested

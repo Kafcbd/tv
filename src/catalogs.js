@@ -122,39 +122,6 @@ const VERIFIED_POPULAR_SERIES_POOL = [
 /**
  *Catalog Definitions
  */
-// OniAnime shelves (login: continue / history / favourites; public: popular)
-  {
-    id: 'hu-onianime-continue',
-    name: '▶️ OniAnime – Folytatás',
-    type: 'series',
-    category: 'onianime',
-    description: 'Ahol abbahagytad az OniAnime fiókodban (bejelentkezés szükséges a szerveren).',
-    defaultEnabled: true
-  },
-  {
-    id: 'hu-onianime-history',
-    name: '📜 OniAnime – Korábban nézett',
-    type: 'series',
-    category: 'onianime',
-    description: 'OniAnime nézési előzmények a fiókodból.',
-    defaultEnabled: true
-  },
-  {
-    id: 'hu-onianime-favourites',
-    name: '⭐ OniAnime – Kedvencek',
-    type: 'series',
-    category: 'onianime',
-    description: 'OniAnime kedvenc animéid.',
-    defaultEnabled: true
-  },
-  {
-    id: 'hu-onianime-popular',
-    name: '🔥 OniAnime – Népszerű animék',
-    type: 'series',
-    category: 'onianime',
-    description: 'OniAnime népszerű animék (közösségi nézettség alapján).',
-    defaultEnabled: true
-  },
 const CATALOG_DEFINITIONS = [
   // 1. Live TV Catalogs (6 Categories in Popularity Order)
   ...ONLINESTREAM_CATEGORIES.map(c => ({
@@ -271,6 +238,38 @@ const CATALOG_DEFINITIONS = [
     type: 'movie',
     category: 'stream',
     description: 'Prime Video magyarországi legnézettebb alkotásai.',
+    defaultEnabled: true
+  },
+  {
+    id: 'hu-onianime-continue',
+    name: 'OniAnime - Folytatas',
+    type: 'series',
+    category: 'onianime',
+    description: 'Ahol abbahagytad az OniAnime fiokodban (bejelentkezes szukseges a szerveren).',
+    defaultEnabled: true
+  },
+  {
+    id: 'hu-onianime-history',
+    name: 'OniAnime - Korabban nezettt',
+    type: 'series',
+    category: 'onianime',
+    description: 'OniAnime nezesi elozmenyek a fiokodbol.',
+    defaultEnabled: true
+  },
+  {
+    id: 'hu-onianime-favourites',
+    name: 'OniAnime - Kedvencek',
+    type: 'series',
+    category: 'onianime',
+    description: 'OniAnime kedvenc animeid.',
+    defaultEnabled: true
+  },
+  {
+    id: 'hu-onianime-popular',
+    name: 'OniAnime - Nepszervu animek',
+    type: 'series',
+    category: 'onianime',
+    description: 'OniAnime nepszeru animek (kozossegi nezettség alapjan).',
     defaultEnabled: true
   }
 ];
