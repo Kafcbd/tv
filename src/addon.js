@@ -1,4 +1,5 @@
 const { getMediaMeta } = require('./utils/meta');
+const { rankStreams } = require('./matching');
 const { searchCatalog, getMeta, HUNGARIAN_CLASSIC_SERIES_IDS } = require('./catalog');
 const { CATALOG_DEFINITIONS, getEnabledManifestCatalogs } = require('./catalogs');
 const { scrapeVidea } = require('./scrapers/videa');
@@ -626,7 +627,16 @@ async function getStreams(type, rawId, config = {}) {
       uniqueStreams.push(s);
     }
 
-    uniqueStreams.sort((a, b) => {
+    // Balanced relevance filtering and scoring: discard weak title matches,
+    // then use match score before the existing source/quality tie-breakers.
+    const rankedStreams = rankStreams(meta, uniqueStreams, {
+      minScore: 65,
+      showScore: true
+    });
+
+    rankedStreams.sort((a, b) => {
+      const scoreDiff = (b.matchScore || 0) - (a.matchScore || 0);
+      if (scoreDiff !== 0) return scoreDiff;
       const isPreferredA = (id.startsWith('netmozi:') && (a.source === 'netmozi' || (a.name && a.name.includes('NetMozi')))) ||
                            (id.startsWith('mediaklikk:') && a.source === 'mediaklikk');
       const isPreferredB = (id.startsWith('netmozi:') && (b.source === 'netmozi' || (b.name && b.name.includes('NetMozi')))) ||
@@ -648,7 +658,7 @@ async function getStreams(type, rawId, config = {}) {
     });
 
     const cleanResult = {
-      streams: uniqueStreams,
+      streams: rankedStreams,
       metaInfo: {
         hungarianTitle: meta.hungarianTitle,
         englishTitle: meta.englishTitle,
