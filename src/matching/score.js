@@ -30,8 +30,8 @@ function similarity(a, b) {
   if (!a || !b) return 0;
   if (a === b) return 1;
 
-  const distance = levenshteinDistance(a, b);
-  return 1 - distance / Math.max(a.length, b.length);
+  return 1 -
+    levenshteinDistance(a, b) / Math.max(a.length, b.length);
 }
 
 function tokenSimilarity(a, b) {
@@ -75,7 +75,7 @@ function scoreMatch(meta, stream) {
     return {
       score: 0,
       titleScore: 0,
-      yearScore: 0,
+      yearScore: null,
       matched: false
     };
   }
@@ -94,22 +94,24 @@ function scoreMatch(meta, stream) {
   const metadataYear = normalizeYear(meta.year);
   const streamYear = normalizeYear(stream.year);
 
-  let yearScore = 0;
+  let yearScore = null;
 
   if (metadataYear && streamYear) {
-    yearScore = metadataYear === streamYear ? 1 : 0;
-  } else {
-    yearScore = 0.5;
+    yearScore = metadataYear === streamYear ? 100 : 0;
   }
 
-  const score = Math.round(
-    bestTitleScore * 85 + yearScore * 15
-  );
+  let score = bestTitleScore * 100;
+
+  if (yearScore !== null) {
+    score = score * 0.85 + yearScore * 0.15;
+  }
+
+  score = Math.round(score);
 
   return {
     score,
     titleScore: Math.round(bestTitleScore * 100),
-    yearScore: Math.round(yearScore * 100),
+    yearScore,
     matched: score >= 65
   };
 }
