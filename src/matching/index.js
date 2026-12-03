@@ -6,8 +6,9 @@ function rankStreams(meta, streams, options = {}) {
     return [];
   }
 
-  const minScore =
-    Number.isFinite(options.minScore) ? options.minScore : 55;
+  const minScore = Number.isFinite(options.minScore)
+    ? options.minScore
+    : 65;
 
   const showScore = options.showScore !== false;
 
