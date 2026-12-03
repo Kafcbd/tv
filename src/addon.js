@@ -366,6 +366,7 @@ function getManifest(config = {}) {
       name: 'meta',
       types: ['movie', 'series', 'tv', 'channel'],
       idPrefixes: [
+        'tt',
         'onlinestream-live-',
         'mediaklikk-live-',
         'mediaklikk:',
