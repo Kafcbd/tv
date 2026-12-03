@@ -487,7 +487,7 @@ async function searchCatalog(type, query, catalogId = null, extra = {}) {
   return runUncachedCatalog();
 }
 
-const TMDB_API_KEY = 'ffe7ef8916c61835264d2df68276ddc2';
+const TMDB_API_KEY = process.env.TMDB_API_KEY || 'ffe7ef8916c61835264d2df68276ddc2';
 
 async function searchTmdb(query, type) {
   if (!query) return [];
@@ -720,6 +720,87 @@ function scoreItemRelevance(itemTitle, query, itemId = '') {
   }
 
   return baseScore;
+}
+
+const TRAILER_CACHE = createBoundedCache({ maxEntries: 250, ttlMs: 12 * 60 * 60 * 1000 });
+
+/**
+ * Fetches YouTube trailers from TMDB for a movie or series.
+ * Prioritizes Hungarian ('hu') trailers first; falls back to English ('en') trailers if no Hungarian one exists.
+ */
+async function fetchTmdbTrailers(type, id) {
+  if (!id || (!id.startsWith('tt') && !id.startsWith('tmdb:'))) return [];
+  const cleanId = id.split(':')[0] === 'tmdb' ? `tmdb:${id.split(':')[1]}` : id.split(':')[0];
+  const isSeries = type === 'series' || type === 'tv';
+  const cacheKey = `${isSeries ? 'tv' : 'movie'}:${cleanId}`;
+
+  return TRAILER_CACHE.getOrLoad(
+    cacheKey,
+    async () => {
+      try {
+        let tmdbNumId = null;
+        let mediaKind = isSeries ? 'tv' : 'movie';
+
+        if (cleanId.startsWith('tmdb:')) {
+          tmdbNumId = cleanId.split(':')[1];
+        } else if (cleanId.startsWith('tt')) {
+          const findUrl = `https://api.themoviedb.org/3/find/${encodeURIComponent(cleanId)}?api_key=${TMDB_API_KEY}&external_source=imdb_id`;
+          const fRes = await fetch(findUrl, { signal: AbortSignal.timeout(2500) });
+          if (!fRes.ok) return [];
+          const fData = await fRes.json();
+          const hit = isSeries
+            ? (fData.tv_results?.[0] || fData.movie_results?.[0])
+            : (fData.movie_results?.[0] || fData.tv_results?.[0]);
+          if (!hit || !hit.id) return [];
+          tmdbNumId = hit.id;
+          if (fData.tv_results?.[0] && (!fData.movie_results?.[0] || isSeries)) {
+            mediaKind = 'tv';
+          } else {
+            mediaKind = 'movie';
+          }
+        }
+
+        if (!tmdbNumId) return [];
+
+        const vidUrl = `https://api.themoviedb.org/3/${mediaKind}/${tmdbNumId}/videos?api_key=${TMDB_API_KEY}&include_video_language=hu,en`;
+        const vRes = await fetch(vidUrl, { signal: AbortSignal.timeout(2500) });
+        if (!vRes.ok) return [];
+        const vData = await vRes.json();
+        const videos = Array.isArray(vData.results) ? vData.results : [];
+
+        const ytVideos = videos.filter(v =>
+          v &&
+          v.site === 'YouTube' &&
+          v.key &&
+          (v.type === 'Trailer' || v.type === 'Teaser')
+        );
+
+        if (ytVideos.length === 0) return [];
+
+        const huTrailers = ytVideos.filter(v => v.iso_639_1 === 'hu');
+        const enTrailers = ytVideos.filter(v => v.iso_639_1 === 'en');
+        const pool = huTrailers.length > 0 ? huTrailers : (enTrailers.length > 0 ? enTrailers : ytVideos);
+
+        // Prefer full 'Trailer' over 'Teaser', and official videos first
+        pool.sort((a, b) => {
+          const typeA = a.type === 'Trailer' ? 1 : 0;
+          const typeB = b.type === 'Trailer' ? 1 : 0;
+          if (typeB !== typeA) return typeB - typeA;
+          const offA = a.official ? 1 : 0;
+          const offB = b.official ? 1 : 0;
+          return offB - offA;
+        });
+
+        return pool.slice(0, 2).map(v => ({
+          source: String(v.key).trim(),
+          type: 'Trailer'
+        }));
+      } catch (e) {
+        return [];
+      }
+    },
+    { ttlMs: (arr) => (Array.isArray(arr) && arr.length > 0 ? 12 * 60 * 60 * 1000 : 30 * 60 * 1000) }
+  ).then(res => (Array.isArray(res) ? res : []));
 }
 
 const VOD_META_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
@@ -1039,36 +1120,44 @@ async function fetchMetaUncached(type, id, baseHost) {
       const tmdbId = parts[1];
       const isSeries = type === 'series';
       const endpoint = isSeries ? `tv/${tmdbId}` : `movie/${tmdbId}`;
-      const url = `https://api.themoviedb.org/3/${endpoint}?api_key=ffe7ef8916c61835264d2df68276ddc2&language=hu-HU&append_to_response=external_ids`;
-      const res = await fetch(url, { signal: AbortSignal.timeout(4000) });
+      const url = `https://api.themoviedb.org/3/${endpoint}?api_key=${TMDB_API_KEY}&language=hu-HU&append_to_response=external_ids`;
+      const [res, trailers] = await Promise.all([
+        fetch(url, { signal: AbortSignal.timeout(4000) }),
+        fetchTmdbTrailers(type, id)
+      ]);
       if (res.ok) {
         const data = await res.json();
         const year = (data.release_date || data.first_air_date || '').slice(0, 4);
         const poster = data.poster_path ? `https://image.tmdb.org/t/p/w500${data.poster_path}` : '';
         const background = data.backdrop_path ? `https://image.tmdb.org/t/p/original${data.backdrop_path}` : poster;
-        return {
-          meta: {
-            id,
-            type: isSeries ? 'series' : 'movie',
-            name: data.title || data.name,
-            poster,
-            background,
-            description: data.overview || '',
-            releaseInfo: year,
-            genres: (data.genres || []).map(g => g.name),
-            imdbRating: data.vote_average ? String(Math.round(data.vote_average * 10) / 10) : undefined
-          }
+        const metaObj = {
+          id,
+          type: isSeries ? 'series' : 'movie',
+          name: data.title || data.name,
+          poster,
+          background,
+          description: data.overview || '',
+          releaseInfo: year,
+          genres: (data.genres || []).map(g => g.name),
+          imdbRating: data.vote_average ? String(Math.round(data.vote_average * 10) / 10) : undefined
         };
+        if (trailers.length > 0) metaObj.trailers = trailers;
+        return { meta: metaObj };
       }
     } catch (e) {}
   }
 
   // If standard IMDb id, check curated Hungarian classic series episodes first, then Cinemeta
   if (id.startsWith('tt')) {
+    const trailersPromise = fetchTmdbTrailers(type, id);
+
     if (type === 'series' && HUNGARIAN_CLASSIC_SERIES_IDS.has(id)) {
       try {
         const { getSeriesEpisodes } = require('./utils/meta');
-        const seriesData = await getSeriesEpisodes(id);
+        const [seriesData, trailers] = await Promise.all([
+          getSeriesEpisodes(id),
+          trailersPromise
+        ]);
         if (seriesData && seriesData.seasons) {
           const allVids = Object.values(seriesData.seasons || {}).flat().map(e => {
             const sNum = Math.max(1, Number(e.season) || 1);
@@ -1084,19 +1173,19 @@ async function fetchMetaUncached(type, id, baseHost) {
             };
           });
           if (allVids.length > 0) {
-            return {
-              meta: {
-                id: seriesData.id,
-                type: 'series',
-                name: seriesData.name,
-                poster: seriesData.poster,
-                background: seriesData.background,
-                description: seriesData.description,
-                releaseInfo: seriesData.year,
-                genres: seriesData.genres,
-                videos: allVids
-              }
+            const metaObj = {
+              id: seriesData.id,
+              type: 'series',
+              name: seriesData.name,
+              poster: seriesData.poster,
+              background: seriesData.background,
+              description: seriesData.description,
+              releaseInfo: seriesData.year,
+              genres: seriesData.genres,
+              videos: allVids
             };
+            if (trailers.length > 0) metaObj.trailers = trailers;
+            return { meta: metaObj };
           }
         }
       } catch (e) {}
@@ -1112,13 +1201,20 @@ async function fetchMetaUncached(type, id, baseHost) {
         return (j && j.meta) ? j : null;
       };
 
-      const data = await fetchCinemeta(type) || await fetchCinemeta(type === 'series' ? 'movie' : 'series');
+      const [cinemetaPrimary, trailers] = await Promise.all([
+        fetchCinemeta(type),
+        trailersPromise
+      ]);
+      const data = cinemetaPrimary || await fetchCinemeta(type === 'series' ? 'movie' : 'series');
       if (data && data.meta) {
         data.meta.id = data.meta.id || id;
         data.meta.type = data.meta.type || type;
         const huMeta = await getMediaMeta(data.meta.type, id);
         if (huMeta && huMeta.hungarianTitle && huMeta.hungarianTitle !== data.meta.name) {
           data.meta.name = `${huMeta.hungarianTitle} (${data.meta.name})`;
+        }
+        if (trailers.length > 0) {
+          data.meta.trailers = trailers;
         }
         return data;
       }
@@ -1128,9 +1224,11 @@ async function fetchMetaUncached(type, id, baseHost) {
 
     // TMDB IMDb fallback so newly added catalog items always return rich meta even if Cinemeta lacks them
     try {
-      const tmdbKey = process.env.TMDB_API_KEY || 'ffe7ef8916c61835264d2df68276ddc2';
-      const findUrl = `https://api.themoviedb.org/3/find/${encodeURIComponent(id)}?api_key=${tmdbKey}&external_source=imdb_id&language=hu-HU`;
-      const findRes = await fetch(findUrl, { signal: AbortSignal.timeout(3500) });
+      const findUrl = `https://api.themoviedb.org/3/find/${encodeURIComponent(id)}?api_key=${TMDB_API_KEY}&external_source=imdb_id&language=hu-HU`;
+      const [findRes, trailers] = await Promise.all([
+        fetch(findUrl, { signal: AbortSignal.timeout(3500) }),
+        trailersPromise
+      ]);
       if (findRes.ok) {
         const found = await findRes.json();
         const movieMatch = (found.movie_results || [])[0];
@@ -1152,9 +1250,10 @@ async function fetchMetaUncached(type, id, baseHost) {
             releaseInfo: year,
             imdbRating: hit.vote_average ? String(Math.round(hit.vote_average * 10) / 10) : undefined
           };
+          if (trailers.length > 0) metaObj.trailers = trailers;
           if (hitIsSeries && hit.id) {
             try {
-              const tvDetails = await fetch(`https://api.themoviedb.org/3/tv/${hit.id}?api_key=${tmdbKey}&language=hu-HU`, { signal: AbortSignal.timeout(3000) }).then(r => r.ok ? r.json() : null);
+              const tvDetails = await fetch(`https://api.themoviedb.org/3/tv/${hit.id}?api_key=${TMDB_API_KEY}&language=hu-HU`, { signal: AbortSignal.timeout(3000) }).then(r => r.ok ? r.json() : null);
               if (tvDetails && Array.isArray(tvDetails.seasons)) {
                 const seasons = tvDetails.seasons.filter(s => s.season_number >= 1).slice(0, 8);
                 const vids = [];
@@ -1183,7 +1282,10 @@ async function fetchMetaUncached(type, id, baseHost) {
     // Fallback: If Cinemeta failed/timed out, check getSeriesEpisodes
     try {
       const { getSeriesEpisodes } = require('./utils/meta');
-      const seriesData = await getSeriesEpisodes(id);
+      const [seriesData, trailers] = await Promise.all([
+        getSeriesEpisodes(id),
+        trailersPromise
+      ]);
       if (seriesData) {
         const allVids = Object.values(seriesData.seasons || {}).flat().map(e => {
           const sNum = Math.max(1, Number(e.season) || 1);
@@ -1198,19 +1300,19 @@ async function fetchMetaUncached(type, id, baseHost) {
             thumbnail: String(e.thumbnail || seriesData.poster || '')
           };
         });
-        return {
-          meta: {
-            id: seriesData.id,
-            type: 'series',
-            name: seriesData.name,
-            poster: seriesData.poster,
-            background: seriesData.background,
-            description: seriesData.description,
-            releaseInfo: seriesData.year,
-            genres: seriesData.genres,
-            videos: allVids
-          }
+        const metaObj = {
+          id: seriesData.id,
+          type: 'series',
+          name: seriesData.name,
+          poster: seriesData.poster,
+          background: seriesData.background,
+          description: seriesData.description,
+          releaseInfo: seriesData.year,
+          genres: seriesData.genres,
+          videos: allVids
         };
+        if (trailers.length > 0) metaObj.trailers = trailers;
+        return { meta: metaObj };
       }
     } catch (e) {}
   }
