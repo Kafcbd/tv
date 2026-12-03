@@ -46,11 +46,14 @@ function tokenSimilarity(a, b) {
 }
 
 function cleanStreamTitle(value) {
-  return String(value || "")
+  const firstLine = String(value || "").split(/\r?\n/, 1)[0];
+
+  return firstLine
     .replace(/⚠️/g, "")
     .replace(/\[Lehet nem jó a videó!\]/gi, "")
-    .replace(/FIGYELEM:.*$/gim, "")
-    .replace(/Közösségi feltöltés.*$/gim, "")
+    .replace(/\s*[•|]\s*.*$/g, "")
+    .replace(/\s*\[(?:\d{3,4}p|HD|FULL HD)\]\s*/gi, " ")
+    .replace(/\s+/g, " ")
     .trim();
 }
 
