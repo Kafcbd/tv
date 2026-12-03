@@ -703,7 +703,86 @@ function scoreItemRelevance(itemTitle, query, itemId = '') {
 
 const TRAILER_CACHE = createBoundedCache({ maxEntries: 250, ttlMs: 12 * 60 * 60 * 1000 });
 
-async function fetchTmdbTrailers(type, id) {
+async function searchHungarianYoutubeTrailer(huTitle, enTitle = '', year = '') {
+  const baseTitle = (huTitle || enTitle || '').replace(/\s*\([^)]+\)\s*$/, '').trim();
+  if (!baseTitle) return [];
+
+  const query = `${baseTitle} ${year ? year + ' ' : ''}magyar előzetes`.trim();
+  try {
+    const searchUrl = `https://www.youtube.com/results?search_query=${encodeURIComponent(query)}`;
+    const res = await fetch(searchUrl, {
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+        'Accept-Language': 'hu-HU,hu;q=0.9,en;q=0.8'
+      },
+      signal: AbortSignal.timeout(3000)
+    });
+    if (!res.ok) return [];
+    const html = await res.text();
+
+    const dataMatch = html.match(/var ytInitialData\s*=\s*(\{.+?\});\s*<\/script>/s);
+    if (!dataMatch) return [];
+    const ytData = JSON.parse(dataMatch[1]);
+
+    const sections = ytData?.contents?.twoColumnSearchResultsRenderer?.primaryContents?.sectionListRenderer?.contents || [];
+    const candidates = [];
+
+    for (const sec of sections) {
+      const items = sec?.itemSectionRenderer?.contents || [];
+      for (const item of items) {
+        const vr = item.videoRenderer;
+        if (!vr || !vr.videoId) continue;
+
+        const titleText = (vr.title?.runs || []).map(r => r.text).join('') || '';
+        const lengthText = vr.lengthText?.simpleText || '';
+        if (!titleText || !lengthText) continue;
+
+        // Csak rövid videók (max 5 perc), hogy ne elemzés vagy teljes rész induljon el
+        const timeParts = lengthText.split(':').map(Number);
+        if (timeParts.length > 2) continue;
+        const totalSec = timeParts.length === 2 ? (timeParts[0] * 60 + timeParts[1]) : 0;
+        if (totalSec < 20 || totalSec > 330) continue;
+
+        const normVid = normalize(titleText);
+        const normHu = normalize(baseTitle);
+        const normEn = normalize(enTitle);
+
+        const titleWords = normHu.split(' ').filter(w => w.length > 2);
+        const matchesHu = normHu && (normVid.includes(normHu) || (titleWords.length > 0 && titleWords.every(w => normVid.includes(w))));
+        const matchesEn = normEn && normVid.includes(normEn);
+        if (!matchesHu && !matchesEn) continue;
+
+        if (/(kritika|elemzes|reakcio|parodia|teljes film|jatek|gameplay|review)/i.test(normVid)) continue;
+
+        let score = 0;
+        if (matchesHu) score += 50;
+        if (normVid.includes('magyar')) score += 40;
+        if (normVid.includes('elozetes') || normVid.includes('trailer')) score += 30;
+        if (normVid.includes('szinkron') || normVid.includes('felirat')) score += 25;
+        if (normVid.includes('hivatalos') || normVid.includes('official')) score += 15;
+        if (year && normVid.includes(String(year))) score += 10;
+
+        candidates.push({ videoId: String(vr.videoId).trim(), score });
+      }
+    }
+
+    candidates.sort((a, b) => b.score - a.score);
+    const seen = new Set();
+    const picked = [];
+    for (const c of candidates) {
+      if (c.score >= 60 && !seen.has(c.videoId)) {
+        seen.add(c.videoId);
+        picked.push({ source: c.videoId, type: 'Trailer' });
+      }
+      if (picked.length >= 1) break;
+    }
+    return picked;
+  } catch {
+    return [];
+  }
+}
+
+async function fetchTmdbTrailers(type, id, titleHints = {}) {
   if (!id || (!id.startsWith('tt') && !id.startsWith('tmdb:'))) return [];
   const cleanId = id.split(':')[0] === 'tmdb' ? `tmdb:${id.split(':')[1]}` : id.split(':')[0];
   const isSeries = type === 'series' || type === 'tv';
@@ -715,60 +794,87 @@ async function fetchTmdbTrailers(type, id) {
       try {
         let tmdbNumId = null;
         let mediaKind = isSeries ? 'tv' : 'movie';
+        let huTitle = titleHints.huTitle || '';
+        let enTitle = titleHints.enTitle || '';
+        let year = titleHints.year || '';
 
         if (cleanId.startsWith('tmdb:')) {
           tmdbNumId = cleanId.split(':')[1];
         } else if (cleanId.startsWith('tt')) {
-          const findUrl = `https://api.themoviedb.org/3/find/${encodeURIComponent(cleanId)}?api_key=${TMDB_API_KEY}&external_source=imdb_id`;
+          const findUrl = `https://api.themoviedb.org/3/find/${encodeURIComponent(cleanId)}?api_key=${TMDB_API_KEY}&external_source=imdb_id&language=hu-HU`;
           const fRes = await fetch(findUrl, { signal: AbortSignal.timeout(2500) });
-          if (!fRes.ok) return [];
-          const fData = await fRes.json();
-          const hit = isSeries
-            ? (fData.tv_results?.[0] || fData.movie_results?.[0])
-            : (fData.movie_results?.[0] || fData.tv_results?.[0]);
-          if (!hit || !hit.id) return [];
-          tmdbNumId = hit.id;
-          if (fData.tv_results?.[0] && (!fData.movie_results?.[0] || isSeries)) {
-            mediaKind = 'tv';
-          } else {
-            mediaKind = 'movie';
+          if (fRes.ok) {
+            const fData = await fRes.json();
+            const hit = isSeries
+              ? (fData.tv_results?.[0] || fData.movie_results?.[0])
+              : (fData.movie_results?.[0] || fData.tv_results?.[0]);
+            if (hit && hit.id) {
+              tmdbNumId = hit.id;
+              huTitle = huTitle || hit.title || hit.name || '';
+              enTitle = enTitle || hit.original_title || hit.original_name || '';
+              year = year || (hit.release_date || hit.first_air_date || '').slice(0, 4);
+              if (fData.tv_results?.[0] && (!fData.movie_results?.[0] || isSeries)) {
+                mediaKind = 'tv';
+              } else {
+                mediaKind = 'movie';
+              }
+            }
           }
         }
 
-        if (!tmdbNumId) return [];
+        let huTrailers = [];
+        let enTrailers = [];
 
-        const vidUrl = `https://api.themoviedb.org/3/${mediaKind}/${tmdbNumId}/videos?api_key=${TMDB_API_KEY}&include_video_language=hu,en`;
-        const vRes = await fetch(vidUrl, { signal: AbortSignal.timeout(2500) });
-        if (!vRes.ok) return [];
-        const vData = await vRes.json();
-        const videos = Array.isArray(vData.results) ? vData.results : [];
+        if (tmdbNumId) {
+          const vidUrl = `https://api.themoviedb.org/3/${mediaKind}/${tmdbNumId}/videos?api_key=${TMDB_API_KEY}&include_video_language=hu,en`;
+          const vRes = await fetch(vidUrl, { signal: AbortSignal.timeout(2500) });
+          if (vRes.ok) {
+            const vData = await vRes.json();
+            const videos = Array.isArray(vData.results) ? vData.results : [];
+            const ytVideos = videos.filter(v =>
+              v && v.site === 'YouTube' && v.key && (v.type === 'Trailer' || v.type === 'Teaser')
+            );
 
-        const ytVideos = videos.filter(v =>
-          v &&
-          v.site === 'YouTube' &&
-          v.key &&
-          (v.type === 'Trailer' || v.type === 'Teaser')
-        );
+            const sortVideos = (arr) => arr.sort((a, b) => {
+              const typeB = b.type === 'Trailer' ? 1 : 0;
+              const typeA = a.type === 'Trailer' ? 1 : 0;
+              if (typeB !== typeA) return typeB - typeA;
+              return (b.official ? 1 : 0) - (a.official ? 1 : 0);
+            });
 
-        if (ytVideos.length === 0) return [];
+            huTrailers = sortVideos(ytVideos.filter(v => v.iso_639_1 === 'hu'))
+              .slice(0, 2)
+              .map(v => ({ source: String(v.key).trim(), type: 'Trailer' }));
 
-        const huTrailers = ytVideos.filter(v => v.iso_639_1 === 'hu');
-        const enTrailers = ytVideos.filter(v => v.iso_639_1 === 'en');
-        const pool = huTrailers.length > 0 ? huTrailers : (enTrailers.length > 0 ? enTrailers : ytVideos);
+            enTrailers = sortVideos(ytVideos.filter(v => v.iso_639_1 === 'en'))
+              .slice(0, 1)
+              .map(v => ({ source: String(v.key).trim(), type: 'Trailer' }));
+          }
+        }
 
-        pool.sort((a, b) => {
-          const typeA = a.type === 'Trailer' ? 1 : 0;
-          const typeB = b.type === 'Trailer' ? 1 : 0;
-          if (typeB !== typeA) return typeB - typeA;
-          const offA = a.official ? 1 : 0;
-          const offB = b.official ? 1 : 0;
-          return offB - offA;
+        // Ha a TMDB-n van hivatalos magyar előzetes, azonnal azt adjuk vissza
+        if (huTrailers.length > 0) {
+          return huTrailers;
+        }
+
+        // Ha nincs hivatalos magyar előzetes a TMDB-n, keresünk magyar feliratos/szinkronos YouTube előzetest
+        if (!huTitle && cleanId.startsWith('tt')) {
+          const m = await getMediaMeta(isSeries ? 'series' : 'movie', cleanId).catch(() => null);
+          if (m) {
+            huTitle = m.hungarianTitle || '';
+            enTitle = enTitle || m.englishTitle || '';
+            year = year || m.year || '';
+          }
+        }
+
+        const ytHuFallback = await searchHungarianYoutubeTrailer(huTitle, enTitle, year);
+        const combined = [...ytHuFallback, ...enTrailers];
+        const seenSrc = new Set();
+        return combined.filter(t => {
+          if (!t.source || seenSrc.has(t.source)) return false;
+          seenSrc.add(t.source);
+          return true;
         });
-
-        return pool.slice(0, 2).map(v => ({
-          source: String(v.key).trim(),
-          type: 'Trailer'
-        }));
       } catch (e) {
         return [];
       }
