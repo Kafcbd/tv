@@ -122,6 +122,39 @@ const VERIFIED_POPULAR_SERIES_POOL = [
 /**
  *Catalog Definitions
  */
+// OniAnime shelves (login: continue / history / favourites; public: popular)
+  {
+    id: 'hu-onianime-continue',
+    name: '▶️ OniAnime – Folytatás',
+    type: 'series',
+    category: 'onianime',
+    description: 'Ahol abbahagytad az OniAnime fiókodban (bejelentkezés szükséges a szerveren).',
+    defaultEnabled: true
+  },
+  {
+    id: 'hu-onianime-history',
+    name: '📜 OniAnime – Korábban nézett',
+    type: 'series',
+    category: 'onianime',
+    description: 'OniAnime nézési előzmények a fiókodból.',
+    defaultEnabled: true
+  },
+  {
+    id: 'hu-onianime-favourites',
+    name: '⭐ OniAnime – Kedvencek',
+    type: 'series',
+    category: 'onianime',
+    description: 'OniAnime kedvenc animéid.',
+    defaultEnabled: true
+  },
+  {
+    id: 'hu-onianime-popular',
+    name: '🔥 OniAnime – Népszerű animék',
+    type: 'series',
+    category: 'onianime',
+    description: 'OniAnime népszerű animék (közösségi nézettség alapján).',
+    defaultEnabled: true
+  },
 const CATALOG_DEFINITIONS = [
   // 1. Live TV Catalogs (6 Categories in Popularity Order)
   ...ONLINESTREAM_CATEGORIES.map(c => ({
