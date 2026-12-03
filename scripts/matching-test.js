@@ -73,6 +73,29 @@ test("Ellenőrzött évszám előnyt ad", () => {
   assert.ok(verified.score > unverified.score);
 });
 
+test("Forrásleírás nem rontja le a cím egyezését", () => {
+  const result = scoreMatch(
+    { hungarianTitle: "A sötét lovag" },
+    { title: "A sötét lovag\n🇭🇺 Videa.hu • 1080p • Teljes film" }
+  );
+
+  assert.equal(result.score, 100);
+});
+
+test("A teljesen más cím kiesik balanced szűrésnél", () => {
+  const results = rankStreams(
+    { hungarianTitle: "A sötét lovag" },
+    [
+      { title: "A sötét lovag" },
+      { title: "Másik, teljesen eltérő film" }
+    ],
+    { minScore: 65 }
+  );
+
+  assert.equal(results.length, 1);
+  assert.equal(results[0].matchScore, 100);
+});
+
 test("Rangsorolás pontszám szerint", () => {
   const results = rankStreams(
     { hungarianTitle: "A sötét lovag" },
@@ -88,4 +111,4 @@ test("Rangsorolás pontszám szerint", () => {
   );
 });
 
-console.log(`\nSikeres tesztek: ${passed}/8`);
+console.log(`\nSikeres tesztek: ${passed}/10`);
