@@ -680,11 +680,16 @@ async function getMediaMeta(type, rawId) {
   const tmdbHuPromise = (!initialHuTitle && imdbId && imdbId.startsWith('tt')) ? (async () => {
     tmdbDirectHuTitle = await resolveHungarianTitle('', imdbId);
   })() : Promise.resolve();
+  const tmdbEpisodeTitlePromise = resolveHungarianEpisodeTitle(imdbId, season, episode);
 
-  await Promise.all([cinemetaPromise, tmdbHuPromise]);
+  // Run all metadata lookups concurrently so episode localization does not add serial delay.
+  const [, , tmdbEpisodeTitle] = await Promise.all([
+    cinemetaPromise,
+    tmdbHuPromise,
+    tmdbEpisodeTitlePromise
+  ]);
 
   // Prefer TMDB's Hungarian episode localization; Cinemeta's episode names are commonly English.
-  const tmdbEpisodeTitle = await resolveHungarianEpisodeTitle(imdbId, season, episode);
   if (tmdbEpisodeTitle) {
     episodeTitle = tmdbEpisodeTitle;
   }
