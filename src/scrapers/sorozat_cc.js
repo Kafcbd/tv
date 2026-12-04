@@ -138,7 +138,8 @@ function isExactTitleResult(result, candidate, year) {
   const startsWithTitle = result.normalized === target || result.normalized.startsWith(target + ' ');
   if (!startsWithTitle) return false;
 
-  const resultYear = result.text.match(/\b(19\d{2}|20\d{2})\b/)?.[1];
+  const resultYears = [...result.text.matchAll(/\b(19\d{2}|20\d{2})\b/g)];
+  const resultYear = resultYears[resultYears.length - 1]?.[1];
   if (year && resultYear && String(year) !== resultYear) return false;
   return true;
 }
