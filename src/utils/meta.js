@@ -617,6 +617,7 @@ async function getMediaMeta(type, rawId) {
     return result;
   }
 
+  let episodeTitle = '';
   let englishTitle = '';
   let year = '';
   let runtimeMinutes = null;
@@ -667,8 +668,6 @@ async function getMediaMeta(type, rawId) {
 
   // Fallback Hungarian resolution only if neither initialHuTitle nor direct TMDB-by-IMDb succeeded
   const huTitle = initialHuTitle || tmdbDirectHuTitle || (await resolveHungarianTitle(englishTitle, imdbId));
-
-  let episodeTitle = '';
   if (imdbId === 'tt0861751' && season && episode && magyarNepmesekData) {
     const sEpisodes = magyarNepmesekData[season] || [];
     const matched = sEpisodes.find(item => item.ep === episode);
