@@ -244,7 +244,7 @@ async function resolveJwPlayerPage(url) {
   const hlsUrl = decodeHlsUrl(match[1]);
   if (!/^https?:\/\//i.test(hlsUrl)) return null;
 
-  const label = page.text.match(/label\s*:\s*["']([^"']+)["']/i)?.[1] || '';
+  const label = page.text.slice(match.index).match(/label\s*:\s*["']([^"']+)["']/i)?.[1] || '';
   return { url: hlsUrl, quality: label };
 }
 
