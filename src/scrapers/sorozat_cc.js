@@ -297,8 +297,12 @@ async function resolveSourceUrl(record) {
   try { host = new URL(sourceUrl).hostname.toLowerCase(); } catch { return null; }
 
   if (host === 'streamruby.com' || host.endsWith('.streamruby.com') ||
-      host === 'nuvorel.top' || host.endsWith('.nuvorel.top') ||
-      host === 'vidmoly.biz' || host.endsWith('.vidmoly.biz') ||
+      host === 'nuvorel.top' || host.endsWith('.nuvorel.top')) {
+    const resolved = await resolveJwPlayerPage(sourceUrl);
+    return resolved ? { ...resolved, quality: '' } : null;
+  }
+
+  if (host === 'vidmoly.biz' || host.endsWith('.vidmoly.biz') ||
       host === 'vidmoly.me' || host.endsWith('.vidmoly.me') ||
       host === 'vidmoly.to' || host.endsWith('.vidmoly.to')) {
     return resolveJwPlayerPage(sourceUrl);
