@@ -20,7 +20,7 @@ const { getOnlineStreamMeta } = require('./src/scrapers/onlinestream');
 const { generateTvPosterSvg, generateTvBackgroundSvg, generateTvLogoSvg } = require('./src/tv_graphics');
 const { searchCatalog, getMeta, HUNGARIAN_CLASSIC_SERIES_IDS } = require('./src/catalog');
 const { getWeeklyRotationSeed } = require('./src/catalogs');
-const { getMediaMeta, getSeriesEpisodes } = require('./src/utils/meta');
+const { getMediaMeta, generateSearchQueries, getSeriesEpisodes } = require('./src/utils/meta');
 const { getLiveHlsStream, getRewrittenMasterPlaylist } = require('./src/scrapers/mediaklikk');
 const {
   recordRequestMetric,
@@ -1115,6 +1115,7 @@ app.get('/api/test', async (req, res) => {
       isSeries && seriesBaseId ? getSeriesEpisodes(seriesBaseId) : Promise.resolve(null)
     ]);
     const durationMs = Date.now() - startMs;
+    const diagnosticMeta = await getMediaMeta(type, id);
     const seriesEpisodes = seriesMeta ? {
       id: seriesBaseId,
       name: seriesMeta.name,
@@ -1128,6 +1129,15 @@ app.get('/api/test', async (req, res) => {
       queryId: id,
       matchedItem,
       seriesEpisodes,
+      diagnosticMeta: diagnosticMeta ? {
+        hungarianTitle: diagnosticMeta.hungarianTitle || '',
+        englishTitle: diagnosticMeta.englishTitle || '',
+        year: diagnosticMeta.year || '',
+        season: diagnosticMeta.season || null,
+        episode: diagnosticMeta.episode || null,
+        episodeTitle: diagnosticMeta.episodeTitle || '',
+        searchQueries: generateSearchQueries(diagnosticMeta)
+      } : null,
       durationMs
     });
   } catch (err) {
