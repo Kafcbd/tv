@@ -231,7 +231,7 @@ function decodeHlsUrl(value) {
     .trim();
 }
 
-async function resolveStreamRubyPage(url) {
+async function resolveJwPlayerPage(url) {
   const page = await cfRequest(url, {
     timeoutMs: 9000,
     headers: { Referer: BASE_URL + '/' }
@@ -242,7 +242,10 @@ async function resolveStreamRubyPage(url) {
   if (!match) return null;
 
   const hlsUrl = decodeHlsUrl(match[1]);
-  return /^https?:\/\//i.test(hlsUrl) ? hlsUrl : null;
+  if (!/^https?:\/\//i.test(hlsUrl)) return null;
+
+  const label = page.text.match(/label\s*:\s*["']([^"']+)["']/i)?.[1] || '';
+  return { url: hlsUrl, quality: label };
 }
 
 async function resolveVidaraPage(url) {
@@ -294,8 +297,11 @@ async function resolveSourceUrl(record) {
   try { host = new URL(sourceUrl).hostname.toLowerCase(); } catch { return null; }
 
   if (host === 'streamruby.com' || host.endsWith('.streamruby.com') ||
-      host === 'nuvorel.top' || host.endsWith('.nuvorel.top')) {
-    return resolveStreamRubyPage(sourceUrl);
+      host === 'nuvorel.top' || host.endsWith('.nuvorel.top') ||
+      host === 'vidmoly.biz' || host.endsWith('.vidmoly.biz') ||
+      host === 'vidmoly.me' || host.endsWith('.vidmoly.me') ||
+      host === 'vidmoly.to' || host.endsWith('.vidmoly.to')) {
+    return resolveJwPlayerPage(sourceUrl);
   }
 
   if (host === 'vidara.to' || host.endsWith('.vidara.to')) {
@@ -401,8 +407,8 @@ async function scrapeSorozatCC(meta) {
     }
 
     const resolved = await Promise.allSettled(uniqueRecords.slice(0, 40).map(async record => {
-      const hlsUrl = await resolveSourceUrl(record);
-      return hlsUrl ? buildStream(record, meta, hlsUrl) : null;
+      const resolvedSource = await resolveSourceUrl(record);
+      return resolvedSource?.url ? buildStream({ ...record, quality: resolvedSource.quality || record.quality }, meta, resolvedSource.url) : null;
     }));
 
     const streams = resolved
