@@ -332,6 +332,7 @@ function buildStream(record, meta, hlsUrl) {
     source: 'sorozatcc',
     yearVerified: true,
     behaviorHints: {
+      notWebReady: true,
       bingeGroup: `hu-sorozatcc-${host}-${info.quality}`,
       proxyHeaders: {
         request: {
