@@ -312,6 +312,7 @@ function buildStream(record, meta, hlsUrl) {
     : (meta.hungarianTitle || meta.englishTitle);
 
   const host = (() => { try { return new URL(record.link).hostname; } catch { return 'Sorozat.cc'; } })();
+  const referer = (() => { try { return new URL(record.link).origin + '/'; } catch { return BASE_URL + '/'; } })();
   return {
     name: `[HU] Sorozat.cc ${host} ${info.quality}`,
     title: `${title}\n🇭🇺 Sorozat.cc • ${record.quality || info.quality} • Magyar szinkron`,
@@ -321,7 +322,13 @@ function buildStream(record, meta, hlsUrl) {
     source: 'sorozatcc',
     yearVerified: true,
     behaviorHints: {
-      bingeGroup: `hu-sorozatcc-${host}-${info.quality}`
+      bingeGroup: `hu-sorozatcc-${host}-${info.quality}`,
+      proxyHeaders: {
+        request: {
+          Referer: referer,
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131 Safari/537.36'
+        }
+      }
     }
   };
 }
