@@ -1149,6 +1149,7 @@ app.get('/api/test', async (req, res) => {
 app.get('/api/provider-test', async (req, res) => {
   const providerId = (req.query.provider || '').toLowerCase().trim();
   const rawTitle = (req.query.title || 'Macskafogó').trim();
+  const rawId = (req.query.id || '').trim();
   const type = req.query.type || 'movie';
   const season = req.query.season ? parseInt(req.query.season, 10) : null;
   const episode = req.query.episode ? parseInt(req.query.episode, 10) : null;
@@ -1165,16 +1166,19 @@ app.get('/api/provider-test', async (req, res) => {
 
   const t0 = Date.now();
   try {
-    const meta = {
-      hungarianTitle: rawTitle,
-      englishTitle: rawTitle,
-      searchTitles: [rawTitle],
-      type,
-      season,
-      episode,
-      hostUrl: getHostUrl(req),
-      clientIp
-    };
+    const meta = rawId
+      ? await getMediaMeta(type, rawId)
+      : {
+          hungarianTitle: rawTitle,
+          englishTitle: rawTitle,
+          searchTitles: [rawTitle],
+          type,
+          season,
+          episode
+        };
+    if (!meta) throw new Error('A metaadat nem oldható fel.');
+    meta.hostUrl = getHostUrl(req);
+    meta.clientIp = clientIp;
 
     const streams = await Promise.race([
       scraper.fn(meta),
@@ -1186,7 +1190,16 @@ app.get('/api/provider-test', async (req, res) => {
       ok: true,
       provider: scraper.id,
       name: scraper.name,
-      title: rawTitle,
+      title: rawId ? (meta.hungarianTitle || rawTitle) : rawTitle,
+      diagnosticMeta: rawId ? {
+        hungarianTitle: meta.hungarianTitle || '',
+        englishTitle: meta.englishTitle || '',
+        year: meta.year || '',
+        season: meta.season || null,
+        episode: meta.episode || null,
+        episodeTitle: meta.episodeTitle || '',
+        searchQueries: generateSearchQueries(meta)
+      } : null,
       count: (streams || []).length,
       durationMs,
       streams: streams || []
