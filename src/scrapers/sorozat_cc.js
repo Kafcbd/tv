@@ -392,7 +392,7 @@ async function scrapeSorozatCC(meta) {
       uniqueRecords.push(record);
     }
 
-    const resolved = await Promise.allSettled(uniqueRecords.slice(0, 8).map(async record => {
+    const resolved = await Promise.allSettled(uniqueRecords.slice(0, 40).map(async record => {
       const hlsUrl = await resolveSourceUrl(record);
       return hlsUrl ? buildStream(record, meta, hlsUrl) : null;
     }));
