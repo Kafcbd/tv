@@ -640,6 +640,18 @@ async function getMediaMeta(type, rawId) {
             const rMatch = data.meta.runtime.toString().match(/(\d+)/);
             if (rMatch) runtimeMinutes = parseInt(rMatch[1], 10);
           }
+
+          // Use the episode title from Cinemeta when the requested item is an episode.
+          // generateSearchQueries() already includes meta.episodeTitle in scraper queries.
+          if (season && episode && Array.isArray(data.meta.videos)) {
+            const matchedEpisode = data.meta.videos.find(video =>
+              Number(video.season ?? 1) === season &&
+              Number(video.episode ?? video.number) === episode
+            );
+            if (matchedEpisode) {
+              episodeTitle = matchedEpisode.name || matchedEpisode.title || '';
+            }
+          }
         }
       }
     } catch (err) {
