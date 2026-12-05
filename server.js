@@ -1156,7 +1156,7 @@ app.get('/api/videa-search-diagnostic', async (req, res) => {
 // Videa video/profile page inspection.
 app.get('/api/videa-page-diagnostic', async (req, res) => {
   const path = String(req.query.path || '/videok/film-animacio/renivideoa-csaszarne-2.-evad-1.-d78MO3mcZRZ2nz3K');
-  if (!path.startsWith('/') || path.startsWith('//') || path.includes('..')) return res.status(400).json({error:'Invalid path'});
+  if (!(path.startsWith('/videok/') || path.startsWith('/tagok/'))) return res.status(400).json({error:'Invalid path', path});
   try {
     const url = 'https://videa.hu' + path;
     const r = await fetch(url, {headers:{'User-Agent':'Mozilla/5.0'},signal:AbortSignal.timeout(7000)});
