@@ -250,14 +250,14 @@ async function resolveJwPlayerPage(url) {
   debug.bodyLength = String(page.text || '').length;
   if (page.status !== 200 || !page.text) { debug.reason = 'http_not_200_or_empty'; return null; }
 
-  const match = page.text.match(/file\\s*:\\s*\\\\?["'](https?:[\\/]+[^"'\\s]+\\.m3u8[^"'\\s]*)/i);
+  const match = page.text.match(/file\s*:\s*\\?["'](https?:[\\/]+[^"'\s]+\.m3u8[^"'\s]*)/i);
   if (!match) { debug.reason = 'm3u8_pattern_not_found'; return null; }
 
   const hlsUrl = decodeHlsUrl(match[1]);
-  if (!/^https?:\\/\\//i.test(hlsUrl)) { debug.reason = 'invalid_hls_url'; return null; }
+  if (!/^https?:\/\//i.test(hlsUrl)) { debug.reason = 'invalid_hls_url'; return null; }
 
   debug.stage = 'resolved';
-  const label = page.text.slice(match.index).match(/label\\s*:\\s*["']([^"']+)["']/i)?.[1] || '';
+  const label = page.text.slice(match.index).match(/label\s*:\s*["']([^"']+)["']/i)?.[1] || '';
   const pageUrl = page.finalUrl || url;
   let requestHeaders = {
     Referer: pageUrl,
@@ -510,7 +510,8 @@ async function scrapeSorozatCC(meta) {
       })
     };
 
-    globalThis.__sorozatResolverDebug = [];\n    const resolved = await Promise.allSettled(uniqueRecords.slice(0, 40).map(async record => {
+    globalThis.__sorozatResolverDebug = [];
+    const resolved = await Promise.allSettled(uniqueRecords.slice(0, 40).map(async record => {
       const resolvedSource = await resolveSourceUrl(record);
       return resolvedSource?.url ? buildStream({ ...record, quality: resolvedSource.quality || record.quality }, meta, resolvedSource.url, resolvedSource.requestHeaders || {}) : null;
     }));
@@ -521,7 +522,8 @@ async function scrapeSorozatCC(meta) {
 
     if (lastSorozatCcDebug) {
       lastSorozatCcDebug.resolvedCount = streams.length;
-      lastSorozatCcDebug.streams = streams.map(stream => stream.name);\n      lastSorozatCcDebug.resolverDiagnostics = globalThis.__sorozatResolverDebug || [];
+      lastSorozatCcDebug.streams = streams.map(stream => stream.name);
+      lastSorozatCcDebug.resolverDiagnostics = globalThis.__sorozatResolverDebug || [];
       lastSorozatCcDebug.vidara = lastVidaraDebug;
     }
 
