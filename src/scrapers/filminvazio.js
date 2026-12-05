@@ -10,21 +10,14 @@ function decodeHtml(s) {
 function normalize(s) {
   return String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
 }
-async function getText(url, options = {}, timeout = 5000, debugLog = null) {
-  try {
-    const res = await fetch(url, {
-      ...options,
-      headers: { 'User-Agent': UA, 'Accept': 'text/html,application/json,*/*', ...(options.headers || {}) },
-      signal: AbortSignal.timeout(timeout),
-      redirect: 'follow'
-    });
-    const body = res.ok ? await res.text() : '';
-    if (Array.isArray(debugLog)) debugLog.push({ url, status: res.status, bytes: body.length });
-    return body;
-  } catch (error) {
-    if (Array.isArray(debugLog)) debugLog.push({ url, error: String(error.message || error) });
-    throw error;
-  }
+async function getText(url, options = {}, timeout = 5000) {
+  const res = await fetch(url, {
+    ...options,
+    headers: { 'User-Agent': UA, 'Accept': 'text/html,application/json,*/*', ...(options.headers || {}) },
+    signal: AbortSignal.timeout(timeout),
+    redirect: 'follow'
+  });
+  return res.ok ? res.text() : '';
 }
 function collectLinks(html) {
   const out = new Map();
@@ -90,7 +83,6 @@ async function getPlayerEmbeds(option, referer) {
 
 async function scrapeFilminvazio(meta) {
   const streams = [];
-  const debugLog = Array.isArray(meta.debugLog) ? meta.debugLog : null;
   const title = meta.hungarianTitle || meta.englishTitle || '';
   if (!title) return streams;
   const series = Boolean(meta.season && meta.episode);
@@ -98,10 +90,8 @@ async function scrapeFilminvazio(meta) {
 
   for (const term of [...new Set([title, meta.englishTitle].filter(Boolean))]) {
     try {
-      const html = await getText(BASE + '/?s=' + encodeURIComponent(term), { headers: { Referer: BASE + '/' } }, 5000, debugLog);
-      const links = collectLinks(html);
-      if (debugLog) debugLog.push({ stage: 'search-links', term, count: links.length });
-      for (const item of links) {
+      const html = await getText(BASE + '/?s=' + encodeURIComponent(term), { headers: { Referer: BASE + '/' } }, 5000);
+      for (const item of collectLinks(html)) {
         const path = new URL(item.url).pathname;
         if (series ? !/^\/sorozat\//i.test(path) : !/^\/(?:film|resz)\//i.test(path)) continue;
         if (!item.label || isTitleMatch(title, item.label, meta.year, series)) candidates.set(item.url, item);
@@ -123,18 +113,15 @@ async function scrapeFilminvazio(meta) {
 
   for (const pageUrl of [...new Set(pages.filter(Boolean))]) {
     try {
-      const html = await getText(pageUrl, { headers: { Referer: BASE + '/' } }, 5500, debugLog);
-      if (debugLog) debugLog.push({ stage: 'detail-page', url: pageUrl, bytes: html.length });
+      const html = await getText(pageUrl, { headers: { Referer: BASE + '/' } }, 5500);
       if (!html || html.length < 500) continue;
       if (!series && !checkPageMetadata(html, meta).match) continue;
 
       const embeds = [];
       for (const m of html.matchAll(/<iframe\b[^>]*src=["']([^"']+)["']/gi)) embeds.push(decodeHtml(m[1]));
       const options = playerOptions(html);
-      if (debugLog) debugLog.push({ stage: 'player-options', count: options.length, iframeCount: embeds.length });
       const optionResults = await Promise.all(options.map(o => getPlayerEmbeds(o, pageUrl)));
       for (const group of optionResults) embeds.push(...group);
-      if (debugLog) debugLog.push({ stage: 'player-embeds', count: embeds.length, videaCount: embeds.filter(x => /videa\\.hu/i.test(x)).length });
 
       for (const embed of [...new Set(embeds)].filter(x => /videa\.hu/i.test(x))) {
         const found = await resolveVideaEmbed(embed).catch(() => []);
