@@ -729,7 +729,7 @@ app.all('/proxy/sorozatcc', async (req, res) => {
       (/mpegurl|vnd\.apple\.mpegurl/i.test(contentType) || /\.m3u8(?:$|[?#])/i.test(finalUrl.href));
     if (isPlaylist && upstream.ok) {
       const playlist = await upstream.text();
-      const base = `${req.protocol}://${req.get('host')}`;
+      const base = getHostUrl(req).replace(/\\/+$/, '');
       const rewrite = (value) => {
         const raw = String(value || '').trim();
         if (!raw || raw.startsWith('data:')) return value;
