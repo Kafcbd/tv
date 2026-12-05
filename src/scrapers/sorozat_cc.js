@@ -371,7 +371,7 @@ async function resolveVidaraPage(url) {
     debug.resolvedHost = (() => { try { return new URL(hlsUrl).hostname; } catch { return ''; } })();
     lastVidaraDebug = debug;
     return {
-      url: proxiedUrl,
+      url: hlsUrl,
       requestHeaders: {
         ...requestHeaders,
         Referer: streamOrigin + '/'
