@@ -29,6 +29,7 @@ async function runVerification() {
   assert.equal(inspectDMDAMediaVideoTitle('Paktum S01E02', paktumMeta).accepted, false);
   assert.equal(inspectDMDAMediaVideoTitle('Paktum 2. évad 1. rész', paktumMeta).accepted, false);
   assert.equal(inspectDMDAMediaVideoTitle('Naruto S01E01', { hungarianTitle: 'The Boys', englishTitle: 'The Boys', season: 1, episode: 1 }).accepted, false);
+  assert.equal(inspectDMDAMediaVideoTitle('Naruto', { hungarianTitle: 'The Boys', englishTitle: 'The Boys', season: 1, episode: 1 }).accepted, false);
   assert.equal(inspectDMDAMediaVideoTitle('PKT0199', { ...paktumMeta, episode: 99 }).accepted, true);
   assert.equal(inspectDMDAMediaVideoTitle('PKT0199', { ...paktumMeta, episode: 1 }).accepted, false);
 
