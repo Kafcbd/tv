@@ -1156,7 +1156,9 @@ app.get('/api/videa-lazy-diagnostic', async (req, res) => {
     }, signal: AbortSignal.timeout(8000) });
     const body = await r.text();
     const ids = [...body.matchAll(/data-item-id=["']([^"']+)["']/gi)].map(m => m[1]);
-    return res.json({ status:r.status, url, length:body.length, ids, preview:body.slice(0,1200) });
+    const titles = [...body.matchAll(/<h2[^>]*class=["']title["'][^>]*>\\s*<a[^>]*>([\\s\\S]*?)<\\/a>/gi)].map(m => m[1].replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'").trim());
+    const hrefs = [...body.matchAll(/<h2[^>]*class=["']title["'][^>]*>\\s*<a[^>]*href=["']([^"']+)["']/gi)].map(m => m[1]);
+    return res.json({ status:r.status, url, length:body.length, ids, titles, hrefs, preview:body.slice(0,1200) });
   } catch (e) { return res.status(500).json({error:e.message}); }
 });
 
