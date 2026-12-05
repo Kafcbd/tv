@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const { isTitleMatch } = require('../src/scrapers/videa');
-const { extractDMDAMediaVideaCode, extractDMDAMediaIframeUrls, inspectDMDAMediaVideoTitle } = require('../src/scrapers/dmdamedia');
+const { extractDMDAMediaVideaCode, extractDMDAMediaIframeUrls, inspectDMDAMediaVideoTitle, formatDMDAMediaHosterStream, isSupportedDMDAMediaHosterUrl } = require('../src/scrapers/dmdamedia');
 const http = require('node:http');
 const app = require('../server');
 
@@ -11,6 +11,10 @@ async function runVerification() {
   assert.equal(extractDMDAMediaVideaCode('//videa.hu/player?autoplay=1&v=oicZMWQOshjLqyAY'), 'oicZMWQOshjLqyAY');
   assert.equal(extractDMDAMediaVideaCode('https://example.com/player?autoplay=1&v=oicZMWQOshjLqyAY'), null);
   assert.equal(extractDMDAMediaVideaCode('https://videa.hu/player?autoplay=1&v=short'), null);
+
+  assert.equal(isSupportedDMDAMediaHosterUrl('https://bysefujedu.com/e/knfzw5nq0mau'), true);
+  assert.equal(isSupportedDMDAMediaHosterUrl('https://unknown.example/embed/abc'), false);
+  assert.equal(formatDMDAMediaHosterStream('https://bysefujedu.com/e/knfzw5nq0mau', 'A siló').name.includes('(Byse)'), true);
 
   // DMDAMedia may lazy-load its selected hoster iframe.
   assert.deepEqual(
