@@ -1,7 +1,16 @@
+const assert = require('node:assert/strict');
+const { isTitleMatch } = require('../src/scrapers/videa');
 const http = require('node:http');
 const app = require('../server');
 
 async function runVerification() {
+  // Search relevance regressions: unrelated titles must never pass on one shared word.
+  assert.equal(isTitleMatch('The Blue Road', 'Road to Ninja Naruto the Movie', '', true), false);
+  assert.equal(isTitleMatch('Az ördög órája', 'A paraszt meg az ördög', '', false), false);
+  assert.equal(isTitleMatch('Az ördög órája', 'Szellemirtók: Ne fesd az ördögöt a falra', '', false), false);
+  assert.equal(isTitleMatch('The Blue Road', 'The Blue Road S01E01', '', true), true);
+  assert.equal(isTitleMatch('Az ördög órája', 'Az ördög órája 1. évad 1. rész', '', true), true);
+  assert.equal(isTitleMatch('A siló', 'RenivideoA siló 1. évad 1. rész', '', true), true);
   const server = http.createServer(app);
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const port = server.address().port;
