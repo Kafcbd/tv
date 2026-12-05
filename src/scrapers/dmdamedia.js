@@ -13,7 +13,7 @@ const {
   matchesEpisode
 } = require('./videa');
 const { extractIndavideoStreams } = require('./indavideo');
-const { netmoziTlsRequest } = require('./netmozi');
+const { netmoziFetchWithRedirects } = require('./netmozi');
 
 function normalize(str) {
   return (str || '')
@@ -130,14 +130,27 @@ const EXCLUDED_PATHS = new Set([
  * Cloudflare-bypassing request for DMDAMedia using TLS session ticket suppression
  */
 async function dmdaRequest(targetUrl, options = {}, clientIp = null) {
+  // DMDAMedia canonicalizes between www/non-www and may redirect detail pages.
+  // Follow those redirects in the TLS client instead of treating the first 301
+  // as an empty response. The shared helper also preserves the request method
+  // and referer semantics across redirects.
   try {
-    const res = await netmoziTlsRequest(targetUrl, { ...options, clientIp });
+    const res = await netmoziFetchWithRedirects(
+      targetUrl,
+      {
+        ...options,
+        referer: options.referer || options.headers?.Referer || options.headers?.referer,
+        clientIp
+      },
+      new Map(),
+      4
+    );
     if (res && res.statusCode === 200 && res.body && res.body.length > 50) {
       return res.body;
     }
   } catch (e) {}
 
-  // Standard fetch fallback
+  // Standard fetch fallback (also follows redirects automatically).
   try {
     const fRes = await fetch(targetUrl, {
       method: options.method || 'GET',
@@ -146,6 +159,7 @@ async function dmdaRequest(targetUrl, options = {}, clientIp = null) {
         ...(options.headers || {})
       },
       body: options.body,
+      redirect: 'follow',
       signal: AbortSignal.timeout(5000)
     });
     if (fRes.ok) return await fRes.text();
