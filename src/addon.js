@@ -2,6 +2,7 @@ const { getMediaMeta } = require('./utils/meta');
 const { searchCatalog, getMeta, HUNGARIAN_CLASSIC_SERIES_IDS } = require('./catalog');
 const { CATALOG_DEFINITIONS, getEnabledManifestCatalogs } = require('./catalogs');
 const { scrapeVidea } = require('./scrapers/videa');
+const { scrapeFilminvazio } = require('./scrapers/filminvazio');
 const { scrapeIndavideo } = require('./scrapers/indavideo');
 const { scrapeJobbMintATV } = require('./scrapers/jobbmintatv');
 const { scrapeFilmvilag } = require('./scrapers/filmvilag');
@@ -22,6 +23,7 @@ const { scrapeOnianime } = require('./scrapers/onianime');
 
 const FAST_SCRAPER_IDS = new Set([
   'videa',
+  'filminvazio',
   'indavideo',
   'jobbmintatv',
   'filmvilag2',
@@ -40,6 +42,7 @@ const FAST_SCRAPER_IDS = new Set([
 
 const ALL_SCRAPERS = [
   { id: 'videa', name: 'Videa', fn: scrapeVidea, fast: true },
+  { id: 'filminvazio', name: 'Filminvázió', fn: scrapeFilminvazio, fast: true },
   { id: 'indavideo', name: 'Indavideo', fn: scrapeIndavideo, fast: true },
   { id: 'jobbmintatv', name: 'JobbMintATV', fn: scrapeJobbMintATV, fast: true },
   { id: 'hdmozi', name: 'HDMozi', fn: scrapeHDMozi, fast: true },
