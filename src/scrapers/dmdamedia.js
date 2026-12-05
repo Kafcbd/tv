@@ -193,7 +193,7 @@ async function scrapeDMDAMedia(meta) {
       // DMDAMedia uses stable underscore slugs (for example: /a_silo).
       // Try deterministic title slugs first; this avoids depending on an
       // undocumented search endpoint and costs at most two detail requests.
-      const slugBase = normalize(q).replace(/\\s+/g, '_').replace(/^_+|_+$/g, '');
+      const slugBase = normalize(q).replace(/\s+/g, '_').replace(/^_+|_+$/g, '');
       const directLinks = [...new Set([
         slugBase,
         slugBase.replace(/_/g, '-')
@@ -225,7 +225,7 @@ async function scrapeDMDAMedia(meta) {
         }, clientIp);
       }
 
-      const searchLinks = [...(html || '').matchAll(/<a[^>]+href=["']([^"']+)["'][^>]*>([\\s\\S]*?)<\\/a>/gi)]
+      const searchLinks = [...(html || '').matchAll(/<a[^>]+href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi)]
         .map(m => ({
           url: m[1].split('?')[0],
           title: m[2].replace(/<[^>]+>/g, '').trim()
