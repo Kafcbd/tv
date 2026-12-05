@@ -801,6 +801,7 @@ app.all('/proxy/sorozatcc', async (req, res) => {
       } catch (diagnosticError) {
         report.push('diagnostic_error=' + String(diagnosticError.message || diagnosticError).slice(0, 160));
       }
+      console.log('[SorozatCC HLS chain diagnostic]', JSON.stringify(report));
       res.status(200).type('text/plain').send(['proxy=hit', ...report].join('\\n'));
       return;
     }
