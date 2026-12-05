@@ -614,6 +614,16 @@ async function handleStream(req, res) {
     });
 
     const isLive = type === 'tv' || type === 'channel' || cleanId.startsWith('onlinestream-live-') || cleanId.startsWith('mediaklikk-live-');
+    const hasEphemeralDMDAMediaStream = cleanStreams.some(stream => {
+      if (stream?.source !== 'dmdamedia' || !stream.url) return false;
+      try {
+        const url = new URL(stream.url);
+        return /(?:sprintcdn|r66nv9ed)/i.test(url.hostname) &&
+          ['t', 's', 'e'].every(key => url.searchParams.has(key));
+      } catch {
+        return false;
+      }
+    });
     res.locals.statStreamType = isLive ? 'stream_live' : 'stream_vod';
     if (isLive) {
       const tvMeta = getOnlineStreamMeta(cleanId, config.hostUrl);
@@ -625,8 +635,10 @@ async function handleStream(req, res) {
       res.locals.statLabel = `${mTitle}${mYear}`;
     }
 
-    if (config.previewMigration) {
-      res.setHeader('Cache-Control', 'no-store');
+    if (config.previewMigration || hasEphemeralDMDAMediaStream) {
+      // Byse HLS URLs are signed and must be regenerated for each stream request.
+      // Caching this JSON response can make Nuvio receive an invalid CDN URL and HTTP 404.
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
     } else if (cleanStreams.length === 0) {
       res.setHeader('Cache-Control', 'public, max-age=30, s-maxage=120, stale-while-revalidate=300');
     } else if (cleanId.startsWith('mediaklikk-live-')) {
