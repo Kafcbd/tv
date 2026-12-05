@@ -7,6 +7,7 @@ const CACHE_TTL_MS = 30 * 60 * 1000;
 const searchCache = new Map();
 const streamCache = new Map();
 let lastSorozatCcDebug = null;
+let lastVidaraDebug = null;
 
 function getLastSorozatCcDebug() { return lastSorozatCcDebug; }
 
@@ -265,90 +266,116 @@ async function resolveJwPlayerPage(url) {
 }
 
 async function resolveVidaraPage(url) {
+  const debug = { inputHost: '', stage: 'start' };
+  try { debug.inputHost = new URL(url).hostname.toLowerCase(); } catch {}
+  const fail = (reason) => {
+    debug.reason = reason;
+    lastVidaraDebug = debug;
+    return null;
+  };
+
   const page = await cfRequest(url, {
     timeoutMs: 9000,
     headers: { Referer: BASE_URL + '/' }
   });
-  if (!page || page.status !== 200 || !page.text) return null;
+  if (!page) return fail('source_request_failed');
+  debug.sourceStatus = page.status;
+  try {
+    debug.sourceFinalHost = new URL(page.finalUrl || url).hostname.toLowerCase();
+    debug.sourceFinalPath = new URL(page.finalUrl || url).pathname;
+  } catch {}
+  if (page.status !== 200 || !page.text) return fail('source_http_not_200');
 
+  let iframe = '';
   const iframeMatch = page.text.match(/<iframe\b[^>]+src=["']([^"']+)["']/i);
-  if (!iframeMatch) return null;
+  if (iframeMatch) {
+    try { iframe = new URL(decodeEntities(iframeMatch[1]), page.finalUrl || url).href; } catch {}
+  }
+  // Some Sorozat.cc entries redirect straight to the Vidara embed instead of
+  // returning an intermediate page containing an iframe.
+  if (!iframe && /(^|\.)vidara\.(to|so)$|(^|\.)vidvara\.fit$|(^|\.)vidaraa\.cc$/i.test(debug.sourceFinalHost || '')) {
+    iframe = page.finalUrl || url;
+  }
+  if (!iframe) return fail('no_vidara_iframe_or_direct_embed');
 
-  let iframe;
+  let iframePage = page;
+  if (iframe !== (page.finalUrl || url)) {
+    iframePage = await cfRequest(iframe, {
+      timeoutMs: 9000,
+      headers: { Referer: page.finalUrl || url }
+    });
+  }
+  if (!iframePage) return fail('embed_request_failed');
+  debug.embedStatus = iframePage.status;
   try {
-    iframe = new URL(decodeEntities(iframeMatch[1]), page.finalUrl || url).href;
-  } catch {
-    return null;
-  }
+    const embedUrl = new URL(iframePage.finalUrl || iframe);
+    debug.embedHost = embedUrl.hostname.toLowerCase();
+    debug.embedPath = embedUrl.pathname;
+    const pathMatch = embedUrl.pathname.match(/\/[ev]\/([a-zA-Z0-9]+)/i);
+    const filecode = pathMatch?.[1] || embedUrl.pathname.split('/').filter(Boolean).pop();
+    if (!filecode || iframePage.status !== 200 || !iframePage.text) return fail('embed_page_invalid_or_filecode_missing');
+    debug.filecodeLength = filecode.length;
 
-  const iframePage = await cfRequest(iframe, {
-    timeoutMs: 9000,
-    headers: { Referer: page.finalUrl || url }
-  });
-  if (!iframePage || iframePage.status !== 200 || !iframePage.text) return null;
-
-  let iframeUrl;
-  try {
-    iframeUrl = new URL(iframePage.finalUrl || iframe);
-  } catch {
-    return null;
-  }
-
-  const filecode = iframeUrl.pathname.split('/').filter(Boolean).pop();
-  if (!filecode) return null;
-
-  const mirrorOriginMatch = iframePage.text.match(/MIRROR_ORIGIN\s*=\s*["']([^"']+)["']/i);
-  let streamOrigin = iframeUrl.origin;
-  if (mirrorOriginMatch?.[1]) {
-    try {
-      const candidate = new URL(mirrorOriginMatch[1], iframeUrl.origin);
-      if (candidate.protocol === 'https:' || candidate.protocol === 'http:') {
-        streamOrigin = candidate.origin;
-      }
-    } catch {}
-  }
-
-  const requestHeaders = {
-    Referer: iframePage.finalUrl || iframe,
-    Origin: streamOrigin,
-    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131 Safari/537.36'
-  };
-  if (iframePage.headers?.['set-cookie']) {
-    requestHeaders.Cookie = iframePage.headers['set-cookie'];
-  }
-
-  const apiUrl = new URL('/api/stream', streamOrigin).href;
-  const response = await cfRequest(apiUrl, {
-    method: 'POST',
-    body: JSON.stringify({ filecode, device: 'web', codecs: [] }),
-    timeoutMs: 9000,
-    headers: {
-      ...requestHeaders,
-      'Content-Type': 'application/json',
-      Accept: 'application/json'
-    }
-  });
-
-  if (!response || response.status !== 200) return null;
-  try {
-    const data = JSON.parse(response.text);
-    const hlsUrl = String(data.streaming_url || '');
-    // Do not publish a stream URL explicitly bound to the server's egress IP.
-    if (hlsUrl && /-\d{1,3}(?:\.\d{1,3}){3}-/.test(hlsUrl)) return null;
-    return /^https?:\/\//i.test(hlsUrl)
-      ? {
-          url: hlsUrl,
-          requestHeaders: {
-            ...requestHeaders,
-            Referer: streamOrigin + '/'
-          }
+    const mirrorOriginMatch = iframePage.text.match(/MIRROR_ORIGIN\s*=\s*["']([^"']+)["']/i);
+    let streamOrigin = embedUrl.origin;
+    if (mirrorOriginMatch?.[1]) {
+      try {
+        const candidate = new URL(mirrorOriginMatch[1], embedUrl.origin);
+        if (candidate.protocol === 'https:' || candidate.protocol === 'http:') {
+          streamOrigin = candidate.origin;
+          debug.mirrorOriginFound = true;
         }
-      : null;
+      } catch {}
+    }
+    debug.streamOrigin = streamOrigin;
+
+    const requestHeaders = {
+      Referer: iframePage.finalUrl || iframe,
+      Origin: streamOrigin,
+      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131 Safari/537.36'
+    };
+    if (iframePage.headers?.['set-cookie']) requestHeaders.Cookie = iframePage.headers['set-cookie'];
+
+    const apiUrl = new URL('/api/stream', streamOrigin).href;
+    const response = await cfRequest(apiUrl, {
+      method: 'POST',
+      body: JSON.stringify({ filecode, device: 'web' }),
+      timeoutMs: 9000,
+      headers: {
+        ...requestHeaders,
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        'X-Requested-With': 'XMLHttpRequest'
+      }
+    });
+    if (!response) return fail('stream_api_request_failed');
+    debug.apiStatus = response.status;
+    debug.apiContentType = response.headers?.['content-type'] || '';
+    debug.apiBodyPreview = String(response.text || '').slice(0, 500).replace(/https?:\/\/[^\s"'<>]+/g, '[url]');
+    if (response.status !== 200) return fail('stream_api_http_not_200');
+
+    let data;
+    try { data = JSON.parse(response.text); } catch { return fail('stream_api_invalid_json'); }
+    debug.apiKeys = Object.keys(data || {});
+    debug.apiMessage = String(data?.msg || data?.message || '');
+    const hlsUrl = String(data.streaming_url || data.url || data.result?.streaming_url || '');
+    if (!hlsUrl) return fail('streaming_url_missing');
+    // Do not publish a stream URL explicitly bound to the server's egress IP.
+    if (/-\d{1,3}(?:\.\d{1,3}){3}-/.test(hlsUrl)) return fail('ip_bound_stream_url_not_supported');
+    if (!/^https?:\/\//i.test(hlsUrl)) return fail('streaming_url_not_http');
+    debug.resolvedHost = (() => { try { return new URL(hlsUrl).hostname; } catch { return ''; } })();
+    lastVidaraDebug = debug;
+    return {
+      url: hlsUrl,
+      requestHeaders: {
+        ...requestHeaders,
+        Referer: streamOrigin + '/'
+      }
+    };
   } catch {
-    return null;
+    return fail('embed_url_or_api_processing_error');
   }
 }
-
 async function resolveSourceUrl(record) {
   const sourceUrl = String(record.link || '').trim();
   let host = '';
@@ -366,7 +393,7 @@ async function resolveSourceUrl(record) {
     return resolveJwPlayerPage(sourceUrl);
   }
 
-  if (host === 'vidara.to' || host.endsWith('.vidara.to')) {
+  if (/^(?:vidara\.(?:to|so)|vidvara\.fit|vidaraa\.cc)$/.test(host) || /\.(?:vidara\.(?:to|so)|vidvara\.fit|vidaraa\.cc)$/.test(host)) {
     return resolveVidaraPage(sourceUrl);
   }
 
@@ -495,6 +522,7 @@ async function scrapeSorozatCC(meta) {
     if (lastSorozatCcDebug) {
       lastSorozatCcDebug.resolvedCount = streams.length;
       lastSorozatCcDebug.streams = streams.map(stream => stream.name);
+      lastSorozatCcDebug.vidara = lastVidaraDebug;
     }
 
     streamCache.set(titleKey, { streams, ts: Date.now() });
@@ -509,5 +537,6 @@ module.exports = {
   scrapeSorozatCC,
   findTitlePath,
   resolveSourceUrl,
-  getLastSorozatCcDebug
+  getLastSorozatCcDebug,
+  getLastVidaraDebug: () => lastVidaraDebug
 };
