@@ -1135,6 +1135,41 @@ app.get('/api/test', async (req, res) => {
   }
 });
 
+// Temporary Videa search diagnostics for preview testing.
+app.get('/api/videa-diagnostic', async (req, res) => {
+  const term = String(req.query.q || 'A siló 1. évad 1. rész');
+  const enc = encodeURIComponent(term);
+  const targets = [
+    ['path-search', `https://videa.hu/kereses/${enc}`],
+    ['video-search-q', `https://videa.hu/video_kereses/?q=${enc}`],
+    ['video-search-search', `https://videa.hu/video_kereses/?search=${enc}`],
+    ['path-search-query', `https://videa.hu/kereses/?q=${enc}`]
+  ];
+  const results = await Promise.all(targets.map(async ([name, url]) => {
+    try {
+      const r = await fetch(url, {
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+          'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+          'Accept-Language': 'hu-HU,hu;q=0.9,en-US;q=0.8'
+        },
+        redirect: 'follow',
+        signal: AbortSignal.timeout(9000)
+      });
+      const html = await r.text();
+      const links = [...html.matchAll(/href=["']((?:https?:)?\/\/videa\.hu)?(\/videok\/[^"'#\s?]+)(?:\?[^"'#\s]*)?["']/gi)]
+        .slice(0, 15).map(m => m[2]);
+      const title = (html.match(/<title[^>]*>([\s\S]*?)<\/title>/i) || [])[1] || '';
+      const scripts = [...html.matchAll(/<script[^>]+src=["']([^"']+)/gi)].slice(0, 12).map(m => m[1]);
+      return { name, requestedUrl: url, finalUrl: r.url, status: r.status, contentType: r.headers.get('content-type'), length: html.length, title: title.replace(/\s+/g,' ').slice(0,180), links, scripts, hasTerm: html.toLowerCase().includes(term.toLowerCase()) };
+    } catch (e) {
+      return { name, requestedUrl: url, error: e.message };
+    }
+  }));
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ term, results });
+});
+
 // 11. Provider Diagnostic / Tester Endpoint
 app.get('/api/provider-test', async (req, res) => {
   const providerId = (req.query.provider || '').toLowerCase().trim();
