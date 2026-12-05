@@ -5,7 +5,6 @@ const SEARCH_URL = BASE_URL + '/';
 const LIVEWIRE_URL = BASE_URL + '/livewire/update';
 const CACHE_TTL_MS = 30 * 60 * 1000;
 const searchCache = new Map();
-const streamCache = new Map();
 let lastSorozatCcDebug = null;
 let lastVidaraDebug = null;
 
@@ -441,9 +440,6 @@ async function scrapeSorozatCC(meta) {
     String(meta.season || ''),
     String(meta.episode || '')
   ].join(':');
-  const cached = streamCache.get(titleKey);
-  if (cached && Date.now() - cached.ts < CACHE_TTL_MS) return cached.streams;
-
   try {
     const path = await findTitlePath(meta);
     if (!path) return [];
@@ -525,8 +521,6 @@ async function scrapeSorozatCC(meta) {
       lastSorozatCcDebug.vidara = lastVidaraDebug;
     }
 
-    streamCache.set(titleKey, { streams, ts: Date.now() });
-    if (streamCache.size > 120) streamCache.delete(streamCache.keys().next().value);
     return streams;
   } catch {
     return [];
