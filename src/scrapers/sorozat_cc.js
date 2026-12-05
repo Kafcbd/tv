@@ -245,7 +245,20 @@ async function resolveJwPlayerPage(url) {
   if (!/^https?:\/\//i.test(hlsUrl)) return null;
 
   const label = page.text.slice(match.index).match(/label\s*:\s*["']([^"']+)["']/i)?.[1] || '';
-  return { url: hlsUrl, quality: label };
+  // Preserve the hoster's actual embed-page context for the HLS request.
+  // The root-domain Referer alone may be rejected by hotlink checks.
+  const pageUrl = page.finalUrl || url;
+  let requestHeaders = {
+    Referer: pageUrl,
+    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131 Safari/537.36'
+  };
+  try {
+    requestHeaders.Origin = new URL(pageUrl).origin;
+  } catch {}
+  if (page.headers?.['set-cookie']) {
+    requestHeaders.Cookie = page.headers['set-cookie'];
+  }
+  return { url: hlsUrl, quality: label, requestHeaders };
 }
 
 async function resolveVidaraPage(url) {
@@ -315,7 +328,7 @@ async function resolveSourceUrl(record) {
   return null;
 }
 
-function buildStream(record, meta, hlsUrl) {
+function buildStream(record, meta, hlsUrl, resolvedHeaders = {}) {
   const info = qualityInfo(record.quality);
   const title = meta.type === 'series'
     ? `${meta.hungarianTitle || meta.englishTitle} S${String(meta.season || 1).padStart(2, '0')}E${String(meta.episode || 1).padStart(2, '0')}`
@@ -337,7 +350,8 @@ function buildStream(record, meta, hlsUrl) {
       proxyHeaders: {
         request: {
           Referer: referer,
-          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131 Safari/537.36'
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131 Safari/537.36',
+          ...resolvedHeaders
         }
       }
     }
@@ -413,7 +427,7 @@ async function scrapeSorozatCC(meta) {
 
     const resolved = await Promise.allSettled(uniqueRecords.slice(0, 40).map(async record => {
       const resolvedSource = await resolveSourceUrl(record);
-      return resolvedSource?.url ? buildStream({ ...record, quality: resolvedSource.quality || record.quality }, meta, resolvedSource.url) : null;
+      return resolvedSource?.url ? buildStream({ ...record, quality: resolvedSource.quality || record.quality }, meta, resolvedSource.url, resolvedSource.requestHeaders || {}) : null;
     }));
 
     const streams = resolved
