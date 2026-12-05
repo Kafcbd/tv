@@ -413,7 +413,8 @@ function buildStream(record, meta, hlsUrl, resolvedHeaders = {}) {
   const proxyHeaders = {
     Referer: String(resolvedHeaders.Referer || ''),
     Origin: String(resolvedHeaders.Origin || ''),
-    'User-Agent': String(resolvedHeaders['User-Agent'] || 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131 Safari/537.36')
+    'User-Agent': String(resolvedHeaders['User-Agent'] || 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131 Safari/537.36'),
+    ...(resolvedHeaders.Cookie ? { Cookie: String(resolvedHeaders.Cookie) } : {})
   };
   const proxiedUrl = addonBase
     ? `${addonBase}/proxy/sorozatcc?url=${encodeURIComponent(hlsUrl)}&headers=${encodeURIComponent(Buffer.from(JSON.stringify(proxyHeaders)).toString('base64url'))}`
