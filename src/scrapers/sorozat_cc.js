@@ -407,18 +407,6 @@ async function resolveSourceUrl(record) {
 
 function buildStream(record, meta, hlsUrl, resolvedHeaders = {}) {
   const info = qualityInfo(record.quality);
-  // Route StreamRuby HLS through our addon so clients do not need to resolve
-  // its frequently rotating CDN hostname themselves.
-  const addonBase = String(meta.hostUrl || '').replace(/\/+$/, '');
-  const proxyHeaders = {
-    Referer: String(resolvedHeaders.Referer || ''),
-    Origin: String(resolvedHeaders.Origin || ''),
-    'User-Agent': String(resolvedHeaders['User-Agent'] || 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131 Safari/537.36'),
-    ...(resolvedHeaders.Cookie ? { Cookie: String(resolvedHeaders.Cookie) } : {})
-  };
-  const proxiedUrl = addonBase
-    ? `${addonBase}/proxy/sorozatcc?url=${encodeURIComponent(hlsUrl)}&headers=${encodeURIComponent(Buffer.from(JSON.stringify(proxyHeaders)).toString('base64url'))}&debug=chain`
-    : hlsUrl;
   const title = meta.type === 'series'
     ? `${meta.hungarianTitle || meta.englishTitle} S${String(meta.season || 1).padStart(2, '0')}E${String(meta.episode || 1).padStart(2, '0')}`
     : (meta.hungarianTitle || meta.englishTitle);
@@ -428,7 +416,9 @@ function buildStream(record, meta, hlsUrl, resolvedHeaders = {}) {
   return {
     name: `[HU] Sorozat.cc ${host} ${info.quality}`,
     title: `${title}\n🇭🇺 Sorozat.cc • ${record.quality || info.quality} • Magyar szinkron`,
-    url: proxiedUrl,
+    // Keep the original working playback path: let Nuvio request the HLS URL
+    // directly and attach the resolved embed-page headers to every HLS request.
+    url: hlsUrl,
     quality: info.quality,
     height: info.height,
     source: 'sorozatcc',
@@ -436,7 +426,13 @@ function buildStream(record, meta, hlsUrl, resolvedHeaders = {}) {
     behaviorHints: {
       notWebReady: true,
       bingeGroup: `hu-sorozatcc-${host}-${info.quality}`,
-      proxyHeaders: { request: proxyHeaders }
+      proxyHeaders: {
+        request: {
+          Referer: referer,
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131 Safari/537.36',
+          ...resolvedHeaders
+        }
+      }
     }
   };
 }
