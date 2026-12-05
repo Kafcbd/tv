@@ -346,7 +346,7 @@ async function scrapeDMDAMedia(meta) {
             diag('iframe_found', { url: iframeSrc.slice(0, 180), videaCodeFound: Boolean(vcode) });
             console.warn('[DMDAMedia] iframe', iframeSrc.slice(0, 180), 'vcode=', vcode || 'none');
             if (vcode) {
-              const vData = await extractVideaStreams(vcode);
+              const vData = await extractVideaStreams(vcode, diagnostics);
               if (vData && !isValidRuntime(vData.duration, meta)) continue;
               if (vData?.videoTitle) {
                 const titleMatches = isTitleMatch(hu, vData.videoTitle, meta.year, isSeries) ||
