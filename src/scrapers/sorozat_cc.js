@@ -256,6 +256,10 @@ async function resolveJwPlayerPage(url) {
       fileFieldOccurrences: (html.match(/\bfile\s*:/gi) || []).length,
       jwplayerOccurrences: (html.match(/jwplayer/gi) || []).length,
       fetchOccurrences: (html.match(/\bfetch\s*\(/gi) || []).length,
+      fetchTargetPath: (() => {
+        const match = html.match(/\bfetch\s*\(\s*(['"\x60])([^'"\x60]+)\1/i);
+        return match?.[2] ? match[2].split('?')[0].slice(0, 180) : '';
+      })(),
       xhrOccurrences: (html.match(/XMLHttpRequest/gi) || []).length,
       tokenMarkers: ['token', 'auth', 'signature', 'cookie'].filter(marker => html.toLowerCase().includes(marker)),
       scriptSources: scriptMatches.slice(0, 12).map(match => {
