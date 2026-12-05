@@ -190,30 +190,53 @@ async function scrapeDMDAMedia(meta) {
 
   for (const q of searchQueries) {
     try {
-      const body = new URLSearchParams({ search: q }).toString();
-      const html = await dmdaRequest('https://dmdamedia.hu/search', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/x-www-form-urlencoded'
-        },
-        body
-      }, clientIp);
+      // DMDAMedia uses stable underscore slugs (for example: /a_silo).
+      // Try deterministic title slugs first; this avoids depending on an
+      // undocumented search endpoint and costs at most two detail requests.
+      const slugBase = normalize(q).replace(/\\s+/g, '_').replace(/^_+|_+$/g, '');
+      const directLinks = [...new Set([
+        slugBase,
+        slugBase.replace(/_/g, '-')
+      ].filter(Boolean))].map(slug => ({ url: '/' + slug, title: q }));
 
-      if (!html) continue;
+      // The visible header search is attempted as GET first. /search is only
+      // retained as a last-resort legacy fallback, not assumed to be canonical.
+      let html = await dmdaRequest(
+        'https://dmdamedia.hu/?search=' + encodeURIComponent(q),
+        { headers: { Referer: 'https://dmdamedia.hu/' } },
+        clientIp
+      );
+      if (!html) {
+        html = await dmdaRequest(
+          'https://dmdamedia.hu/?s=' + encodeURIComponent(q),
+          { headers: { Referer: 'https://dmdamedia.hu/' } },
+          clientIp
+        );
+      }
+      if (!html) {
+        const body = new URLSearchParams({ search: q }).toString();
+        html = await dmdaRequest('https://dmdamedia.hu/search', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/x-www-form-urlencoded',
+            Referer: 'https://dmdamedia.hu/'
+          },
+          body
+        }, clientIp);
+      }
 
-      const links = [...html.matchAll(/<a[^>]+href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi)]
+      const searchLinks = [...(html || '').matchAll(/<a[^>]+href=["']([^"']+)["'][^>]*>([\\s\\S]*?)<\\/a>/gi)]
         .map(m => ({
           url: m[1].split('?')[0],
           title: m[2].replace(/<[^>]+>/g, '').trim()
-        }))
+        }));
+      const links = [...directLinks, ...searchLinks]
         .filter(l => {
           if (!l.url.startsWith('/') || l.url.length <= 2) return false;
           if (EXCLUDED_PATHS.has(l.url.toLowerCase())) return false;
           if (l.url.startsWith('/kategoria') || l.url.startsWith('/szineszek') || l.url.startsWith('/cdn-cgi')) return false;
           return true;
         });
-
-      if (links.length === 0) continue;
 
       // Prefer links containing _film or _sorozat, or matching target title + ±1 year
       const normTarget = normalize(hu);
