@@ -60,6 +60,15 @@ function inspectDMDAMediaVideoTitle(videoTitle, meta) {
 /**
  * Normalizes hoster URLs (Filemoon, Byse, VOE, Vidmoly, StreamRuby, etc.)
  */
+function isSupportedDMDAMediaHosterUrl(embedUrl) {
+  const value = String(embedUrl || '').toLowerCase();
+  return [
+    'filemoon.', 'byse', 'voe.', 'vidmoly.', 'streamruby.', 'rubystream.',
+    'rubyvidhub.', 'vinovo.', 'vidara.', 'mixdrop.', 'mxdrop.',
+    'upstream.', 'waaw.', 'netu.', 'dood.', 'ds2play.'
+  ].some(host => value.includes(host));
+}
+
 function formatDMDAMediaHosterStream(embedUrl, cleanTitle) {
   if (!embedUrl) return null;
   const locLower = embedUrl.toLowerCase();
@@ -70,7 +79,7 @@ function formatDMDAMediaHosterStream(embedUrl, cleanTitle) {
 
   // 1. Filemoon & Byse mirrors
   if (locLower.includes('filemoon') || locLower.includes('byse')) {
-    hosterName = 'Filemoon';
+    hosterName = locLower.includes('byse') && !locLower.includes('filemoon') ? 'Byse' : 'Filemoon';
     height = 720;
     const fMatch = embedUrl.match(/(?:filemoon\.(?:to|sx|org|me)|byse[a-z0-9]*\.(?:com|to))\/(?:d\/|e\/)?([a-zA-Z0-9]+)/i);
     if (fMatch) {
@@ -432,6 +441,17 @@ async function scrapeDMDAMedia(meta) {
                   yearVerified: true
                 });
               }
+            } else if (isSupportedDMDAMediaHosterUrl(iframeSrc)) {
+              const hosterStream = formatDMDAMediaHosterStream(iframeSrc, cleanItemTitle);
+              if (hosterStream) {
+                streams.push({
+                  ...hosterStream,
+                  title: `${cleanItemTitle}\\n🇭🇺 DMDAMedia (${hosterStream.name.match(/DMDAMedia \\(([^)]+)\\)/)?.[1] || 'Hoster'}) • 720p • Szinkron`
+                });
+                diag('dmdamedia_hoster_stream', { requestedTitle: hu, foundTitle: cleanItemTitle, hoster: hosterStream.name, url: iframeSrc });
+              }
+            } else {
+              diag('dmdamedia_unsupported_hoster', { requestedTitle: hu, foundTitle: cleanItemTitle, reason: 'Unsupported iframe host.', url: iframeSrc });
             }
           }
         } catch (e) {
