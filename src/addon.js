@@ -208,6 +208,21 @@ function getVodCacheKey(type, id, activeScrapers, config) {
   return `${type}|${id}|${srcKey}|${qualKey}|${stageKey}|${hostScope}`;
 }
 
+function hasEphemeralDMDAMediaStream(streams) {
+  if (!Array.isArray(streams)) return false;
+  return streams.some(stream => {
+    if (stream?.source !== 'dmdamedia' || !stream.url) return false;
+    try {
+      const url = new URL(stream.url);
+      const signedByseCdn = /(?:sprintcdn|r66nv9ed)/i.test(url.hostname) &&
+        ['t', 's', 'e'].every(key => url.searchParams.has(key));
+      return signedByseCdn;
+    } catch {
+      return false;
+    }
+  });
+}
+
 function setVodCacheEntry(key, value) {
   if (VOD_STREAM_CACHE.size >= MAX_VOD_CACHE) {
     const oldestKey = VOD_STREAM_CACHE.keys().next().value;
@@ -488,14 +503,19 @@ async function getStreams(type, rawId, config = {}) {
   const vodCacheKey = getVodCacheKey(type, id, activeScrapers, config);
   const cachedEntry = VOD_STREAM_CACHE.get(vodCacheKey);
   if (cachedEntry) {
-    const ttl = (cachedEntry.data?.streams?.length || 0) > 0 ? VOD_CACHE_TTL_MS : VOD_EMPTY_CACHE_TTL_MS;
-    if (Date.now() - cachedEntry.ts < ttl) {
-      return {
-        streams: prependVercelNoticeIfNeeded(cachedEntry.data.streams, config),
-        metaInfo: cachedEntry.data.metaInfo
-      };
+    // Byse HLS URLs are signed per request. Never reuse an old signed URL from the VOD cache.
+    if (hasEphemeralDMDAMediaStream(cachedEntry.data?.streams)) {
+      VOD_STREAM_CACHE.delete(vodCacheKey);
+    } else {
+      const ttl = (cachedEntry.data?.streams?.length || 0) > 0 ? VOD_CACHE_TTL_MS : VOD_EMPTY_CACHE_TTL_MS;
+      if (Date.now() - cachedEntry.ts < ttl) {
+        return {
+          streams: prependVercelNoticeIfNeeded(cachedEntry.data.streams, config),
+          metaInfo: cachedEntry.data.metaInfo
+        };
+      }
+      VOD_STREAM_CACHE.delete(vodCacheKey);
     }
-    VOD_STREAM_CACHE.delete(vodCacheKey);
   }
 
   if (INFLIGHT_VOD_SCRAPES.has(vodCacheKey)) {
@@ -670,7 +690,12 @@ async function getStreams(type, rawId, config = {}) {
         year: meta.year
       }
     };
-    setVodCacheEntry(vodCacheKey, cleanResult);
+    // Signed Byse HLS URLs are single-request results; caching them can return CDN 404s.
+    if (hasEphemeralDMDAMediaStream(uniqueStreams)) {
+      VOD_STREAM_CACHE.delete(vodCacheKey);
+    } else {
+      setVodCacheEntry(vodCacheKey, cleanResult);
+    }
     return cleanResult;
   })();
 
