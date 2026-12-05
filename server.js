@@ -744,7 +744,6 @@ app.all('/proxy/byse', async (req, res) => {
 
   try {
     let upstream = await fetchUpstream(target);
-    console.warn('[Byse HLS Proxy] upstream response', { videoCode: videoCode || null, status: upstream.status, hasRefreshContext: Boolean(videoCode && baseUrl) });
 
     // CDN signatures expire. On 401/403/404, re-resolve the same Byse video
     // and quality, then replay this exact playlist/segment path with fresh auth.
