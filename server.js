@@ -1294,6 +1294,31 @@ app.get('/api/nuvio/filminvazio/meta', async (req, res) => {
   }
 });
 
+
+// Nuvio Filminvázió full server-side resolver. The device only requests the final streams.
+app.get('/api/nuvio/filminvazio/streams', async (req, res) => {
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Cache-Control', 'no-store');
+  const rawId = String(req.query.id || '').trim();
+  const type = ['series', 'tv'].includes(String(req.query.type || '').toLowerCase()) ? 'series' : 'movie';
+  const season = Math.max(1, parseInt(req.query.season, 10) || 1);
+  const episode = Math.max(1, parseInt(req.query.episode, 10) || 1);
+  if (!/^(?:tt\\d+|tmdb:\\d+|tvdb:\\d+)$/.test(rawId)) {
+    return res.status(400).json({ streams: [], error: 'Invalid media id' });
+  }
+  try {
+    const mediaId = type === 'series' ? rawId + ':' + season + ':' + episode : rawId;
+    const meta = await getMediaMeta(type, mediaId);
+    if (!meta) return res.status(404).json({ streams: [], error: 'Metadata not found' });
+    const { scrapeFilminvazio } = require('./src/scrapers/filminvazio');
+    const streams = await scrapeFilminvazio({ ...meta, type, season, episode });
+    return res.json({ streams: Array.isArray(streams) ? streams : [] });
+  } catch (error) {
+    console.warn('[Nuvio Filminvázió streams]', error.message);
+    return res.status(500).json({ streams: [], error: 'Filminvazio lookup failed' });
+  }
+});
+
 app.get('/api/nuvio/videa', async (req, res) => {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Cache-Control', 'no-store');
