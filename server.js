@@ -1135,76 +1135,33 @@ app.get('/api/test', async (req, res) => {
   }
 });
 
-// Temporary Videa search diagnostics for preview testing.
+// Temporary Videa lazy-search probe for preview verification.
 app.get('/api/videa-diagnostic', async (req, res) => {
-  const term = String(req.query.q || 'A siló 1. évad 1. rész');
+  const term = String(req.query.q || 'RenivideoA siló 1. évad 1. rész');
   const enc = encodeURIComponent(term);
-  const targets = [
-    ['path-search', `https://videa.hu/kereses/${enc}`],
-    ['short-silo', 'https://videa.hu/kereses/silo'],
-    ['accent-silo', 'https://videa.hu/kereses/sil%C3%B3'],
-    ['plain-a-silo', 'https://videa.hu/kereses/A%20sil%C3%B3'],
-    ['video-search-q', `https://videa.hu/video_kereses/?q=${enc}`],
-    ['path-search-query', `https://videa.hu/kereses/?q=${enc}`]
-  ];
-  const results = await Promise.all(targets.map(async ([name, url]) => {
-    try {
-      const r = await fetch(url, {
-        headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36', 'Accept-Language': 'hu-HU,hu;q=0.9,en-US;q=0.8' },
-        redirect: 'follow', signal: AbortSignal.timeout(9000)
-      });
-      const html = await r.text();
-      const links = [...html.matchAll(/href=["']((?:https?:)?\/\/videa\.hu)?(\/videok\/[^"'#\s?]+)(?:\?[^"'#\s]*)?["']/gi)].slice(0, 15).map(m => m[2]);
-      const title = (html.match(/<title[^>]*>([\s\S]*?)<\/title>/i) || [])[1] || '';
-      const forms = [...html.matchAll(/<form\b[\s\S]*?<\/form>/gi)].slice(0, 5).map(m => m[0].slice(0, 1800));
-      const scripts = [...html.matchAll(/<script[^>]+src=["']([^"']+)/gi)].slice(0, 12).map(m => m[1]);
-      const bodyTag = (html.match(/<body[^>]*>/i) || [])[0] || '';
-      const cacheAttrs = [...html.matchAll(/data-cache-id=["'][^"']*["']/gi)].slice(0,5).map(m => m[0]);
-      const sortAttrs = [...html.matchAll(/data-sort=["'][^"']*["']/gi)].slice(0,5).map(m => m[0]);
-      const itemIds = [...html.matchAll(/data-item-id=["']([^"']+)["']/gi)].slice(0,12).map(m => m[1]);
-      return { name, requestedUrl: url, finalUrl: r.url, status: r.status, contentType: r.headers.get('content-type'), length: html.length, title: title.replace(/\\s+/g,' ').slice(0,180), bodyTag, cacheAttrs, sortAttrs, itemIds, links, forms, scripts, hasTerm: html.toLowerCase().includes(term.toLowerCase()) };
-    } catch (e) { return { name, requestedUrl: url, error: e.message }; }
-  }));
-  const jsUrl = 'https://videa.hu/static/uis/redesign/js/all_body.js?_rc=2026113005';
-  let jsInfo = null;
   try {
-    const jr = await fetch(jsUrl, { headers: { 'User-Agent': 'Mozilla/5.0' }, signal: AbortSignal.timeout(9000) });
-    const js = await jr.text();
-    const needles = ['searchVideos','video_kereses','kereses','search','autocomplete','ajax'];
-    const snippets = [];
-    for (const needle of needles) {
-      let pos = -1, count = 0;
-      while ((pos = js.toLowerCase().indexOf(needle.toLowerCase(), pos + 1)) >= 0 && count++ < 8) {
-        snippets.push({ needle, at: pos, text: js.slice(Math.max(0,pos-260), Math.min(js.length,pos+520)) });
-      }
-    }
-    jsInfo = { status: jr.status, length: js.length, snippets, lazyCode: js.slice(124500, 136500) };
-  } catch (e) { jsInfo = { error: e.message }; }
-  const firstSearch = results[0];
-  const cacheId = firstSearch?.cacheAttrs?.[0]?.match(/data-cache-id=["']([^"']*)/)?.[1] || term;
-  const sort = firstSearch?.sortAttrs?.[0]?.match(/data-sort=["']([^"']*)/)?.[1] || '0';
-  const lastItemId = firstSearch?.itemIds?.[firstSearch.itemIds.length - 1] || '';
-  const itemCount = firstSearch?.itemIds?.length || 0;
-  const lazyUrl = 'https://videa.hu/lazy/kereses/' + encodeURIComponent(term)
-    + '?cacheId=' + encodeURIComponent(cacheId)
-    + '&lastItemId=' + encodeURIComponent(lastItemId)
-    + '&itemCount=' + itemCount
-    + '&sort=' + encodeURIComponent(sort);
-  let lazyResult;
-  try {
-    const lr = await fetch(lazyUrl, { headers: {
-      'User-Agent': 'Mozilla/5.0',
-      'X-Requested-With': 'XMLHttpRequest',
-      'Referer': firstSearch?.finalUrl || 'https://videa.hu/kereses/' + encodeURIComponent(term),
-      'Accept': 'text/html, */*; q=0.01'
-    }, signal: AbortSignal.timeout(12000) });
-    const body = await lr.text();
-    const lazyIds = [...body.matchAll(/data-item-id=["']([^"']+)["']/gi)].map(m => m[1]);
-    const lazyLinks = [...body.matchAll(/href=["']((?:https?:)?\\/\\/videa\\.hu)?(\\/videok\\/[^"'#\\s?]+)(?:\\?[^"'#\\s]*)?["']/gi)].map(m => m[2]);
-    lazyResult = { url: lazyUrl, status: lr.status, contentType: lr.headers.get('content-type'), length: body.length, itemIds: lazyIds, links: lazyLinks.slice(0,40), preview: body.slice(0,2500) };
-  } catch (e) { lazyResult = { url: lazyUrl, error: e.message }; }
-  res.setHeader('Cache-Control', 'no-store');
-  res.json({ term, results, jsInfo, lazyResult });
+    const page = await fetch('https://videa.hu/kereses/' + enc, {
+      headers: { 'User-Agent': 'Mozilla/5.0', 'Accept-Language': 'hu-HU,hu;q=0.9' },
+      signal: AbortSignal.timeout(8000)
+    });
+    const html = await page.text();
+    const cacheId = (html.match(/data-cache-id=["']([^"']*)["']/i) || [])[1] || term;
+    const sort = (html.match(/data-sort=["']([^"']*)["']/i) || [])[1] || '0';
+    const ids = [...html.matchAll(/data-item-id=["']([^"']+)["']/gi)].map(m => m[1]);
+    const itemCount = (html.match(/class=["'][^"']*(?:videa-search-list-item|videa-video-list-item)/gi) || []).length || ids.length;
+    const lastItemId = ids[ids.length - 1] || '';
+    const lazyUrl = 'https://videa.hu/lazy/kereses/' + enc + '?cacheId=' + encodeURIComponent(cacheId) + '&lastItemId=' + encodeURIComponent(lastItemId) + '&itemCount=' + itemCount + '&sort=' + encodeURIComponent(sort);
+    const lazy = await fetch(lazyUrl, {
+      headers: { 'User-Agent': 'Mozilla/5.0', 'X-Requested-With': 'XMLHttpRequest', 'Referer': page.url, 'Accept': 'text/html, */*; q=0.01' },
+      signal: AbortSignal.timeout(8000)
+    });
+    const body = await lazy.text();
+    const links = [...body.matchAll(/href=["']((?:https?:)?\\/\\/videa\\.hu)?(\\/videok\\/[^"'#\\s?]+)(?:\\?[^"'#\\s]*)?["']/gi)].map(m => m[2]);
+    res.setHeader('Cache-Control', 'no-store');
+    return res.json({ term, pageStatus: page.status, pageUrl: page.url, pageLength: html.length, cacheId, sort, itemCount, lastItemId, firstPageIds: ids, lazyUrl, lazyStatus: lazy.status, lazyLength: body.length, lazyLinks: links.slice(0,60), lazyIds: [...body.matchAll(/data-item-id=["']([^"']+)["']/gi)].map(m => m[1]) });
+  } catch (e) {
+    res.status(500).json({ error: e.message, stack: e.stack });
+  }
 });
 
 // 11. Provider Diagnostic / Tester Endpoint
