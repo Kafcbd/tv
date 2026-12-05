@@ -110,7 +110,15 @@ async function extractVideaFCodeStreams(fcode, diagnostics = null) {
       xmlStr = rc4Decrypt(cipherBuf, key);
     }
 
-    if (!xmlStr.includes('<video_source')) { diag('videa_sources_missing', { xmlSample: xmlStr.slice(0, 180).replace(/\\s+/g, ' ') }); return null; }
+    if (!xmlStr.includes('<video_source')) {
+      const errorText = (xmlStr.match(/<error\\b[^>]*>([\\s\\S]*?)<\\/error>/i)?.[1] || '').replace(/<[^>]+>/g, '').trim();
+      const isDeleted = /deleted video!?\\s*\\(999\\)/i.test(errorText);
+      const isNoEmbed = /panelstyle=["']noembed["']/i.test(xmlStr);
+      if (isDeleted) diag('videa_deleted_video', { error: errorText || 'Deleted video! (999)', reason: 'The Videa upload has been deleted.' });
+      else if (isNoEmbed) diag('videa_noembed_detected', { error: errorText, reason: 'Videa blocks embedded playback; attempting page/fcode fallback.' });
+      else diag('videa_sources_missing', { error: errorText || xmlStr.slice(0, 180).replace(/\\s+/g, ' '), reason: 'The Videa XML contains no playable video sources.' });
+      return null;
+    }
 
     const titleMatch = xmlStr.match(/<title>([^<]+)<\/title>/);
     const durationMatch = xmlStr.match(/<duration>(\d+)<\/duration>/);
@@ -320,7 +328,12 @@ async function _extractVideaStreamsUncached(vcode, diagnostics = null) {
     }
 
     if (xmlStr.includes('<error') || !xmlStr.includes('<video_source')) {
-      diag('videa_sources_missing', { hasError: xmlStr.includes('<error'), sample: xmlStr.slice(0, 360).replace(/\s+/g, ' ') });
+      const errorText = (xmlStr.match(/<error\\b[^>]*>([\\s\\S]*?)<\\/error>/i)?.[1] || '').replace(/<[^>]+>/g, '').trim();
+      if (/deleted video!?\\s*\\(999\\)/i.test(errorText)) {
+        diag('videa_deleted_video', { error: errorText || 'Deleted video! (999)', reason: 'The Videa upload has been deleted.' });
+      } else {
+        diag('videa_sources_missing', { error: errorText || null, reason: errorText || 'The Videa XML contains no playable video sources.', hasError: xmlStr.includes('<error') });
+      }
       return null;
     }
 
