@@ -1358,10 +1358,19 @@ app.get('/api/test', async (req, res) => {
             return { host: parsed.hostname, path: parsed.pathname, queryKeys: [...parsed.searchParams.keys()] };
           } catch { return { host: '', path: '', queryKeys: [] }; }
         })();
-        const summarize = (response) => ({
+        const summarize = (response, bodyText = '') => ({
           status: response.status,
           contentType: response.headers?.get?.('content-type') || response.headers?.['content-type'] || '',
           server: response.headers?.get?.('server') || response.headers?.server || '',
+          diagnosticHeaders: (() => {
+            const source = response.headers;
+            const names = ['www-authenticate', 'x-request-id', 'x-cache', 'x-served-by', 'via', 'cf-ray', 'retry-after'];
+            return Object.fromEntries(names.map(name => {
+              const value = source?.get?.(name) || source?.[name] || '';
+              return [name, String(value).slice(0, 180)];
+            }).filter(([, value]) => value));
+          })(),
+          bodyPreview: String(bodyText).replace(/https?:\\/\\/[^\\s"'<>]+/gi, '[url]').replace(/([?&](?:token|auth|sig|signature|key|expires?|t|s)=)[^&"'\\s]+/gi, '$1[redacted]').replace(/\\s+/g, ' ').slice(0, 360),
           finalHost: (() => { try { return new URL(response.url || candidate.url).hostname; } catch { return ''; } })(),
         });
         const headers = { ...requestHeaders, Accept: '*/*' };
@@ -1377,7 +1386,7 @@ app.get('/api/test', async (req, res) => {
           sorozatCcHlsProbe.push({
             client: 'native_fetch_same_invocation',
             elapsedMs: Date.now() - fetchStartedAt,
-            ...summarize(response)
+            ...summarize(response, body)
           });
         } catch (error) {
           sorozatCcHlsProbe.push({
@@ -1420,6 +1429,8 @@ app.get('/api/test', async (req, res) => {
                 status: response.status,
                 contentType: response.headers?.['content-type'] || '',
                 server: response.headers?.server || '',
+                diagnosticHeaders: Object.fromEntries(['www-authenticate', 'x-request-id', 'x-cache', 'x-served-by', 'via', 'cf-ray', 'retry-after'].map(name => [name, String(response.headers?.[name] || '').slice(0, 180)]).filter(([, value]) => value)),
+                bodyPreview: String(response.text || '').replace(/https?:\\/\\/[^\\s"'<>]+/gi, '[url]').replace(/([?&](?:token|auth|sig|signature|key|expires?|t|s)=)[^&"'\\s]+/gi, '$1[redacted]').replace(/\\s+/g, ' ').slice(0, 360),
                 finalHost: (() => { try { return new URL(response.finalUrl || candidate.url).hostname; } catch { return ''; } })(),
               }
             : {
