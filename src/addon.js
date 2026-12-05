@@ -489,16 +489,21 @@ async function getStreams(type, rawId, config = {}) {
   }
 
   const vodCacheKey = getVodCacheKey(type, id, activeScrapers, config);
-  const cachedEntry = VOD_STREAM_CACHE.get(vodCacheKey);
-  if (cachedEntry) {
-    const ttl = (cachedEntry.data?.streams?.length || 0) > 0 ? VOD_CACHE_TTL_MS : VOD_EMPTY_CACHE_TTL_MS;
-    if (Date.now() - cachedEntry.ts < ttl) {
-      return {
-        streams: prependVercelNoticeIfNeeded(cachedEntry.data.streams, config),
-        metaInfo: cachedEntry.data.metaInfo
-      };
+  // Sorozat.cc stream URLs are signed and short-lived. Never reuse a cached
+  // resolved URL for this source; resolve a fresh hoster URL on each request.
+  const bypassVodCache = activeScrapers.some(scraper => scraper.id === 'sorozatcc');
+  if (!bypassVodCache) {
+    const cachedEntry = VOD_STREAM_CACHE.get(vodCacheKey);
+    if (cachedEntry) {
+      const ttl = (cachedEntry.data?.streams?.length || 0) > 0 ? VOD_CACHE_TTL_MS : VOD_EMPTY_CACHE_TTL_MS;
+      if (Date.now() - cachedEntry.ts < ttl) {
+        return {
+          streams: prependVercelNoticeIfNeeded(cachedEntry.data.streams, config),
+          metaInfo: cachedEntry.data.metaInfo
+        };
+      }
+      VOD_STREAM_CACHE.delete(vodCacheKey);
     }
-    VOD_STREAM_CACHE.delete(vodCacheKey);
   }
 
   if (INFLIGHT_VOD_SCRAPES.has(vodCacheKey)) {
@@ -659,7 +664,7 @@ async function getStreams(type, rawId, config = {}) {
         year: meta.year
       }
     };
-    setVodCacheEntry(vodCacheKey, cleanResult);
+    if (!bypassVodCache) setVodCacheEntry(vodCacheKey, cleanResult);
     return cleanResult;
   })();
 
