@@ -17,6 +17,7 @@ const {
   rewriteMetaMediaUrls
 } = require('./src/addon');
 const { getOnlineStreamMeta } = require('./src/scrapers/onlinestream');
+const { getLastSorozatCcDebug } = require('./src/scrapers/sorozat_cc');
 const { generateTvPosterSvg, generateTvBackgroundSvg, generateTvLogoSvg } = require('./src/tv_graphics');
 const { searchCatalog, getMeta, HUNGARIAN_CLASSIC_SERIES_IDS } = require('./src/catalog');
 const { getWeeklyRotationSeed } = require('./src/catalogs');
@@ -1126,6 +1127,7 @@ app.get('/api/test', async (req, res) => {
 
     res.json({
       ...result,
+      sorozatCcDebug: getLastSorozatCcDebug(),
       queryId: id,
       matchedItem,
       seriesEpisodes,
