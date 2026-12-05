@@ -527,7 +527,7 @@ async function getStreams(type, rawId, config = {}) {
     const dmdamediaPromise = dmdamediaScraper && config.stage !== 'fast'
       ? Promise.race([
           dmdamediaScraper.fn(meta),
-          new Promise(resolve => setTimeout(() => resolve([]), Math.max(timeoutMs, 7800)))
+          new Promise(resolve => setTimeout(() => resolve([]), Math.max(timeoutMs, 24000)))
         ]).catch(() => [])
       : Promise.resolve([]);
 
