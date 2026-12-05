@@ -248,6 +248,8 @@ async function resolveJwPlayerPage(url) {
   debug.status = page.status;
   debug.finalHost = (() => { try { return new URL(page.finalUrl || url).hostname.toLowerCase(); } catch { return ''; } })();
   debug.bodyLength = String(page.text || '').length;
+  debug.redirectTrace = Array.isArray(page.redirectTrace) ? page.redirectTrace : [];
+  debug.finalCookieNames = Array.isArray(page.setCookieNames) ? page.setCookieNames : [];
   if (page.status !== 200 || !page.text) { debug.reason = 'http_not_200_or_empty'; return null; }
 
   const match = page.text.match(/file\s*:\s*\\?["'](https?:[\\/]+[^"'\s]+\.m3u8[^"'\s]*)/i);
