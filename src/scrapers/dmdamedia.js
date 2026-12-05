@@ -153,6 +153,19 @@ async function dmdaRequest(targetUrl, options = {}, clientIp = null) {
 
   return null;
 }
+function extractDMDAMediaVideaCode(embedUrl) {
+  if (!embedUrl) return null;
+  try {
+    const parsed = new URL(embedUrl, 'https://dmdamedia.hu');
+    if (!/(^|\\.)videa\\.hu$/i.test(parsed.hostname)) return null;
+    if (!/^\\/player\\/?$/i.test(parsed.pathname)) return null;
+    const code = parsed.searchParams.get('v') || '';
+    return /^[a-zA-Z0-9]{16}$/.test(code) ? code : null;
+  } catch (e) {
+    return null;
+  }
+}
+
 async function scrapeDMDAMedia(meta) {
   const streams = [];
   const hu = meta.hungarianTitle || meta.englishTitle;
@@ -293,34 +306,31 @@ async function scrapeDMDAMedia(meta) {
             if (seenUrls.has(iframeSrc)) continue;
             seenUrls.add(iframeSrc);
 
-            // 1. Videa embed (Direct MP4 extraction)
-            if (iframeSrc.includes('videa.hu/player?v=')) {
-              const vcodeMatch = iframeSrc.match(/v=([a-zA-Z0-9]{16})/);
-              if (vcodeMatch) {
-                const vcode = vcodeMatch[1];
-                const vData = await extractVideaStreams(vcode);
-                if (vData && !isValidRuntime(vData.duration, meta)) continue;
-                if (vData?.videoTitle) {
-                  const titleMatches = isTitleMatch(hu, vData.videoTitle, meta.year, isSeries) ||
-                    (meta.englishTitle && isTitleMatch(meta.englishTitle, vData.videoTitle, meta.year, isSeries));
-                  if (!titleMatches) continue;
-                  if (isSeries && !matchesEpisode(vData.videoTitle, meta.season, meta.episode, meta.episodeTitle)) continue;
-                }
-                const vStreams = vData?.sources || [];
-                for (const vs of vStreams) {
-                  const qualLabel = vs.height >= 1080 ? '1080p FHD' : vs.height >= 720 ? '720p HD' : `${vs.height}p`;
-                  streams.push({
-                    name: `[HU] DMDAMedia ${qualLabel}`,
-                    title: `${cleanItemTitle}\n🇭🇺 DMDAMedia (Videa) • ${qualLabel} • Szinkron`,
-                    url: vs.url,
-                    quality: vs.height >= 1080 ? '1080p' : vs.height >= 720 ? '720p' : '480p',
-                    height: vs.height,
-                    source: 'dmdamedia',
-                    yearVerified: true
-                  });
-                }
-                continue;
-              }
+            // Accept Videa's v= parameter regardless of query parameter order.
+            const vcode = extractDMDAMediaVideaCode(iframeSrc);
+            if (vcode) {
+            const vData = await extractVideaStreams(vcode);
+            if (vData && !isValidRuntime(vData.duration, meta)) continue;
+            if (vData?.videoTitle) {
+              const titleMatches = isTitleMatch(hu, vData.videoTitle, meta.year, isSeries) ||
+                (meta.englishTitle && isTitleMatch(meta.englishTitle, vData.videoTitle, meta.year, isSeries));
+              if (!titleMatches) continue;
+              if (isSeries && !matchesEpisode(vData.videoTitle, meta.season, meta.episode, meta.episodeTitle)) continue;
+            }
+            const vStreams = vData?.sources || [];
+            for (const vs of vStreams) {
+              const qualLabel = vs.height >= 1080 ? '1080p FHD' : vs.height >= 720 ? '720p HD' : `${vs.height}p`;
+              streams.push({
+                name: `[HU] DMDAMedia ${qualLabel}`,
+                title: `${cleanItemTitle}\n🇭🇺 DMDAMedia (Videa) • ${qualLabel} • Szinkron`,
+                url: vs.url,
+                quality: vs.height >= 1080 ? '1080p' : vs.height >= 720 ? '720p' : '480p',
+                height: vs.height,
+                source: 'dmdamedia',
+                yearVerified: true
+              });
+            }
+            continue;
             }
 
             // 2. Indavideo embed (Direct MP4 extraction)
