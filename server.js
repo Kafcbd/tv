@@ -18,6 +18,7 @@ const {
 } = require('./src/addon');
 const { getOnlineStreamMeta } = require('./src/scrapers/onlinestream');
 const { getLastSorozatCcDebug } = require('./src/scrapers/sorozat_cc');
+const { cfRequest } = require('./src/utils/http');
 const { generateTvPosterSvg, generateTvBackgroundSvg, generateTvLogoSvg } = require('./src/tv_graphics');
 const { searchCatalog, getMeta, HUNGARIAN_CLASSIC_SERIES_IDS } = require('./src/catalog');
 const { getWeeklyRotationSeed } = require('./src/catalogs');
@@ -1344,8 +1345,100 @@ app.get('/api/test', async (req, res) => {
       currentEpisode: targetEpisode
     } : null;
 
+    const sorozatCcHlsProbe = [];
+    if (String(req.query.probe || '') === 'hls') {
+      const candidate = (result.streams || []).find(stream =>
+        stream.source === 'sorozatcc' && /streamruby\\.com/i.test(stream.name || '')
+      );
+      if (candidate?.url) {
+        const requestHeaders = candidate.behaviorHints?.proxyHeaders?.request || {};
+        const urlInfo = (() => {
+          try {
+            const parsed = new URL(candidate.url);
+            return { host: parsed.hostname, path: parsed.pathname, queryKeys: [...parsed.searchParams.keys()] };
+          } catch { return { host: '', path: '', queryKeys: [] }; }
+        })();
+        const safePreview = (value) => String(value || '')
+          .replace(/https?:\\/\\/[^\\s"'<>]+/g, '[url]')
+          .replace(/[\\r\\n]+/g, ' ')
+          .slice(0, 120);
+        const summarize = (response, body) => ({
+          status: response.status,
+          contentType: response.headers?.get?.('content-type') || response.headers?.['content-type'] || '',
+          server: response.headers?.get?.('server') || response.headers?.server || '',
+          finalHost: (() => { try { return new URL(response.url || candidate.url).hostname; } catch { return ''; } })(),
+          bodyPreview: safePreview(body)
+        });
+        const headers = { ...requestHeaders, Accept: '*/*' };
+        const fetchStartedAt = Date.now();
+        try {
+          const response = await fetch(candidate.url, {
+            method: 'GET',
+            headers,
+            redirect: 'follow',
+            signal: AbortSignal.timeout(10000)
+          });
+          const body = await response.text();
+          sorozatCcHlsProbe.push({
+            client: 'native_fetch_same_invocation',
+            elapsedMs: Date.now() - fetchStartedAt,
+            ...summarize(response, body)
+          });
+        } catch (error) {
+          sorozatCcHlsProbe.push({
+            client: 'native_fetch_same_invocation',
+            elapsedMs: Date.now() - fetchStartedAt,
+            error: String(error.message || error).slice(0, 160)
+          });
+        }
+        const tlsStartedAt = Date.now();
+        try {
+          const response = await cfRequest(candidate.url, {
+            timeoutMs: 10000,
+            headers
+          });
+          sorozatCcHlsProbe.push(response
+            ? {
+                client: 'custom_tls_same_invocation',
+                elapsedMs: Date.now() - tlsStartedAt,
+                status: response.status,
+                contentType: response.headers?.['content-type'] || '',
+                server: response.headers?.server || '',
+                finalHost: (() => { try { return new URL(response.finalUrl || candidate.url).hostname; } catch { return ''; } })(),
+                bodyPreview: safePreview(response.text)
+              }
+            : {
+                client: 'custom_tls_same_invocation',
+                elapsedMs: Date.now() - tlsStartedAt,
+                error: 'request_failed_or_timeout'
+              });
+        } catch (error) {
+          sorozatCcHlsProbe.push({
+            client: 'custom_tls_same_invocation',
+            elapsedMs: Date.now() - tlsStartedAt,
+            error: String(error.message || error).slice(0, 160)
+          });
+        }
+        sorozatCcHlsProbe.unshift({
+          source: candidate.name,
+          hlsHost: urlInfo.host,
+          hlsPath: urlInfo.path,
+          hlsQueryKeys: urlInfo.queryKeys,
+          headers: {
+            referer: Boolean(requestHeaders.Referer),
+            origin: Boolean(requestHeaders.Origin),
+            userAgent: Boolean(requestHeaders['User-Agent']),
+            cookie: Boolean(requestHeaders.Cookie)
+          }
+        });
+      } else {
+        sorozatCcHlsProbe.push({ error: 'No StreamRuby stream was resolved' });
+      }
+    }
+
     res.json({
       ...result,
+      sorozatCcHlsProbe: sorozatCcHlsProbe.length ? sorozatCcHlsProbe : undefined,
       sorozatCcDebug: getLastSorozatCcDebug(),
       queryId: id,
       matchedItem,
