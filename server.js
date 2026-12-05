@@ -626,8 +626,10 @@ async function handleStream(req, res) {
       res.locals.statLabel = `${mTitle}${mYear}`;
     }
 
-    if (config.previewMigration) {
-      res.setHeader('Cache-Control', 'no-store');
+    const hasSignedSorozatCcStreams = cleanStreams.some(stream => stream.source === 'sorozatcc');
+    if (config.previewMigration || hasSignedSorozatCcStreams) {
+      // Signed hoster URLs must never be retained by browser or CDN caches.
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
     } else if (cleanStreams.length === 0) {
       res.setHeader('Cache-Control', 'public, max-age=30, s-maxage=120, stale-while-revalidate=300');
     } else if (cleanId.startsWith('mediaklikk-live-')) {
