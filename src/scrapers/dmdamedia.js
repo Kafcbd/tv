@@ -32,7 +32,7 @@ function inspectDMDAMediaVideoTitle(videoTitle, meta) {
   const patterns = [
     /\bs(\d{1,2})\s*e(\d{1,3})\b/i,
     /\b(\d{1,2})\s*x\s*(\d{1,3})\b/i,
-    /\b(\d{1,2})\s*\.?\s*[eé]vad\b[\s\S]{0,40}?\b(\d{1,3})\s*\.?\s*resz\b/i,
+    /\b(\d{1,2})\s*\.?\s*[eé]vad\b[\s\S]{0,40}?\b(\d{1,3})\s*\.?\s*r[eé]sz\b/i,
     /\bseason\s*(\d{1,2})\b[\s\S]{0,40}?\bepisode\s*(\d{1,3})\b/i
   ];
   let match = null;
