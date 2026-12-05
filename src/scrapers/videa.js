@@ -473,13 +473,13 @@ function isTitleMatch(targetTitle, candidateTitle, targetYear, isSeries = false)
   const normalizeTitle = (value) => String(value || '')
     .toLowerCase()
     .normalize('NFD')
-    .replace(/[\\u0300-\\u036f]/g, '')
-    .replace(/[^a-z0-9\\s]/g, ' ')
-    .replace(/\\s+/g, ' ')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
     .trim();
 
   let cleanTarget = String(targetTitle)
-    .replace(/\\s*[-–:]\\s*(a film|the movie|film|sorozat)\\s*$/i, '')
+    .replace(/\s*[-–:]\s*(a film|the movie|film|sorozat)\s*$/i, '')
     .trim();
   if (!cleanTarget) cleanTarget = String(targetTitle);
 
@@ -489,8 +489,8 @@ function isTitleMatch(targetTitle, candidateTitle, targetYear, isSeries = false)
 
   // Preserve the sequel guard for movies: do not match an unnumbered title to a numbered sequel.
   if (!isSeries) {
-    const targetHasNumber = /\\b([2-9]|ii|iii|iv|v|vi)\\b/i.test(normTarget);
-    const candidateHasNumber = /\\b([2-9]|ii|iii|iv|v|vi)\\b/i.test(normCandidate);
+    const targetHasNumber = /\b([2-9]|ii|iii|iv|v|vi)\b/i.test(normTarget);
+    const candidateHasNumber = /\b([2-9]|ii|iii|iv|v|vi)\b/i.test(normCandidate);
     if (!targetHasNumber && candidateHasNumber) return false;
 
     if (targetYear) {
@@ -505,7 +505,7 @@ function isTitleMatch(targetTitle, candidateTitle, targetYear, isSeries = false)
   }
 
   // Articles and generic upload labels must not contribute to title similarity.
-  // Crucially, match complete normalized words only: "ördög" must not match "ördögöt".
+  // Match complete normalized words only: "ördög" must not match "ördögöt".
   const stopWords = new Set([
     'a', 'az', 'the', 'and', 'of', 'to', 'in', 'on', 'for', 's',
     'egy', 'nem', 'mint', 'hogy', 'film', 'teljes', 'magyarul',
@@ -519,7 +519,7 @@ function isTitleMatch(targetTitle, candidateTitle, targetYear, isSeries = false)
   // Very short one-word titles need an exact token, not a substring or prefix.
   if (targetWords.length === 1 && targetWords[0].length <= 3) {
     const word = targetWords[0];
-    const hasMovieCue = /\\b(film|teljes|mozi|szinkron|szinkronos|magyarul|felirat|feliratos|hd|1080p|720p)\\b/i.test(normCandidate);
+    const hasMovieCue = /\b(film|teljes|mozi|szinkron|szinkronos|magyarul|felirat|feliratos|hd|1080p|720p)\b/i.test(normCandidate);
     const hasExactYear = targetYear && normCandidate.split(' ').includes(String(targetYear));
     return candidateWords.has(word) && Boolean(isSeries || hasMovieCue || hasExactYear || normCandidate === normTarget);
   }
