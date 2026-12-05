@@ -428,7 +428,7 @@ function buildStream(record, meta, hlsUrl, resolvedHeaders = {}) {
   return {
     name: `[HU] Sorozat.cc ${host} ${info.quality}`,
     title: `${title}\n🇭🇺 Sorozat.cc • ${record.quality || info.quality} • Magyar szinkron`,
-    url: hlsUrl,
+    url: proxiedUrl,
     quality: info.quality,
     height: info.height,
     source: 'sorozatcc',
