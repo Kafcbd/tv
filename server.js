@@ -1212,7 +1212,7 @@ app.get('/api/dmdamedia-diagnostic', async (req, res) => {
       body: new URLSearchParams({ search: title }).toString()
     }, null, diagnostic);
     const candidates = body
-      ? [...body.matchAll(/<a[^>]+href=["']([^"']+)["'][^>]*>([\\s\\S]*?)<\\/a>/gi)]
+      ? [...body.matchAll(/<a[^>]+href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi)]
           .map(m => ({ url: m[1], title: m[2].replace(/<[^>]+>/g, '').trim() }))
           .filter(x => x.url.startsWith('/') && x.title)
           .slice(0, 20)
@@ -1223,7 +1223,7 @@ app.get('/api/dmdamedia-diagnostic', async (req, res) => {
       diagnostic,
       bodyLength: body?.length || 0,
       candidates,
-      bodyPreview: body ? body.slice(0, 240).replace(/\\s+/g, ' ') : ''
+      bodyPreview: body ? body.slice(0, 240).replace(/\s+/g, ' ') : ''
     });
   } catch (e) {
     res.status(500).json({ ok: false, title, diagnostic, error: e.message });
