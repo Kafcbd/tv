@@ -403,5 +403,6 @@ async function scrapeDMDAMedia(meta) {
 module.exports = {
   scrapeDMDAMedia,
   formatDMDAMediaHosterStream,
-  extractDMDAMediaVideaCode
+  extractDMDAMediaVideaCode,
+  extractDMDAMediaIframeUrls
 };
