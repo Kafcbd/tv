@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const { isTitleMatch } = require('../src/scrapers/videa');
-const { extractDMDAMediaVideaCode, extractDMDAMediaIframeUrls } = require('../src/scrapers/dmdamedia');
+const { extractDMDAMediaVideaCode, extractDMDAMediaIframeUrls, inspectDMDAMediaVideoTitle } = require('../src/scrapers/dmdamedia');
 const http = require('node:http');
 const app = require('../server');
 
@@ -21,6 +21,16 @@ async function runVerification() {
     extractDMDAMediaIframeUrls('<iframe data-lazy-src="//videa.hu/player?v=oicZMWQOshjLqyAY"></iframe>'),
     ['//videa.hu/player?v=oicZMWQOshjLqyAY']
   );
+
+  // DMDAMedia episode iframe provenance is authoritative; reject only explicit contradictions.
+  const paktumMeta = { hungarianTitle: 'Paktum', englishTitle: 'The Pact', season: 1, episode: 1 };
+  assert.equal(inspectDMDAMediaVideoTitle('PKT0101', paktumMeta).accepted, true);
+  assert.equal(inspectDMDAMediaVideoTitle('RenivideoA siló 1. évad 1. rész', { hungarianTitle: 'A siló', englishTitle: 'Silo', season: 1, episode: 1 }).accepted, true);
+  assert.equal(inspectDMDAMediaVideoTitle('Paktum S01E02', paktumMeta).accepted, false);
+  assert.equal(inspectDMDAMediaVideoTitle('Paktum 2. évad 1. rész', paktumMeta).accepted, false);
+  assert.equal(inspectDMDAMediaVideoTitle('Naruto S01E01', { hungarianTitle: 'The Boys', englishTitle: 'The Boys', season: 1, episode: 1 }).accepted, false);
+  assert.equal(inspectDMDAMediaVideoTitle('PKT0199', { ...paktumMeta, episode: 99 }).accepted, true);
+  assert.equal(inspectDMDAMediaVideoTitle('PKT0199', { ...paktumMeta, episode: 1 }).accepted, false);
 
   // Search relevance regressions: unrelated titles must never pass on one shared word.
   assert.equal(isTitleMatch('The Blue Road', 'Road to Ninja Naruto the Movie', '', true), false);
