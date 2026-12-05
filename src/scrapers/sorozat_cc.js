@@ -268,26 +268,64 @@ async function resolveVidaraPage(url) {
   });
   if (!page || page.status !== 200 || !page.text) return null;
 
-  const iframe = page.text.match(/<iframe[^>]+src=["'](https?:\/\/[^"']+)["']/i)?.[1];
-  if (!iframe) return null;
+  const iframeMatch = page.text.match(/<iframe\\b[^>]+src=["']([^"']+)["']/i);
+  if (!iframeMatch) return null;
 
-  const iframePage = await cfRequest(iframe, { timeoutMs: 9000, headers: { Referer: url } });
-  if (!iframePage || iframePage.status !== 200) return null;
+  let iframe;
+  try {
+    iframe = new URL(decodeEntities(iframeMatch[1]), page.finalUrl || url).href;
+  } catch {
+    return null;
+  }
 
-  const filecode = new URL(iframe).pathname.split('/').filter(Boolean).pop();
+  const iframePage = await cfRequest(iframe, {
+    timeoutMs: 9000,
+    headers: { Referer: page.finalUrl || url }
+  });
+  if (!iframePage || iframePage.status !== 200 || !iframePage.text) return null;
+
+  let iframeUrl;
+  try {
+    iframeUrl = new URL(iframePage.finalUrl || iframe);
+  } catch {
+    return null;
+  }
+
+  const filecode = iframeUrl.pathname.split('/').filter(Boolean).pop();
   if (!filecode) return null;
 
-  const apiUrl = new URL('/api/stream', iframe).href;
+  // Vidara may serve its player/API from a mirror host different from the
+  // public embed domain. The player declares the active API origin in
+  // MIRROR_ORIGIN; use that same origin for /api/stream and HLS headers.
+  const mirrorOriginMatch = iframePage.text.match(/MIRROR_ORIGIN\\s*=\\s*["']([^"']+)["']/i);
+  let streamOrigin = iframeUrl.origin;
+  if (mirrorOriginMatch?.[1]) {
+    try {
+      const candidate = new URL(mirrorOriginMatch[1], iframeUrl.origin);
+      if (candidate.protocol === 'https:' || candidate.protocol === 'http:') {
+        streamOrigin = candidate.origin;
+      }
+    } catch {}
+  }
+
+  const requestHeaders = {
+    Referer: iframePage.finalUrl || iframe,
+    Origin: streamOrigin,
+    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131 Safari/537.36'
+  };
+  if (iframePage.headers?.['set-cookie']) {
+    requestHeaders.Cookie = iframePage.headers['set-cookie'];
+  }
+
+  const apiUrl = new URL('/api/stream', streamOrigin).href;
   const response = await cfRequest(apiUrl, {
     method: 'POST',
     body: JSON.stringify({ filecode, device: 'web', codecs: [] }),
     timeoutMs: 9000,
     headers: {
+      ...requestHeaders,
       'Content-Type': 'application/json',
-      Accept: 'application/json',
-      Origin: new URL(iframe).origin,
-      Referer: iframe,
-      Cookie: iframePage.headers?.['set-cookie'] || ''
+      Accept: 'application/json'
     }
   });
 
@@ -295,10 +333,17 @@ async function resolveVidaraPage(url) {
   try {
     const data = JSON.parse(response.text);
     const hlsUrl = String(data.streaming_url || '');
-    // Vidara signs the stream URL with the server egress IP. Do not return an
-    // IP-bound URL to the client; it will usually fail when played from another network.
-    if (hlsUrl && /-\d{1,3}(?:\.\d{1,3}){3}-/.test(hlsUrl)) return null;
-    return /^https?:\/\//i.test(hlsUrl) ? hlsUrl : null;
+    // Do not publish a stream URL explicitly bound to the server's egress IP.
+    if (hlsUrl && /-\\d{1,3}(?:\\.\\d{1,3}){3}-/.test(hlsUrl)) return null;
+    return /^https?:\\/\\//i.test(hlsUrl)
+      ? {
+          url: hlsUrl,
+          requestHeaders: {
+            ...requestHeaders,
+            Referer: streamOrigin + '/'
+          }
+        }
+      : null;
   } catch {
     return null;
   }
