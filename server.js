@@ -1153,6 +1153,21 @@ app.get('/api/videa-search-diagnostic', async (req, res) => {
   } catch (e) { return res.status(500).json({error:e.message}); }
 });
 
+// Videa video/profile page inspection.
+app.get('/api/videa-page-diagnostic', async (req, res) => {
+  const path = String(req.query.path || '/videok/film-animacio/renivideoa-csaszarne-2.-evad-1.-d78MO3mcZRZ2nz3K');
+  if (!path.startsWith('/') || path.startsWith('//') || path.includes('..')) return res.status(400).json({error:'Invalid path'});
+  try {
+    const url = 'https://videa.hu' + path;
+    const r = await fetch(url, {headers:{'User-Agent':'Mozilla/5.0'},signal:AbortSignal.timeout(7000)});
+    const html = await r.text();
+    const title = (html.match(/<title[^>]*>([\\s\\S]*?)<\\/title>/i)||[])[1]||'';
+    const links = [...html.matchAll(/href=["']([^"']+)["']/gi)].map(m=>m[1]).filter(x=>/tagok|feltolt|channel|profil/i.test(x)).slice(0,40);
+    const og = [...html.matchAll(/<meta[^>]+(?:property|name)=["'](og:[^"']+|author)["'][^>]+content=["']([^"']+)["']/gi)].map(m=>({key:m[1],value:m[2]}));
+    return res.json({status:r.status,url:r.url,title:title.replace(/<[^>]+>/g,'').trim(),links,og,htmlLength:html.length,preview:html.slice(0,1500)});
+  } catch(e) { return res.status(500).json({error:e.message}); }
+});
+
 // Videa lazy-search request probe (kept separate to fit serverless duration).
 app.get('/api/videa-lazy-diagnostic', async (req, res) => {
   const term = String(req.query.q || 'RenivideoA siló 1. évad 1. rész');
