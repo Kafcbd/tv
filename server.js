@@ -787,7 +787,7 @@ app.all('/proxy/sorozatcc', async (req, res) => {
         const rootIsPlaylist = upstream.ok && (/mpegurl|vnd\\.apple\\.mpegurl/i.test(rootType) || /\\.m3u8(?:$|[?#])/i.test(finalUrl.href));
         if (rootIsPlaylist) {
           const rootBody = await upstream.text();
-          report.push('master_body=' + rootBody.slice(0, 120).replace(/[\\r\\n]+/g, ' '));
+          report.push('master_body=' + rootBody.slice(0, 120).replace(/[\r\n]+/g, ' '));
           let childUrl = getFirstChild(rootBody, finalUrl);
           for (let depth = 1; depth <= 2 && childUrl; depth++) {
             const childHeaders = { ...headers };
@@ -1348,7 +1348,7 @@ app.get('/api/test', async (req, res) => {
     const sorozatCcHlsProbe = [];
     if (String(req.query.probe || '') === 'hls') {
       const candidate = (result.streams || []).find(stream =>
-        stream.source === 'sorozatcc' && /streamruby\\.com/i.test(stream.name || '')
+        stream.source === 'sorozatcc' && /streamruby\.com/i.test(stream.name || '')
       );
       if (candidate?.url) {
         const requestHeaders = candidate.behaviorHints?.proxyHeaders?.request || {};
@@ -1359,7 +1359,7 @@ app.get('/api/test', async (req, res) => {
           } catch { return { host: '', path: '', queryKeys: [] }; }
         })();
         const safePreview = (value) => String(value || '')
-          .replace(/https?:\\/\\/[^\\s"'<>]+/g, '[url]')
+          .replace(/https?:\/\/[^\s"'<>]+/g, '[url]')
           .replace(/[\\r\\n]+/g, ' ')
           .slice(0, 120);
         const summarize = (response, body) => ({
