@@ -691,6 +691,89 @@ app.all(['/proxy/hls.m3u8', '/proxy/hls'], (req, res) => {
   return res.redirect(302, targetUrl);
 });
 
+// 7b1. Byse HLS proxy: keep the CDN URL and signed query server-side, and
+// rewrite every nested playlist/segment URL so Android only talks to this addon.
+app.all('/proxy/byse', async (req, res) => {
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', '*');
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
+  if (req.method === 'OPTIONS') return res.status(200).end();
+  if (req.method !== 'GET' && req.method !== 'HEAD') return res.status(405).send('Method Not Allowed');
+
+  const targetUrl = String(req.query.url || '').trim();
+  let target;
+  try {
+    target = new URL(targetUrl);
+  } catch {
+    return res.status(400).send('Invalid upstream URL');
+  }
+  // Restrict this endpoint to Byse's signed CDN hosts; never make it an open proxy.
+  const allowedHost = /(?:^|\\.)r66nv9ed\\.com$/i.test(target.hostname) ||
+    /(?:^|\\.)sprintcdn\\.[a-z0-9.-]+$/i.test(target.hostname);
+  if (!/^https?:$/.test(target.protocol) || !allowedHost) {
+    return res.status(403).send('Upstream host not allowed');
+  }
+
+  const browserUA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
+  try {
+    const headers = {
+      'User-Agent': browserUA,
+      'Accept': '*/*',
+      'Referer': 'https://bysefujedu.com/',
+      'Origin': 'https://bysefujedu.com'
+    };
+    if (req.headers.range) headers.Range = req.headers.range;
+    const upstream = await fetch(target.href, {
+      method: req.method,
+      headers,
+      redirect: 'follow',
+      signal: AbortSignal.timeout(25000)
+    });
+    res.status(upstream.status);
+    for (const key of ['content-type', 'content-range', 'accept-ranges', 'last-modified']) {
+      const value = upstream.headers.get(key);
+      if (value) res.setHeader(key, value);
+    }
+
+    const contentType = String(upstream.headers.get('content-type') || '').toLowerCase();
+    const isPlaylist = /mpegurl|\.m3u8/i.test(contentType) || /\.m3u8(?:$|[?#])/i.test(upstream.url || target.href);
+    if (isPlaylist && upstream.ok && req.method !== 'HEAD') {
+      const body = await upstream.text();
+      const baseUrl = upstream.url || target.href;
+      const hostUrl = getHostUrl(req).replace(/\\/+$/, '');
+      const proxied = (raw) => {
+        try {
+          const absolute = new URL(raw, baseUrl);
+          if (!/^https?:$/.test(absolute.protocol)) return raw;
+          return hostUrl + '/proxy/byse?url=' + encodeURIComponent(absolute.href);
+        } catch {
+          return raw;
+        }
+      };
+      const rewritten = body.split(/\\r?\\n/).map(line => {
+        const trimmed = line.trim();
+        if (!trimmed) return line;
+        if (trimmed.startsWith('#')) {
+          return line.replace(/URI="([^"]+)"/g, (_match, uri) => 'URI="' + proxied(uri) + '"');
+        }
+        return proxied(trimmed);
+      }).join('\\n');
+      res.setHeader('Content-Type', 'application/vnd.apple.mpegurl; charset=utf-8');
+      res.setHeader('Content-Length', Buffer.byteLength(rewritten));
+      return res.send(rewritten);
+    }
+
+    if (req.method === 'HEAD' || !upstream.body) return res.end();
+    const { Readable } = require('node:stream');
+    return Readable.fromWeb(upstream.body).pipe(res);
+  } catch (error) {
+    console.warn('[Byse HLS Proxy] upstream request failed:', error?.message || String(error));
+    if (!res.headersSent) return res.status(502).send('Byse upstream request failed');
+    return res.destroy(error);
+  }
+});
+
 // 7b2. XSPF Playlist Endpoint for VLC Media Player and Kodi
 app.get(['/playlist.xspf', '/tv.xspf'], async (req, res) => {
   res.setHeader('Content-Type', 'application/xspf+xml; charset=utf-8');
