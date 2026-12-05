@@ -17,10 +17,12 @@ const {
   rewriteMetaMediaUrls
 } = require('./src/addon');
 const { getOnlineStreamMeta } = require('./src/scrapers/onlinestream');
+const { getLastSorozatCcDebug } = require('./src/scrapers/sorozat_cc');
+const { cfRequest } = require('./src/utils/http');
 const { generateTvPosterSvg, generateTvBackgroundSvg, generateTvLogoSvg } = require('./src/tv_graphics');
 const { searchCatalog, getMeta, HUNGARIAN_CLASSIC_SERIES_IDS } = require('./src/catalog');
 const { getWeeklyRotationSeed } = require('./src/catalogs');
-const { getMediaMeta, getSeriesEpisodes } = require('./src/utils/meta');
+const { getMediaMeta, generateSearchQueries, getSeriesEpisodes } = require('./src/utils/meta');
 const { getLiveHlsStream, getRewrittenMasterPlaylist } = require('./src/scrapers/mediaklikk');
 const {
   recordRequestMetric,
@@ -625,8 +627,10 @@ async function handleStream(req, res) {
       res.locals.statLabel = `${mTitle}${mYear}`;
     }
 
-    if (config.previewMigration) {
-      res.setHeader('Cache-Control', 'no-store');
+    const hasSignedSorozatCcStreams = cleanStreams.some(stream => stream.source === 'sorozatcc');
+    if (config.previewMigration || hasSignedSorozatCcStreams) {
+      // Signed hoster URLs must never be retained by browser or CDN caches.
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
     } else if (cleanStreams.length === 0) {
       res.setHeader('Cache-Control', 'public, max-age=30, s-maxage=120, stale-while-revalidate=300');
     } else if (cleanId.startsWith('mediaklikk-live-')) {
@@ -661,7 +665,224 @@ app.get(configuredStreamRoutes, handleStream);
 
 // 7. Live TV HLS Master Playlist Rewriter (Orders 1080p Full HD first so Nuvio starts in 1080p)
 
-// 7b. Zero-Proxy Redirect Endpoint (legacy /proxy/hls URLs redirect directly with 0 server transfer)
+// 7b. Sorozat.cc HLS proxy: keep rotating StreamRuby CDN DNS resolution server-side.
+const { Readable } = require('node:stream');
+const STREAMRUBY_PROXY_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131 Safari/537.36';
+function isAllowedSorozatCcHost(hostname) {
+  const host = String(hostname || '').toLowerCase().replace(/\.$/, '');
+  return host === 'streamruby.com' || host.endsWith('.streamruby.com') ||
+    host === 'streamruby.net' || host.endsWith('.streamruby.net');
+}
+function makeSorozatCcProxyUrl(base, target, headers) {
+  const params = new URLSearchParams({
+    url: target,
+    headers: Buffer.from(JSON.stringify(headers)).toString('base64url')
+  });
+  return `${base}/proxy/sorozatcc?${params.toString()}`;
+}
+app.all('/proxy/sorozatcc', async (req, res) => {
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Headers', 'Range, Accept, Content-Type');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS');
+  res.setHeader('Cache-Control', 'no-store');
+  if (req.method === 'OPTIONS') return res.status(204).end();
+  if (!['GET', 'HEAD'].includes(req.method)) return res.status(405).end('Method Not Allowed');
+
+  let target;
+  let requestHeaders = {};
+  try {
+    target = new URL(String(req.query.url || ''));
+    if (target.protocol !== 'https:' || !isAllowedSorozatCcHost(target.hostname)) {
+      return res.status(403).end('Forbidden upstream host');
+    }
+    const encoded = String(req.query.headers || '');
+    if (encoded.length > 8192) return res.status(400).end('Invalid headers');
+    if (encoded) {
+      requestHeaders = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8'));
+      if (!requestHeaders || typeof requestHeaders !== 'object' || Array.isArray(requestHeaders)) throw new Error('invalid headers');
+    }
+  } catch {
+    return res.status(400).end('Invalid proxy URL');
+  }
+
+  const headers = {
+    'User-Agent': String(requestHeaders['User-Agent'] || STREAMRUBY_PROXY_UA),
+    'Accept': req.get('accept') || '*/*'
+  };
+  if (requestHeaders.Referer) headers.Referer = String(requestHeaders.Referer);
+  if (requestHeaders.Origin) headers.Origin = String(requestHeaders.Origin);
+  if (requestHeaders.Cookie) headers.Cookie = String(requestHeaders.Cookie).slice(0, 4096);
+  if (req.get('range')) headers.Range = req.get('range');
+
+  try {
+    const upstream = await fetch(target.href, {
+      method: req.method,
+      headers,
+      redirect: 'follow',
+      signal: AbortSignal.timeout(25000)
+    });
+    let finalUrl;
+    try { finalUrl = new URL(upstream.url || target.href); } catch { return res.status(502).end('Invalid upstream response'); }
+    if (!isAllowedSorozatCcHost(finalUrl.hostname)) return res.status(502).end('Blocked upstream redirect');
+
+    // Safe, opt-in diagnostics: expose status and a short body preview without URLs or request headers.
+    res.setHeader('X-Sorozat-Proxy', 'hit');
+    res.setHeader('X-Sorozat-Upstream-Status', String(upstream.status));
+    res.setHeader('X-Sorozat-Upstream-Host', finalUrl.hostname);
+
+    if (String(req.query.debug || '') === 'chain') {
+      const report = [];
+      const describe = (label, response, url) => {
+        let host = 'unknown';
+        try { host = new URL(response.url || url).hostname; } catch {}
+        report.push(
+          label + '_status=' + response.status,
+          label + '_host=' + host,
+          label + '_content_type=' + (response.headers.get('content-type') || '')
+        );
+      };
+      const getFirstChild = (textBody, baseUrl) => {
+        for (const line of String(textBody || '').split(/\\r?\\n/)) {
+          const value = line.trim();
+          if (!value || value.startsWith('#')) {
+            const match = value.match(/URI="([^"]+)"/);
+            if (match) {
+              try {
+                const candidate = new URL(match[1], baseUrl);
+                if (candidate.protocol === 'https:' && isAllowedSorozatCcHost(candidate.hostname)) return candidate.href;
+              } catch {}
+            }
+            continue;
+          }
+          try {
+            const candidate = new URL(value, baseUrl);
+            if (candidate.protocol === 'https:' && isAllowedSorozatCcHost(candidate.hostname)) return candidate.href;
+          } catch {}
+        }
+        return null;
+      };
+      try {
+        const safeHeaderHost = (value) => {
+          try {
+            const parsed = new URL(String(value || ''));
+            return parsed.hostname + parsed.pathname;
+          } catch { return ''; }
+        };
+        report.push(
+          'request_referer=' + safeHeaderHost(headers.Referer),
+          'request_origin=' + safeHeaderHost(headers.Origin),
+          'request_user_agent=' + (headers['User-Agent'] ? 'present' : 'missing'),
+          'request_cookie=' + (headers.Cookie ? 'present_length_' + headers.Cookie.length : 'missing'),
+          'request_accept=' + String(headers.Accept || '').slice(0, 100)
+        );
+        describe('master', upstream, target.href);
+        report.push(
+          'master_status_text=' + String(upstream.statusText || ''),
+          'master_server=' + String(upstream.headers.get('server') || ''),
+          'master_via=' + String(upstream.headers.get('via') || ''),
+          'master_cf_ray=' + String(upstream.headers.get('cf-ray') || ''),
+          'master_redirected=' + String(upstream.redirected)
+        );
+        const rootType = upstream.headers.get('content-type') || '';
+        const rootIsPlaylist = upstream.ok && (/mpegurl|vnd\\.apple\\.mpegurl/i.test(rootType) || /\\.m3u8(?:$|[?#])/i.test(finalUrl.href));
+        if (rootIsPlaylist) {
+          const rootBody = await upstream.text();
+          report.push('master_body=' + rootBody.slice(0, 120).replace(/[\r\n]+/g, ' '));
+          let childUrl = getFirstChild(rootBody, finalUrl);
+          for (let depth = 1; depth <= 2 && childUrl; depth++) {
+            const childHeaders = { ...headers };
+            if (depth === 2) childHeaders.Range = 'bytes=0-0';
+            const child = await fetch(childUrl, {
+              method: 'GET',
+              headers: childHeaders,
+              redirect: 'follow',
+              signal: AbortSignal.timeout(15000)
+            });
+            const childFinal = new URL(child.url || childUrl);
+            if (!isAllowedSorozatCcHost(childFinal.hostname)) {
+              report.push('child' + depth + '_blocked_host=true');
+              break;
+            }
+            describe('child' + depth, child, childUrl);
+            const childType = child.headers.get('content-type') || '';
+            const childIsPlaylist = child.ok && (/mpegurl|vnd\\.apple\\.mpegurl/i.test(childType) || /\\.m3u8(?:$|[?#])/i.test(childFinal.href));
+            if (childIsPlaylist && depth === 1) {
+              const childBody = await child.text();
+              report.push('variant_body=' + childBody.slice(0, 120).replace(/[\\r\\n]+/g, ' '));
+              childUrl = getFirstChild(childBody, childFinal);
+            } else {
+              if (child.body) await child.body.cancel().catch(() => {});
+              break;
+            }
+          }
+        } else if (req.method === 'GET') {
+          const body = await upstream.text();
+          report.push('body_preview=' + body.slice(0, 160).replace(/[\\r\\n]+/g, ' '));
+        }
+      } catch (diagnosticError) {
+        report.push('diagnostic_error=' + String(diagnosticError.message || diagnosticError).slice(0, 160));
+      }
+      console.log('[SorozatCC HLS chain diagnostic]', JSON.stringify(report));
+      res.status(200).type('text/plain').send(['proxy=hit', ...report].join('\\n'));
+      return;
+    }
+
+    if (String(req.query.debug || '') === '1') {
+      const preview = req.method === 'GET' ? (await upstream.text()).slice(0, 240).replace(/[\\r\\n]+/g, ' ') : '';
+      res.status(200).type('text/plain').send([
+        'proxy=hit',
+        'upstream_status=' + upstream.status,
+        'upstream_ok=' + upstream.ok,
+        'upstream_host=' + finalUrl.hostname,
+        'content_type=' + (upstream.headers.get('content-type') || ''),
+        'body_preview=' + preview
+      ].join('\\n'));
+      return;
+    }
+
+    const contentType = upstream.headers.get('content-type') || '';
+    const isPlaylist = req.method === 'GET' &&
+      (/mpegurl|vnd\.apple\.mpegurl/i.test(contentType) || /\.m3u8(?:$|[?#])/i.test(finalUrl.href));
+    if (isPlaylist && upstream.ok) {
+      const playlist = await upstream.text();
+      const base = getHostUrl(req).replace(/\/+$/, '');
+      const rewrite = (value) => {
+        const raw = String(value || '').trim();
+        if (!raw || raw.startsWith('data:')) return value;
+        try {
+          const absolute = new URL(raw, finalUrl).href;
+          const parsed = new URL(absolute);
+          if (!isAllowedSorozatCcHost(parsed.hostname)) return value;
+          return makeSorozatCcProxyUrl(base, absolute, requestHeaders);
+        } catch { return value; }
+      };
+      const rewritten = playlist.split(/\r?\n/).map(line => {
+        const trimmed = line.trim();
+        if (!trimmed) return line;
+        if (trimmed.startsWith('#')) {
+          return line.replace(/URI="([^"]+)"/g, (_match, uri) => `URI="${rewrite(uri)}"`);
+        }
+        return rewrite(trimmed);
+      }).join('\n');
+      res.status(upstream.status);
+      res.setHeader('Content-Type', 'application/vnd.apple.mpegurl');
+      return res.end(rewritten);
+    }
+
+    res.status(upstream.status);
+    for (const name of ['content-type', 'content-length', 'content-range', 'accept-ranges', 'cache-control', 'last-modified', 'etag']) {
+      const value = upstream.headers.get(name);
+      if (value) res.setHeader(name, value);
+    }
+    if (req.method === 'HEAD' || !upstream.body) return res.end();
+    return Readable.fromWeb(upstream.body).on('error', () => res.destroy()).pipe(res);
+  } catch (error) {
+    if (!res.headersSent) res.status(502).end('StreamRuby upstream request failed');
+    else res.destroy();
+  }
+});
+
+// 7b2. Zero-Proxy Redirect Endpoint (legacy /proxy/hls URLs redirect directly with 0 server transfer)
 app.all(['/proxy/hls.m3u8', '/proxy/hls'], (req, res) => {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS');
@@ -1115,6 +1336,7 @@ app.get('/api/test', async (req, res) => {
       isSeries && seriesBaseId ? getSeriesEpisodes(seriesBaseId) : Promise.resolve(null)
     ]);
     const durationMs = Date.now() - startMs;
+    const diagnosticMeta = await getMediaMeta(type, id);
     const seriesEpisodes = seriesMeta ? {
       id: seriesBaseId,
       name: seriesMeta.name,
@@ -1123,11 +1345,128 @@ app.get('/api/test', async (req, res) => {
       currentEpisode: targetEpisode
     } : null;
 
+    const sorozatCcHlsProbe = [];
+    if (String(req.query.probe || '') === 'hls') {
+      const candidate = (result.streams || []).find(stream =>
+        stream.source === 'sorozatcc' && /streamruby\.com/i.test(stream.name || '')
+      );
+      if (candidate?.url) {
+        const requestHeaders = candidate.behaviorHints?.proxyHeaders?.request || {};
+        const urlInfo = (() => {
+          try {
+            const parsed = new URL(candidate.url);
+            return { host: parsed.hostname, path: parsed.pathname, queryKeys: [...parsed.searchParams.keys()] };
+          } catch { return { host: '', path: '', queryKeys: [] }; }
+        })();
+        const summarize = (response) => ({
+          status: response.status,
+          contentType: response.headers?.get?.('content-type') || response.headers?.['content-type'] || '',
+          server: response.headers?.get?.('server') || response.headers?.server || '',
+          finalHost: (() => { try { return new URL(response.url || candidate.url).hostname; } catch { return ''; } })(),
+        });
+        const headers = { ...requestHeaders, Accept: '*/*' };
+        const fetchStartedAt = Date.now();
+        try {
+          const response = await fetch(candidate.url, {
+            method: 'GET',
+            headers,
+            redirect: 'follow',
+            signal: AbortSignal.timeout(10000)
+          });
+          const body = await response.text();
+          sorozatCcHlsProbe.push({
+            client: 'native_fetch_same_invocation',
+            elapsedMs: Date.now() - fetchStartedAt,
+            ...summarize(response)
+          });
+        } catch (error) {
+          sorozatCcHlsProbe.push({
+            client: 'native_fetch_same_invocation',
+            elapsedMs: Date.now() - fetchStartedAt,
+            error: String(error.message || error).slice(0, 160)
+          });
+        }
+        const rootRefererStartedAt = Date.now();
+        try {
+          const rootRefererResponse = await fetch(candidate.url, {
+            method: 'GET',
+            headers: { ...headers, Referer: 'https://streamruby.com/' },
+            redirect: 'follow',
+            signal: AbortSignal.timeout(10000)
+          });
+          await rootRefererResponse.body?.cancel().catch(() => {});
+          sorozatCcHlsProbe.push({
+            client: 'native_fetch_root_referer_same_invocation',
+            elapsedMs: Date.now() - rootRefererStartedAt,
+            ...summarize(rootRefererResponse)
+          });
+        } catch (error) {
+          sorozatCcHlsProbe.push({
+            client: 'native_fetch_root_referer_same_invocation',
+            elapsedMs: Date.now() - rootRefererStartedAt,
+            error: String(error.message || error).slice(0, 160)
+          });
+        }
+        const tlsStartedAt = Date.now();
+        try {
+          const response = await cfRequest(candidate.url, {
+            timeoutMs: 10000,
+            headers
+          });
+          sorozatCcHlsProbe.push(response
+            ? {
+                client: 'custom_tls_same_invocation',
+                elapsedMs: Date.now() - tlsStartedAt,
+                status: response.status,
+                contentType: response.headers?.['content-type'] || '',
+                server: response.headers?.server || '',
+                finalHost: (() => { try { return new URL(response.finalUrl || candidate.url).hostname; } catch { return ''; } })(),
+              }
+            : {
+                client: 'custom_tls_same_invocation',
+                elapsedMs: Date.now() - tlsStartedAt,
+                error: 'request_failed_or_timeout'
+              });
+        } catch (error) {
+          sorozatCcHlsProbe.push({
+            client: 'custom_tls_same_invocation',
+            elapsedMs: Date.now() - tlsStartedAt,
+            error: String(error.message || error).slice(0, 160)
+          });
+        }
+        sorozatCcHlsProbe.unshift({
+          source: candidate.name,
+          hlsHost: urlInfo.host,
+          hlsPath: urlInfo.path,
+          hlsQueryKeys: urlInfo.queryKeys,
+          headers: {
+            referer: Boolean(requestHeaders.Referer),
+            origin: Boolean(requestHeaders.Origin),
+            userAgent: Boolean(requestHeaders['User-Agent']),
+            cookie: Boolean(requestHeaders.Cookie)
+          }
+        });
+      } else {
+        sorozatCcHlsProbe.push({ error: 'No StreamRuby stream was resolved' });
+      }
+    }
+
     res.json({
       ...result,
+      sorozatCcHlsProbe: sorozatCcHlsProbe.length ? sorozatCcHlsProbe : undefined,
+      sorozatCcDebug: getLastSorozatCcDebug(),
       queryId: id,
       matchedItem,
       seriesEpisodes,
+      diagnosticMeta: diagnosticMeta ? {
+        hungarianTitle: diagnosticMeta.hungarianTitle || '',
+        englishTitle: diagnosticMeta.englishTitle || '',
+        year: diagnosticMeta.year || '',
+        season: diagnosticMeta.season || null,
+        episode: diagnosticMeta.episode || null,
+        episodeTitle: diagnosticMeta.episodeTitle || '',
+        searchQueries: generateSearchQueries(diagnosticMeta)
+      } : null,
       durationMs
     });
   } catch (err) {
@@ -1139,6 +1478,7 @@ app.get('/api/test', async (req, res) => {
 app.get('/api/provider-test', async (req, res) => {
   const providerId = (req.query.provider || '').toLowerCase().trim();
   const rawTitle = (req.query.title || 'Macskafogó').trim();
+  const rawId = (req.query.id || '').trim();
   const type = req.query.type || 'movie';
   const season = req.query.season ? parseInt(req.query.season, 10) : null;
   const episode = req.query.episode ? parseInt(req.query.episode, 10) : null;
@@ -1155,16 +1495,19 @@ app.get('/api/provider-test', async (req, res) => {
 
   const t0 = Date.now();
   try {
-    const meta = {
-      hungarianTitle: rawTitle,
-      englishTitle: rawTitle,
-      searchTitles: [rawTitle],
-      type,
-      season,
-      episode,
-      hostUrl: getHostUrl(req),
-      clientIp
-    };
+    const meta = rawId
+      ? await getMediaMeta(type, rawId)
+      : {
+          hungarianTitle: rawTitle,
+          englishTitle: rawTitle,
+          searchTitles: [rawTitle],
+          type,
+          season,
+          episode
+        };
+    if (!meta) throw new Error('A metaadat nem oldható fel.');
+    meta.hostUrl = getHostUrl(req);
+    meta.clientIp = clientIp;
 
     const streams = await Promise.race([
       scraper.fn(meta),
@@ -1176,7 +1519,16 @@ app.get('/api/provider-test', async (req, res) => {
       ok: true,
       provider: scraper.id,
       name: scraper.name,
-      title: rawTitle,
+      title: rawId ? (meta.hungarianTitle || rawTitle) : rawTitle,
+      diagnosticMeta: rawId ? {
+        hungarianTitle: meta.hungarianTitle || '',
+        englishTitle: meta.englishTitle || '',
+        year: meta.year || '',
+        season: meta.season || null,
+        episode: meta.episode || null,
+        episodeTitle: meta.episodeTitle || '',
+        searchQueries: generateSearchQueries(meta)
+      } : null,
       count: (streams || []).length,
       durationMs,
       streams: streams || []

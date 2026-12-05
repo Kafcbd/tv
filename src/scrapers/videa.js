@@ -482,6 +482,13 @@ function isTitleMatch(targetTitle, candidateTitle, targetYear, isSeries = false)
   const normTarget = norm(cleanTarget);
   const normCand = norm(candidateTitle);
 
+  // Keep distinctive numeric parts of a title (e.g. "2099") from
+  // matching an older or unrelated title that shares only its words.
+  const targetNumericTokens = normTarget.match(/\b\d{2,4}\b/g) || [];
+  if (targetNumericTokens.some(token => !new RegExp('(?:^|\\s)' + token + '(?:\\s|$)').test(normCand))) {
+    return false;
+  }
+
   if (!isSeries) {
     const targetHasNumber = /\b([2-9]|ii|iii|iv|v|vi)\b/i.test(normTarget);
     const candHasNumber = /\b([2-9]|ii|iii|iv|v|vi)\b/i.test(normCand);

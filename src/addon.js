@@ -17,6 +17,7 @@ const { getChannelEpg, formatEpgStreamBanner } = require('./epg');
 const { scrapeNetMozi } = require('./scrapers/netmozi');
 const { scrapeVideakid } = require('./scrapers/videakid');
 const { scrapeSorozatokNet } = require('./scrapers/sorozatok_net');
+const { scrapeSorozatCC } = require('./scrapers/sorozat_cc');
 const { scrapeOnianime } = require('./scrapers/onianime');
 
 const FAST_SCRAPER_IDS = new Set([
@@ -32,6 +33,7 @@ const FAST_SCRAPER_IDS = new Set([
   'mesefilm',
   'videakid',
   'sorozatoknet',
+  'sorozatcc',
   'onlinestream',
   'onianime'
 ]);
@@ -50,6 +52,7 @@ const ALL_SCRAPERS = [
   { id: 'mesefilm', name: 'MeseFilm', fn: scrapeMeseFilm, fast: true },
   { id: 'videakid', name: 'Videakid', fn: scrapeVideakid, fast: true },
   { id: 'sorozatoknet', name: 'Sorozatok.net', fn: scrapeSorozatokNet, fast: true },
+  { id: 'sorozatcc', name: 'Sorozat.cc', fn: scrapeSorozatCC, fast: true },
   { id: 'onianime', name: 'OniAnime', fn: scrapeOnianime, fast: true },
   { id: 'onlinestream', name: 'OnlineStream IPTV', fn: async () => [], fast: true },
   { id: 'onlinestream_local', name: 'OnlineStream Helyi TV-k', fn: async () => [], fast: true }
@@ -486,16 +489,21 @@ async function getStreams(type, rawId, config = {}) {
   }
 
   const vodCacheKey = getVodCacheKey(type, id, activeScrapers, config);
-  const cachedEntry = VOD_STREAM_CACHE.get(vodCacheKey);
-  if (cachedEntry) {
-    const ttl = (cachedEntry.data?.streams?.length || 0) > 0 ? VOD_CACHE_TTL_MS : VOD_EMPTY_CACHE_TTL_MS;
-    if (Date.now() - cachedEntry.ts < ttl) {
-      return {
-        streams: prependVercelNoticeIfNeeded(cachedEntry.data.streams, config),
-        metaInfo: cachedEntry.data.metaInfo
-      };
+  // Sorozat.cc stream URLs are signed and short-lived. Never reuse a cached
+  // resolved URL for this source; resolve a fresh hoster URL on each request.
+  const bypassVodCache = activeScrapers.some(scraper => scraper.id === 'sorozatcc');
+  if (!bypassVodCache) {
+    const cachedEntry = VOD_STREAM_CACHE.get(vodCacheKey);
+    if (cachedEntry) {
+      const ttl = (cachedEntry.data?.streams?.length || 0) > 0 ? VOD_CACHE_TTL_MS : VOD_EMPTY_CACHE_TTL_MS;
+      if (Date.now() - cachedEntry.ts < ttl) {
+        return {
+          streams: prependVercelNoticeIfNeeded(cachedEntry.data.streams, config),
+          metaInfo: cachedEntry.data.metaInfo
+        };
+      }
+      VOD_STREAM_CACHE.delete(vodCacheKey);
     }
-    VOD_STREAM_CACHE.delete(vodCacheKey);
   }
 
   if (INFLIGHT_VOD_SCRAPES.has(vodCacheKey)) {
@@ -656,7 +664,7 @@ async function getStreams(type, rawId, config = {}) {
         year: meta.year
       }
     };
-    setVodCacheEntry(vodCacheKey, cleanResult);
+    if (!bypassVodCache) setVodCacheEntry(vodCacheKey, cleanResult);
     return cleanResult;
   })();
 
