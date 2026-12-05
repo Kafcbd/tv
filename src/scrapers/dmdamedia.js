@@ -354,13 +354,26 @@ async function scrapeDMDAMedia(meta) {
               if (vData?.videoTitle) {
                 const titleMatches = isTitleMatch(hu, vData.videoTitle, meta.year, isSeries) ||
                   (meta.englishTitle && isTitleMatch(meta.englishTitle, vData.videoTitle, meta.year, isSeries));
-                if (!titleMatches) {
+                // DMDAMedia sometimes labels Videa uploads with compact production codes
+                // (e.g. PKT0101) instead of the series title. Accept only when the code's
+                // final four digits explicitly encode the requested season and episode.
+                const codeMatch = isSeries
+                  ? String(vData.videoTitle).trim().match(/^[A-Z]{2,8}(\\d{2})(\\d{2})$/i)
+                  : null;
+                const codeMatchesEpisode = Boolean(codeMatch &&
+                  Number(codeMatch[1]) === Number(meta.season) &&
+                  Number(codeMatch[2]) === Number(meta.episode));
+                if (!titleMatches && !codeMatchesEpisode) {
                   diag('videa_rejected_title', { videoTitle: vData.videoTitle, requestedTitle: hu });
                   continue;
                 }
-                if (isSeries && !matchesEpisode(vData.videoTitle, meta.season, meta.episode, meta.episodeTitle)) {
+                if (isSeries && !codeMatchesEpisode &&
+                    !matchesEpisode(vData.videoTitle, meta.season, meta.episode, meta.episodeTitle)) {
                   diag('videa_rejected_episode', { videoTitle: vData.videoTitle, season: meta.season, episode: meta.episode, episodeTitle: meta.episodeTitle });
                   continue;
+                }
+                if (codeMatchesEpisode) {
+                  diag('videa_episode_code_match', { videoTitle: vData.videoTitle, season: meta.season, episode: meta.episode });
                 }
               }
               const vStreams = vData?.sources || [];
