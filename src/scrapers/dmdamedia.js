@@ -485,6 +485,7 @@ async function scrapeDMDAMedia(meta) {
 module.exports = {
   scrapeDMDAMedia,
   formatDMDAMediaHosterStream,
+  isSupportedDMDAMediaHosterUrl,
   extractDMDAMediaVideaCode,
   extractDMDAMediaIframeUrls,
   inspectDMDAMediaVideoTitle
