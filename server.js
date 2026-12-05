@@ -710,6 +710,7 @@ app.all('/proxy/sorozatcc', async (req, res) => {
   };
   if (requestHeaders.Referer) headers.Referer = String(requestHeaders.Referer);
   if (requestHeaders.Origin) headers.Origin = String(requestHeaders.Origin);
+  if (requestHeaders.Cookie) headers.Cookie = String(requestHeaders.Cookie).slice(0, 4096);
   if (req.get('range')) headers.Range = req.get('range');
 
   try {
