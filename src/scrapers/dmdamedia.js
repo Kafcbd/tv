@@ -348,7 +348,7 @@ async function scrapeDMDAMedia(meta) {
             console.warn('[DMDAMedia] iframe', iframeSrc.slice(0, 180), 'vcode=', vcode || 'none');
             if (vcode) {
               // Pass the complete iframe URL to the shared resolver used by working providers.
-              const vStreams = await extractHostedVideaStreams(iframeSrc, 'DMDAMedia (Videa)', cleanItemTitle);
+              const vStreams = await extractHostedVideaStreams(iframeSrc, 'DMDAMedia (Videa)');
               const firstStream = Array.isArray(vStreams) ? vStreams[0] : null;
               const videoTitle = firstStream?.videoTitle || cleanItemTitle;
               const duration = firstStream?.duration || 0;
