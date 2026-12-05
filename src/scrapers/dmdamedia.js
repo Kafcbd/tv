@@ -379,7 +379,7 @@ async function scrapeDMDAMedia(meta) {
               }
             }
           }
-        } catch (e) { console.warn('[DMDAMedia] candidate processing error', item.url, e?.message || String(e)); }
+        } catch (e) { diag('candidate_processing_error', { url: item.url, error: e?.stack || e?.message || String(e) }); console.warn('[DMDAMedia] candidate processing error', item.url, e?.stack || e?.message || String(e)); }
       }));
 
       if (streams.length > 0) break;
