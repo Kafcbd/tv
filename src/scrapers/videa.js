@@ -172,9 +172,11 @@ async function extractVideaStreams(vcode, diagnostics = null) {
   const diag = (event, details = {}) => { if (Array.isArray(diagnostics)) diagnostics.push({ event, ...details }); };
   const cached = VIDEA_EXTRACT_CACHE.get(vcode);
   if (cached && Date.now() - cached.ts < VIDEA_CACHE_TTL_MS) {
+    diag('videa_cache_hit', { sourceCount: cached.data?.sources?.length || 0 });
     return cached.data;
   }
   if (VIDEA_INFLIGHT.has(vcode)) {
+    diag('videa_inflight_join');
     return VIDEA_INFLIGHT.get(vcode);
   }
   const promise = _extractVideaStreamsUncached(vcode, diagnostics)
@@ -208,11 +210,19 @@ async function _extractVideaStreamsUncached(vcode, diagnostics = null) {
       },
       signal: AbortSignal.timeout(6000)
     });
-    if (!resp.ok) return null;
+    if (!resp.ok) {
+      diag('videa_player_http_error', { status: resp.status });
+      return null;
+    }
 
     const html = await resp.text();
+    diag('videa_player_response', { status: resp.status, length: html.length });
     const nonceMatch = html.match(/_xt\s*=\s*"([^"]+)"/);
-    if (!nonceMatch) return null;
+    if (!nonceMatch) {
+      diag('videa_nonce_missing', { sample: html.slice(0, 240).replace(/\s+/g, ' ') });
+      return null;
+    }
+    diag('videa_nonce_found', { nonceLength: nonceMatch[1].length });
 
     const _xt = nonceMatch[1];
     const e = _xt.split('');
@@ -248,15 +258,20 @@ async function _extractVideaStreamsUncached(vcode, diagnostics = null) {
     const _t = c.h + c.c;
 
     const xmlUrl = `https://videa.hu/player/xml?v=${vcode}&_s=${encodeURIComponent(_s)}&_t=${encodeURIComponent(_t)}`;
+    diag('videa_xml_request', { url: xmlUrl });
     const xmlResp = await fetch(xmlUrl, {
       headers: {
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)',
+        'Referer': playerUrl,
+        'Accept': '*/*',
+        'Accept-Language': 'hu-HU,hu;q=0.9,en-US;q=0.8'
       },
       signal: AbortSignal.timeout(6000)
     });
     const xs = xmlResp.headers.get('x-videa-xs') || '';
     c.f = xs;
     const raw = await xmlResp.text();
+    diag('videa_xml_response', { status: xmlResp.status, length: raw.length, encryptedHeader: Boolean(xs), contentType: xmlResp.headers.get('content-type') || '' });
 
     let xmlStr = '';
     if (raw.startsWith('<?xml')) {
@@ -267,6 +282,7 @@ async function _extractVideaStreamsUncached(vcode, diagnostics = null) {
       xmlStr = rc4Decrypt(cipherBuf, key);
     }
 
+    diag('videa_xml_decoded', { length: xmlStr.length, sample: xmlStr.slice(0, 260).replace(/\s+/g, ' ') });
     if (xmlStr.includes('panelstyle="noembed"')) {
       const pageUrlMatch = xmlStr.match(/<error[^>]*>(https?:\/\/videa\.hu\/videok\/[^<]+)<\/error>/);
       if (pageUrlMatch) {
@@ -291,6 +307,7 @@ async function _extractVideaStreamsUncached(vcode, diagnostics = null) {
     }
 
     if (xmlStr.includes('<error') || !xmlStr.includes('<video_source')) {
+      diag('videa_sources_missing', { hasError: xmlStr.includes('<error'), sample: xmlStr.slice(0, 360).replace(/\s+/g, ' ') });
       return null;
     }
 
