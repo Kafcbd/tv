@@ -1233,7 +1233,7 @@ app.get('/api/search', async (req, res) => {
      String(req.query.type || '').toLowerCase() === 'tv' ? 'series' : 'movie';
    const season = Math.max(1, parseInt(req.query.season, 10) || 1);
    const episode = Math.max(1, parseInt(req.query.episode, 10) || 1);
-   if (!rawId || rawId.length > 100 || !/^(?:tt\\d+|tmdb:\\d+|tvdb:\\d+)$/.test(rawId)) {
+   if (!rawId || rawId.length > 100 || !/^(?:tt\d+|tmdb:\d+|tvdb:\d+)$/.test(rawId)) {
      return res.status(400).json({ error: 'Invalid media id', embeds: [] });
    }
    try {
