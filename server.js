@@ -618,8 +618,11 @@ async function handleStream(req, res) {
       if (stream?.source !== 'dmdamedia' || !stream.url) return false;
       try {
         const url = new URL(stream.url);
-        return /(?:sprintcdn|r66nv9ed)/i.test(url.hostname) &&
-          ['t', 's', 'e'].every(key => url.searchParams.has(key));
+        const upstreamUrl = url.pathname === '/proxy/byse'
+          ? new URL(url.searchParams.get('url') || '')
+          : url;
+        return /(?:^|\\.)r66nv9ed\\.com$/i.test(upstreamUrl.hostname) &&
+          ['t', 's', 'e'].every(key => upstreamUrl.searchParams.has(key));
       } catch {
         return false;
       }
