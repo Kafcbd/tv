@@ -1135,35 +1135,6 @@ app.get('/api/test', async (req, res) => {
   }
 });
 
-// Temporary Videa lazy-search probe for preview verification.
-app.get('/api/videa-diagnostic', async (req, res) => {
-  const term = String(req.query.q || 'RenivideoA siló 1. évad 1. rész');
-  const enc = encodeURIComponent(term);
-  try {
-    const page = await fetch('https://videa.hu/kereses/' + enc, {
-      headers: { 'User-Agent': 'Mozilla/5.0', 'Accept-Language': 'hu-HU,hu;q=0.9' },
-      signal: AbortSignal.timeout(8000)
-    });
-    const html = await page.text();
-    const cacheId = (html.match(/data-cache-id=["']([^"']*)["']/i) || [])[1] || term;
-    const sort = (html.match(/data-sort=["']([^"']*)["']/i) || [])[1] || '0';
-    const ids = [...html.matchAll(/data-item-id=["']([^"']+)["']/gi)].map(m => m[1]);
-    const itemCount = (html.match(/class=["'][^"']*(?:videa-search-list-item|videa-video-list-item)/gi) || []).length || ids.length;
-    const lastItemId = ids[ids.length - 1] || '';
-    const lazyUrl = 'https://videa.hu/lazy/kereses/' + enc + '?cacheId=' + encodeURIComponent(cacheId) + '&lastItemId=' + encodeURIComponent(lastItemId) + '&itemCount=' + itemCount + '&sort=' + encodeURIComponent(sort);
-    const lazy = await fetch(lazyUrl, {
-      headers: { 'User-Agent': 'Mozilla/5.0', 'X-Requested-With': 'XMLHttpRequest', 'Referer': page.url, 'Accept': 'text/html, */*; q=0.01' },
-      signal: AbortSignal.timeout(8000)
-    });
-    const body = await lazy.text();
-    const links = [...body.matchAll(/href=["']((?:https?:)?\\/\\/videa\\.hu)?(\\/videok\\/[^"'#\\s?]+)(?:\\?[^"'#\\s]*)?["']/gi)].map(m => m[2]);
-    res.setHeader('Cache-Control', 'no-store');
-    return res.json({ term, pageStatus: page.status, pageUrl: page.url, pageLength: html.length, cacheId, sort, itemCount, lastItemId, firstPageIds: ids, lazyUrl, lazyStatus: lazy.status, lazyLength: body.length, lazyLinks: links.slice(0,60), lazyIds: [...body.matchAll(/data-item-id=["']([^"']+)["']/gi)].map(m => m[1]) });
-  } catch (e) {
-    res.status(500).json({ error: e.message, stack: e.stack });
-  }
-});
-
 // Videa lazy-search request probe (kept separate to fit serverless duration).
 app.get('/api/videa-lazy-diagnostic', async (req, res) => {
   const term = String(req.query.q || 'RenivideoA siló 1. évad 1. rész');
