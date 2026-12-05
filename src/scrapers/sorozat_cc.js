@@ -580,8 +580,74 @@ async function scrapeSorozatCC(meta) {
   }
 }
 
+
+async function scrapeSorozatCCEmbeds(meta) {
+  if (!meta || !['movie', 'series'].includes(meta.type)) return [];
+  if (meta.type === 'series' && (!meta.season || !meta.episode)) return [];
+
+  const path = await findTitlePath(meta);
+  if (!path) return [];
+
+  let records = [];
+  let pageUrl = BASE_URL + path;
+  if (meta.type === 'series') {
+    const season = Number(meta.season) || 1;
+    pageUrl = `${BASE_URL}${path.replace(/\\/+$/, '')}/evad/${season}`;
+    const session = await openLivewirePage(pageUrl, 'series.episode-links');
+    if (!session) return [];
+
+    const seriesId = Number(path.match(/^\\/sorozat\\/(\\d+)/)?.[1]) || 0;
+    const buttonPattern = /wire:click="getLinks\\(\\s*(\\d+)\\s*,\\s*(\\d+)\\s*,\\s*(\\d+)\\s*\\)"/g;
+    let episodeId = null;
+    for (const match of session.html.matchAll(buttonPattern)) {
+      if (Number(match[1]) === Number(meta.episode) && Number(match[3]) === seriesId) {
+        episodeId = Number(match[2]);
+        break;
+      }
+    }
+    if (!episodeId || !seriesId) return [];
+
+    const result = await callLivewire(session, {}, [{
+      path: '',
+      method: 'getLinks',
+      params: [Number(meta.episode), episodeId, seriesId]
+    }]);
+    if (!result) return [];
+    records = collectLinkRecords(result.data.links).filter(item => isHungarianDub(item.language));
+  } else {
+    const session = await openLivewirePage(pageUrl, 'movies.movie-links');
+    if (!session) return [];
+    const result = await callLivewire(session, {}, [{
+      path: '',
+      method: 'getLinks',
+      params: []
+    }]);
+    if (!result) return [];
+    records = extractMovieRows(result.html);
+  }
+
+  const seen = new Set();
+  return records.filter(record => {
+    const link = String(record.link || '').trim();
+    if (!link || seen.has(link)) return false;
+    seen.add(link);
+    try {
+      const host = new URL(link).hostname.toLowerCase();
+      return host === 'streamruby.com' || host.endsWith('.streamruby.com');
+    } catch {
+      return false;
+    }
+  }).map(record => ({
+    embedUrl: String(record.link).trim(),
+    quality: String(record.quality || ''),
+    language: String(record.language || 'Magyar szinkron'),
+    storage: String(record.storage || '')
+  }));
+}
+
 module.exports = {
   scrapeSorozatCC,
+  scrapeSorozatCCEmbeds,
   findTitlePath,
   resolveSourceUrl,
   getLastSorozatCcDebug,
