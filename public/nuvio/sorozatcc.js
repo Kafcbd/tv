@@ -37,6 +37,10 @@ async function getStreams(tmdbId, mediaType, season, episode) {
   try {
     var type = (mediaType === 'series' || mediaType === 'tv' || mediaType === 'show') ? 'series' : 'movie';
     var id = String(tmdbId || '').trim().replace(/\.json$/i, '');
+    if (type === 'series') {
+      if (/^tt\d+:/i.test(id)) id = id.split(':')[0];
+      else if (/^(?:tmdb|tvdb):\d+:/i.test(id)) id = id.split(':').slice(0, 2).join(':');
+    }
     if (!id) return [];
     var apiUrl = API_BASE + '/api/nuvio/sorozatcc?id=' + encodeURIComponent(id) +
       '&type=' + type +
