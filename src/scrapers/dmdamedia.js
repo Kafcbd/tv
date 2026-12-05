@@ -472,8 +472,8 @@ async function scrapeDMDAMedia(meta) {
                       requestedTitle: hu, foundTitle: cleanItemTitle, hoster: hosterStream.name,
                       status: probe.status, ok: probe.ok, contentType: probe.headers.get('content-type') || '',
                       finalUrl: probe.url, htmlLength: probeHtml.length,
-                      hasVideoMarkup: /<video\\b|jwplayer|player\\.setup|sources\\s*:/i.test(probeHtml),
-                      hasMediaUrl: /\\.(?:mp4|m3u8|mpd)(?:[?#]|$)/i.test(probeHtml)
+                      hasVideoMarkup: /<video\b|jwplayer|player\.setup|sources\s*:/i.test(probeHtml),
+                      hasMediaUrl: /\.(?:mp4|m3u8|mpd)(?:[?#]|$)/i.test(probeHtml)
                     });
                   } catch (probeError) {
                     diag('dmdamedia_hoster_probe_error', { requestedTitle: hu, foundTitle: cleanItemTitle, hoster: hosterStream.name, reason: probeError?.message || String(probeError) });
