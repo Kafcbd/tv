@@ -40,12 +40,19 @@ function inspectDMDAMediaVideoTitle(videoTitle, meta) {
   let compact = false;
   if (!match) { const m = title.match(/^([a-z]{2,8})(\d{2})(\d{2})$/i); if (m) { match = { season: Number(m[2]), episode: Number(m[3]), index: 0 }; compact = true; } }
   if (match && (match.season !== season || match.episode !== episode)) return { accepted: false, reason: 'explicit_episode_mismatch', parsedSeason: match.season, parsedEpisode: match.episode };
-  if (match && !compact) {
-    const prefix = title.slice(0, match.index).replace(/^(?:renivideoa?|reni|videoa|online|magyarul)\s*/i, '').replace(/[^a-z0-9áéíóöőúüű]+/gi, ' ').trim();
-    const words = normalize(prefix).split(' ').filter(Boolean);
+  if (!compact) {
+    const markerIndex = match ? match.index : title.length;
+    const candidateLabel = title.slice(0, markerIndex)
+      .replace(/^(?:renivideoa?|reni|videoa|online|magyarul)\s*/i, '')
+      .replace(/[^a-z0-9áéíóöőúüű]+/gi, ' ').trim();
+    const words = normalize(candidateLabel).split(' ').filter(Boolean);
     const targets = [meta?.hungarianTitle, meta?.englishTitle].filter(Boolean);
-    const prefixMatches = targets.some(target => isTitleMatch(target, prefix, meta?.year, true));
-    if (words.some(word => word.length >= 4) && !prefixMatches) return { accepted: false, reason: 'explicit_other_series_title', foundSeries: prefix, parsedSeason: match.season, parsedEpisode: match.episode };
+    const labelMatches = targets.some(target => isTitleMatch(target, candidateLabel, meta?.year, true));
+    const genericWords = new Set(['videa','stream','video','magyar','szinkron','szinkronos','teljes','film','hd','full','online','episode','epizod','resz','evad','season','part']);
+    const meaningful = words.filter(word => word.length >= 4 && !genericWords.has(word));
+    if (meaningful.length > 0 && !labelMatches) {
+      return { accepted: false, reason: 'explicit_other_series_title', foundSeries: candidateLabel, parsedSeason: match?.season, parsedEpisode: match?.episode };
+    }
   }
   return { accepted: true, reason: match ? 'explicit_episode_match' : 'episode_page_provenance', parsedSeason: match?.season, parsedEpisode: match?.episode };
 }
