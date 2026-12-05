@@ -761,7 +761,9 @@ app.all('/proxy/byse', async (req, res) => {
             const relativePath = target.pathname.startsWith(oldDirectory)
               ? target.pathname.slice(oldDirectory.length)
               : '';
-            const refreshedTarget = relativePath ? new URL(relativePath, freshBase) : freshBase;
+            const refreshedTarget = relativePath ? new URL(relativePath, freshBase) : new URL(freshBase.href);
+            // Relative URL resolution drops the signed query; preserve the fresh token on every segment.
+            if (relativePath) refreshedTarget.search = freshBase.search;
             const retry = await fetchUpstream(refreshedTarget);
             console.warn('[Byse HLS Proxy] renewal retry', { videoCode, status: retry.status, path: refreshedTarget.pathname });
             if (retry.ok) {
