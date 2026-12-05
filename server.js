@@ -1164,6 +1164,31 @@ app.get('/api/videa-diagnostic', async (req, res) => {
   }
 });
 
+// Videa lazy-search request probe (kept separate to fit serverless duration).
+app.get('/api/videa-lazy-diagnostic', async (req, res) => {
+  const term = String(req.query.q || 'RenivideoA siló 1. évad 1. rész');
+  const cacheId = String(req.query.cacheId || term);
+  const lastItemId = String(req.query.lastItemId || '');
+  const itemCount = Number(req.query.itemCount || 12);
+  const sort = String(req.query.sort || '0');
+  const url = 'https://videa.hu/lazy/kereses/' + encodeURIComponent(term)
+    + '?cacheId=' + encodeURIComponent(cacheId)
+    + '&lastItemId=' + encodeURIComponent(lastItemId)
+    + '&itemCount=' + itemCount
+    + '&sort=' + encodeURIComponent(sort);
+  try {
+    const r = await fetch(url, { headers: {
+      'User-Agent': 'Mozilla/5.0',
+      'X-Requested-With': 'XMLHttpRequest',
+      'Referer': 'https://videa.hu/kereses/' + encodeURIComponent(term),
+      'Accept': 'text/html, */*; q=0.01'
+    }, signal: AbortSignal.timeout(8000) });
+    const body = await r.text();
+    const links = [...body.matchAll(/href=["']((?:https?:)?\\/\\/videa\\.hu)?(\\/videok\\/[^"'#\\s?]+)(?:\\?[^"'#\\s]*)?["']/gi)].map(m => m[2]);
+    return res.json({ status:r.status, url, length:body.length, ids:[...body.matchAll(/data-item-id=["']([^"']+)["']/gi)].map(m=>m[1]), links:links.slice(0,80), preview:body.slice(0,1200) });
+  } catch (e) { return res.status(500).json({error:e.message}); }
+});
+
 // 11. Provider Diagnostic / Tester Endpoint
 app.get('/api/provider-test', async (req, res) => {
   const providerId = (req.query.provider || '').toLowerCase().trim();
