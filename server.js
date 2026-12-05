@@ -1135,6 +1135,24 @@ app.get('/api/test', async (req, res) => {
   }
 });
 
+// Videa first-page search probe.
+app.get('/api/videa-search-diagnostic', async (req, res) => {
+  const term = String(req.query.q || 'RenivideoA siló 1. évad 1. rész');
+  try {
+    const url = 'https://videa.hu/kereses/' + encodeURIComponent(term);
+    const r = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0', 'Accept-Language': 'hu-HU,hu;q=0.9' }, signal: AbortSignal.timeout(7000) });
+    const html = await r.text();
+    const ids = [...html.matchAll(/data-item-id=["']([^"']+)["']/gi)].map(m => m[1]);
+    const cards = html.split('<h2 class="title">').slice(1);
+    const titles = cards.map(card => card.split('</h2>')[0].split('>').slice(1).join('>').split('<')[0].trim()).filter(Boolean);
+    const hrefs = cards.map(card => (card.match(/href="([^"]+)"/) || [])[1] || '').filter(Boolean);
+    const cacheId = (html.match(/data-cache-id=["']([^"']*)["']/i) || [])[1] || term;
+    const sort = (html.match(/data-sort=["']([^"']*)["']/i) || [])[1] || '0';
+    res.setHeader('Cache-Control', 'no-store');
+    return res.json({ status:r.status, url, cacheId, sort, itemCount:ids.length, lastItemId:ids[ids.length-1] || '', ids, titles, hrefs });
+  } catch (e) { return res.status(500).json({error:e.message}); }
+});
+
 // Videa lazy-search request probe (kept separate to fit serverless duration).
 app.get('/api/videa-lazy-diagnostic', async (req, res) => {
   const term = String(req.query.q || 'RenivideoA siló 1. évad 1. rész');
