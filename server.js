@@ -1386,6 +1386,27 @@ app.get('/api/test', async (req, res) => {
             error: String(error.message || error).slice(0, 160)
           });
         }
+        const rootRefererStartedAt = Date.now();
+        try {
+          const rootRefererResponse = await fetch(candidate.url, {
+            method: 'GET',
+            headers: { ...headers, Referer: 'https://streamruby.com/' },
+            redirect: 'follow',
+            signal: AbortSignal.timeout(10000)
+          });
+          await rootRefererResponse.body?.cancel().catch(() => {});
+          sorozatCcHlsProbe.push({
+            client: 'native_fetch_root_referer_same_invocation',
+            elapsedMs: Date.now() - rootRefererStartedAt,
+            ...summarize(rootRefererResponse)
+          });
+        } catch (error) {
+          sorozatCcHlsProbe.push({
+            client: 'native_fetch_root_referer_same_invocation',
+            elapsedMs: Date.now() - rootRefererStartedAt,
+            error: String(error.message || error).slice(0, 160)
+          });
+        }
         const tlsStartedAt = Date.now();
         try {
           const response = await cfRequest(candidate.url, {
