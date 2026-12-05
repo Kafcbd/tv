@@ -218,7 +218,7 @@ function hasEphemeralDMDAMediaStream(streams) {
       const upstreamUrl = url.pathname === '/proxy/byse'
         ? new URL(url.searchParams.get('url') || '')
         : url;
-      const signedByseCdn = /(?:^|\\.)r66nv9ed\\.com$/i.test(upstreamUrl.hostname) &&
+      const signedByseCdn = /(?:^|\.)r66nv9ed\.com$/i.test(upstreamUrl.hostname) &&
         ['t', 's', 'e'].every(key => upstreamUrl.searchParams.has(key));
       return signedByseCdn;
     } catch {
