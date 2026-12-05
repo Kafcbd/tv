@@ -1358,16 +1358,11 @@ app.get('/api/test', async (req, res) => {
             return { host: parsed.hostname, path: parsed.pathname, queryKeys: [...parsed.searchParams.keys()] };
           } catch { return { host: '', path: '', queryKeys: [] }; }
         })();
-        const safePreview = (value) => String(value || '')
-          .replace(/https?:\/\/[^\s"'<>]+/g, '[url]')
-          .replace(/[\\r\\n]+/g, ' ')
-          .slice(0, 120);
-        const summarize = (response, body) => ({
+        const summarize = (response) => ({
           status: response.status,
           contentType: response.headers?.get?.('content-type') || response.headers?.['content-type'] || '',
           server: response.headers?.get?.('server') || response.headers?.server || '',
           finalHost: (() => { try { return new URL(response.url || candidate.url).hostname; } catch { return ''; } })(),
-          bodyPreview: safePreview(body)
         });
         const headers = { ...requestHeaders, Accept: '*/*' };
         const fetchStartedAt = Date.now();
@@ -1382,7 +1377,7 @@ app.get('/api/test', async (req, res) => {
           sorozatCcHlsProbe.push({
             client: 'native_fetch_same_invocation',
             elapsedMs: Date.now() - fetchStartedAt,
-            ...summarize(response, body)
+            ...summarize(response)
           });
         } catch (error) {
           sorozatCcHlsProbe.push({
@@ -1405,7 +1400,6 @@ app.get('/api/test', async (req, res) => {
                 contentType: response.headers?.['content-type'] || '',
                 server: response.headers?.server || '',
                 finalHost: (() => { try { return new URL(response.finalUrl || candidate.url).hostname; } catch { return ''; } })(),
-                bodyPreview: safePreview(response.text)
               }
             : {
                 client: 'custom_tls_same_invocation',
