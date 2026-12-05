@@ -14,6 +14,7 @@ async function runVerification() {
 
   assert.equal(isSupportedDMDAMediaHosterUrl('https://bysefujedu.com/e/knfzw5nq0mau'), true);
   assert.equal(isSupportedDMDAMediaHosterUrl('https://unknown.example/embed/abc'), false);
+  assert.equal(isSupportedDMDAMediaHosterUrl('https://notbyse.example/e/abc'), false);
   assert.equal(formatDMDAMediaHosterStream('https://bysefujedu.com/e/knfzw5nq0mau', 'A siló').name.includes('(Byse)'), true);
 
   // DMDAMedia may lazy-load its selected hoster iframe.
