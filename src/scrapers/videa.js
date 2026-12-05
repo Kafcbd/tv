@@ -36,7 +36,8 @@ function rc4Decrypt(cipherBuf, keyStr) {
 /**
  * Extracts streams using fcode (Videa's internal format used to bypass noembed blocks).
  */
-async function extractVideaFCodeStreams(fcode) {
+async function extractVideaFCodeStreams(fcode, diagnostics = null) {
+  const diag = (event, details = {}) => { if (Array.isArray(diagnostics)) diagnostics.push({ event, ...details }); };
   try {
     const playerUrl = `https://videa.hu/player?f=${encodeURIComponent(fcode)}&s=%7B%22loc%22%3A1%7D`;
     const resp = await fetch(playerUrl, {
@@ -301,7 +302,7 @@ async function _extractVideaStreamsUncached(vcode, diagnostics = null) {
             const fMatch = pageHtml.match(/\/player\?f=([a-zA-Z0-9_\.]+)/);
             diag('videa_fcode_lookup', { pageLength: pageHtml.length, found: Boolean(fMatch), sample: fMatch ? fMatch[0] : pageHtml.slice(0, 180).replace(/\s+/g, ' ') });
             if (fMatch) {
-              const fData = await extractVideaFCodeStreams(fMatch[1]);
+              const fData = await extractVideaFCodeStreams(fMatch[1], diagnostics);
               diag('videa_fcode_resolved', { sourceCount: fData?.sources?.length || 0 });
               if (fData && fData.sources && fData.sources.length > 0) {
                 return fData;
