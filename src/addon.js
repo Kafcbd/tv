@@ -214,8 +214,12 @@ function hasEphemeralDMDAMediaStream(streams) {
     if (stream?.source !== 'dmdamedia' || !stream.url) return false;
     try {
       const url = new URL(stream.url);
-      const signedByseCdn = /(?:sprintcdn|r66nv9ed)/i.test(url.hostname) &&
-        ['t', 's', 'e'].every(key => url.searchParams.has(key));
+      // Byse links are proxied for playback, but the nested upstream URL is still signed/ephemeral.
+      const upstreamUrl = url.pathname === '/proxy/byse'
+        ? new URL(url.searchParams.get('url') || '')
+        : url;
+      const signedByseCdn = /(?:^|\\.)r66nv9ed\\.com$/i.test(upstreamUrl.hostname) &&
+        ['t', 's', 'e'].every(key => upstreamUrl.searchParams.has(key));
       return signedByseCdn;
     } catch {
       return false;
