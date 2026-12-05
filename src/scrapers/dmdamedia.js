@@ -5,6 +5,7 @@
  */
 
 const {
+  extractVideaStreams,
   isValidRuntime,
   checkPageMetadata,
   extractCandidateYears,
@@ -12,8 +13,6 @@ const {
   matchesEpisode
 } = require('./videa');
 const { extractIndavideoStreams } = require('./indavideo');
-// Use the same hoster resolver as NetMozi and the other working Videa integrations.
-const { extractVideaStreams: extractHostedVideaStreams } = require('../utils/videa_indavideo');
 const { netmoziFetchWithRedirects } = require('./netmozi');
 
 function normalize(str) {
@@ -347,35 +346,26 @@ async function scrapeDMDAMedia(meta) {
             diag('iframe_found', { url: iframeSrc.slice(0, 180), videaCodeFound: Boolean(vcode) });
             console.warn('[DMDAMedia] iframe', iframeSrc.slice(0, 180), 'vcode=', vcode || 'none');
             if (vcode) {
-              // Pass the complete iframe URL to the shared resolver used by working providers.
-              const vStreams = await extractHostedVideaStreams(iframeSrc, 'DMDAMedia (Videa)');
-              const firstStream = Array.isArray(vStreams) ? vStreams[0] : null;
-              const videoTitle = firstStream?.videoTitle || cleanItemTitle;
-              const duration = firstStream?.duration || 0;
-              const titleMatches = isTitleMatch(hu, videoTitle, meta.year, isSeries) ||
-                (meta.englishTitle && isTitleMatch(meta.englishTitle, videoTitle, meta.year, isSeries));
-              const episodeMatches = !isSeries || matchesEpisode(videoTitle, meta.season, meta.episode, meta.episodeTitle);
-              const runtimeMatches = !duration || isValidRuntime(duration, meta);
-              const validVStreams = titleMatches && episodeMatches && runtimeMatches ? (vStreams || []) : [];
-              diag('videa_resolved', {
-                code: vcode,
-                title: videoTitle,
-                duration,
-                sourceCount: validVStreams.length,
-                rejected: validVStreams.length === 0 ? (!titleMatches ? 'title_mismatch' : !episodeMatches ? 'episode_mismatch' : !runtimeMatches ? 'runtime_mismatch' : 'no_streams') : null
-              });
-              for (const vs of validVStreams) {
-                const height = Number(vs.quality) || 480;
-                const qualLabel = height >= 1080 ? '1080p FHD' : height >= 720 ? '720p HD' : `${height}p`;
+              const vData = await extractVideaStreams(vcode, diagnostics);
+              if (vData && !isValidRuntime(vData.duration, meta)) continue;
+              if (vData?.videoTitle) {
+                const titleMatches = isTitleMatch(hu, vData.videoTitle, meta.year, isSeries) ||
+                  (meta.englishTitle && isTitleMatch(meta.englishTitle, vData.videoTitle, meta.year, isSeries));
+                if (!titleMatches) continue;
+                if (isSeries && !matchesEpisode(vData.videoTitle, meta.season, meta.episode, meta.episodeTitle)) continue;
+              }
+              const vStreams = vData?.sources || [];
+              diag('videa_resolved', { code: vcode, title: vData?.videoTitle || null, sourceCount: vStreams.length });
+              for (const vs of vStreams) {
+                const qualLabel = vs.height >= 1080 ? '1080p FHD' : vs.height >= 720 ? '720p HD' : `${vs.height}p`;
                 streams.push({
                   name: `[HU] DMDAMedia ${qualLabel}`,
                   title: `${cleanItemTitle}\\n🇭🇺 DMDAMedia (Videa) • ${qualLabel} • Szinkron`,
                   url: vs.url,
-                  quality: height >= 1080 ? '1080p' : height >= 720 ? '720p' : '480p',
-                  height,
+                  quality: vs.height >= 1080 ? '1080p' : vs.height >= 720 ? '720p' : '480p',
+                  height: vs.height,
                   source: 'dmdamedia',
-                  yearVerified: true,
-                  behaviorHints: { bingeGroup: `hu-dmdamedia-videa-${qualLabel}` }
+                  yearVerified: true
                 });
               }
             }
