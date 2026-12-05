@@ -17,7 +17,7 @@ const {
   rewriteMetaMediaUrls
 } = require('./src/addon');
 const { getOnlineStreamMeta } = require('./src/scrapers/onlinestream');
-const { getLastSorozatCcDebug } = require('./src/scrapers/sorozat_cc');
+const { getLastSorozatCcDebug, scrapeSorozatCCEmbeds } = require('./src/scrapers/sorozat_cc');
 const { cfRequest } = require('./src/utils/http');
 const { generateTvPosterSvg, generateTvBackgroundSvg, generateTvLogoSvg } = require('./src/tv_graphics');
 const { searchCatalog, getMeta, HUNGARIAN_CLASSIC_SERIES_IDS } = require('./src/catalog');
@@ -1220,6 +1220,43 @@ app.get('/api/search', async (req, res) => {
     res.status(500).json({ error: err.message, results: [] });
   }
 });
+
+
+ // Nuvio local-plugin bridge: Vercel resolves the Hungarian episode and returns
+ // only StreamRuby embed-page URLs. The Nuvio device fetches each embed page and
+ // extracts its signed HLS URL locally, keeping CDN URL generation on-device.
+ app.get('/api/nuvio/sorozatcc', async (req, res) => {
+   res.setHeader('Access-Control-Allow-Origin', '*');
+   res.setHeader('Cache-Control', 'no-store');
+   const rawId = String(req.query.id || '').trim();
+   const type = String(req.query.type || '').toLowerCase() === 'series' ||
+     String(req.query.type || '').toLowerCase() === 'tv' ? 'series' : 'movie';
+   const season = Math.max(1, parseInt(req.query.season, 10) || 1);
+   const episode = Math.max(1, parseInt(req.query.episode, 10) || 1);
+   if (!rawId || rawId.length > 100 || !/^(?:tt\\d+|tmdb:\\d+|tvdb:\\d+)$/.test(rawId)) {
+     return res.status(400).json({ error: 'Invalid media id', embeds: [] });
+   }
+   try {
+     const mediaId = type === 'series' ? `${rawId}:${season}:${episode}` : rawId;
+     const meta = await getMediaMeta(type, mediaId);
+     if (!meta) return res.status(404).json({ error: 'Metadata not found', embeds: [] });
+     meta.type = type;
+     meta.season = type === 'series' ? season : null;
+     meta.episode = type === 'series' ? episode : null;
+     const embeds = await scrapeSorozatCCEmbeds(meta);
+     return res.json({
+       embeds,
+       media: {
+         title: meta.hungarianTitle || meta.englishTitle || '',
+         season: meta.season || null,
+         episode: meta.episode || null
+       }
+     });
+   } catch (error) {
+     console.warn('[Nuvio SorozatCC embed lookup]', error.message);
+     return res.status(500).json({ error: 'Sorozat.cc lookup failed', embeds: [] });
+   }
+ });
 
 // 10. Diagnostic & Live Test API for the web landing page
 app.get('/api/test', async (req, res) => {
