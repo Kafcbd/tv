@@ -8,7 +8,7 @@ const { UA } = require('./meta');
  * Bypasses Cloudflare standard JS/TLS fingerprint blocks on Vercel serverless functions
  * without requiring headless browsers.
  */
-function cfRequest(urlStr, options = {}, redirectCount = 4, redirectTrace = []) {
+function cfRequest(urlStr, options = {}, redirectCount = 4, redirectTrace = [], cookieJar = []) {
   const {
     method = 'GET',
     headers = {},
@@ -131,6 +131,7 @@ function cfRequest(urlStr, options = {}, redirectCount = 4, redirectTrace = []) 
 
       const respHeaders = {};
       const setCookieNames = [];
+      const responseCookies = [...cookieJar];
       const lines = headerPart.split('\r\n').slice(1);
       for (const line of lines) {
         const idx = line.indexOf(':');
@@ -141,6 +142,11 @@ function cfRequest(urlStr, options = {}, redirectCount = 4, redirectTrace = []) 
             const cookiePair = v.split(';')[0];
             const cookieName = cookiePair.split('=')[0]?.trim();
             if (cookieName) setCookieNames.push(cookieName);
+            if (cookiePair && !responseCookies.some((item) => item.split('=')[0] === cookiePair.split('=')[0])) responseCookies.push(cookiePair);
+            else if (cookiePair) {
+              const cookieIndex = responseCookies.findIndex((item) => item.split('=')[0] === cookiePair.split('=')[0]);
+              if (cookieIndex >= 0) responseCookies[cookieIndex] = cookiePair;
+            }
             respHeaders[k] = respHeaders[k] ? `${respHeaders[k]}; ${cookiePair}` : cookiePair;
           } else {
             respHeaders[k] = v;
@@ -162,7 +168,9 @@ function cfRequest(urlStr, options = {}, redirectCount = 4, redirectTrace = []) 
           toHost: nextHost,
           setCookieNames: [...new Set(setCookieNames)]
         };
-        return done(await cfRequest(nextUrl, options, redirectCount - 1, [...redirectTrace, traceEntry]));
+        const nextHeaders = { ...headers };
+        if (responseCookies.length) nextHeaders.Cookie = responseCookies.join('; ');
+        return done(await cfRequest(nextUrl, { ...options, headers: nextHeaders }, redirectCount - 1, [...redirectTrace, traceEntry], responseCookies));
       }
 
       let bodyBuf = raw.subarray(sep + 4);
@@ -189,6 +197,7 @@ function cfRequest(urlStr, options = {}, redirectCount = 4, redirectTrace = []) 
         }
       } catch {}
 
+      if (responseCookies.length) respHeaders['set-cookie'] = responseCookies.join('; ');
       done({
         status,
         text: bodyBuf.toString('utf8'),
