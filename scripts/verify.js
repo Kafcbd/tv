@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const { isTitleMatch } = require('../src/scrapers/videa');
-const { extractDMDAMediaVideaCode } = require('../src/scrapers/dmdamedia');
+const { extractDMDAMediaVideaCode, extractDMDAMediaIframeUrls } = require('../src/scrapers/dmdamedia');
 const http = require('node:http');
 const app = require('../server');
 
@@ -11,6 +11,16 @@ async function runVerification() {
   assert.equal(extractDMDAMediaVideaCode('//videa.hu/player?autoplay=1&v=oicZMWQOshjLqyAY'), 'oicZMWQOshjLqyAY');
   assert.equal(extractDMDAMediaVideaCode('https://example.com/player?autoplay=1&v=oicZMWQOshjLqyAY'), null);
   assert.equal(extractDMDAMediaVideaCode('https://videa.hu/player?autoplay=1&v=short'), null);
+
+  // DMDAMedia may lazy-load its selected hoster iframe.
+  assert.deepEqual(
+    extractDMDAMediaIframeUrls('<iframe data-src="https://videa.hu/player?autoplay=1&amp;v=oicZMWQOshjLqyAY"></iframe>'),
+    ['https://videa.hu/player?autoplay=1&v=oicZMWQOshjLqyAY']
+  );
+  assert.deepEqual(
+    extractDMDAMediaIframeUrls('<iframe data-lazy-src="//videa.hu/player?v=oicZMWQOshjLqyAY"></iframe>'),
+    ['//videa.hu/player?v=oicZMWQOshjLqyAY']
+  );
 
   // Search relevance regressions: unrelated titles must never pass on one shared word.
   assert.equal(isTitleMatch('The Blue Road', 'Road to Ninja Naruto the Movie', '', true), false);
