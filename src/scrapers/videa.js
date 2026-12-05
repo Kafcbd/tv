@@ -607,8 +607,10 @@ async function scrapeVidea(meta) {
     if (meta.episodeTitle) {
       searchTerms.push(`${hu} ${meta.episodeTitle}`);
     }
+    // Hungarian upload titles commonly use "A siló 1. évad 1. rész".
+    // Prioritize this natural format, then retain compact formats as fallbacks.
+    searchTerms.push(`${hu} ${s}. évad ${e}. rész`);
     searchTerms.push(`${hu} S${sPad}E${ePad}`);
-    searchTerms.push(`${hu} ${e}. resz`);
     searchTerms.push(`${hu} ${s}x${ePad}`);
   } else {
     // Movies: Prioritize year-specific query first so remakes (e.g. 2016 vs 1960) surface first
