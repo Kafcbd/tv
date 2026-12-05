@@ -111,7 +111,7 @@ async function extractVideaFCodeStreams(fcode, diagnostics = null) {
     }
 
     if (!xmlStr.includes('<video_source')) { diag('videa_sources_missing', { xmlSample: xmlStr.slice(0, 180).replace(/\\s+/g, ' ') }); return null; }
-    diag('videa_sources_found');
+    diag('videa_sources_found', { sourceCount: sources.length, videoTitle, duration, uploadYear });
 
     const titleMatch = xmlStr.match(/<title>([^<]+)<\/title>/);
     const durationMatch = xmlStr.match(/<duration>(\d+)<\/duration>/);
