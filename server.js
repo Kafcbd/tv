@@ -709,8 +709,8 @@ app.all('/proxy/byse', async (req, res) => {
     return res.status(400).send('Invalid upstream URL');
   }
   // Restrict this endpoint to Byse's signed CDN hosts; never make it an open proxy.
-  const allowedHost = /(?:^|\\.)r66nv9ed\\.com$/i.test(target.hostname) ||
-    /(?:^|\\.)sprintcdn\\.[a-z0-9.-]+$/i.test(target.hostname);
+  const allowedHost = /(?:^|\.)r66nv9ed\.com$/i.test(target.hostname) ||
+    /(?:^|\.)sprintcdn\.[a-z0-9.-]+$/i.test(target.hostname);
   if (!/^https?:$/.test(target.protocol) || !allowedHost) {
     return res.status(403).send('Upstream host not allowed');
   }
@@ -741,7 +741,7 @@ app.all('/proxy/byse', async (req, res) => {
     if (isPlaylist && upstream.ok && req.method !== 'HEAD') {
       const body = await upstream.text();
       const baseUrl = upstream.url || target.href;
-      const hostUrl = getHostUrl(req).replace(/\\/+$/, '');
+      const hostUrl = getHostUrl(req).replace(/\/+$/, '');
       const proxied = (raw) => {
         try {
           const absolute = new URL(raw, baseUrl);
@@ -751,14 +751,14 @@ app.all('/proxy/byse', async (req, res) => {
           return raw;
         }
       };
-      const rewritten = body.split(/\\r?\\n/).map(line => {
+      const rewritten = body.split(/\r?\n/).map(line => {
         const trimmed = line.trim();
         if (!trimmed) return line;
         if (trimmed.startsWith('#')) {
           return line.replace(/URI="([^"]+)"/g, (_match, uri) => 'URI="' + proxied(uri) + '"');
         }
         return proxied(trimmed);
-      }).join('\\n');
+      }).join('\n');
       res.setHeader('Content-Type', 'application/vnd.apple.mpegurl; charset=utf-8');
       res.setHeader('Content-Length', Buffer.byteLength(rewritten));
       return res.send(rewritten);
