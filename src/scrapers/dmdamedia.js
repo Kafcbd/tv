@@ -30,18 +30,18 @@ function inspectDMDAMediaVideoTitle(videoTitle, meta) {
   const season = Number(meta?.season) || null, episode = Number(meta?.episode) || null;
   if (!title || !season || !episode) return { accepted: true, reason: 'episode_page_provenance' };
   const patterns = [
-    /\\bs(\\d{1,2})\\s*e(\\d{1,3})\\b/i,
-    /\\b(\\d{1,2})\\s*x\\s*(\\d{1,3})\\b/i,
-    /\\b(\\d{1,2})\\s*\\.?\\s*[eé]vad\\b[\\s\\S]{0,40}?\\b(\\d{1,3})\\s*\\.?\\s*resz\\b/i,
-    /\\bseason\\s*(\\d{1,2})\\b[\\s\\S]{0,40}?\\bepisode\\s*(\\d{1,3})\\b/i
+    /\bs(\d{1,2})\s*e(\d{1,3})\b/i,
+    /\b(\d{1,2})\s*x\s*(\d{1,3})\b/i,
+    /\b(\d{1,2})\s*\.?\s*[eé]vad\b[\s\S]{0,40}?\b(\d{1,3})\s*\.?\s*resz\b/i,
+    /\bseason\s*(\d{1,2})\b[\s\S]{0,40}?\bepisode\s*(\d{1,3})\b/i
   ];
   let match = null;
   for (const re of patterns) { const m = title.match(re); if (m) { match = { season: Number(m[1]), episode: Number(m[2]), index: m.index }; break; } }
   let compact = false;
-  if (!match) { const m = title.match(/^([a-z]{2,8})(\\d{2})(\\d{2})$/i); if (m) { match = { season: Number(m[2]), episode: Number(m[3]), index: 0 }; compact = true; } }
+  if (!match) { const m = title.match(/^([a-z]{2,8})(\d{2})(\d{2})$/i); if (m) { match = { season: Number(m[2]), episode: Number(m[3]), index: 0 }; compact = true; } }
   if (match && (match.season !== season || match.episode !== episode)) return { accepted: false, reason: 'explicit_episode_mismatch', parsedSeason: match.season, parsedEpisode: match.episode };
   if (match && !compact) {
-    const prefix = title.slice(0, match.index).replace(/^(?:renivideoa?|reni|videoa|online|magyarul)\\s*/i, '').replace(/[^a-z0-9áéíóöőúüű]+/gi, ' ').trim();
+    const prefix = title.slice(0, match.index).replace(/^(?:renivideoa?|reni|videoa|online|magyarul)\s*/i, '').replace(/[^a-z0-9áéíóöőúüű]+/gi, ' ').trim();
     const words = normalize(prefix).split(' ').filter(Boolean);
     const targets = [meta?.hungarianTitle, meta?.englishTitle].filter(Boolean);
     const prefixMatches = targets.some(target => isTitleMatch(target, prefix, meta?.year, true));
