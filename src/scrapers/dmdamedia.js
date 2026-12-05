@@ -130,6 +130,9 @@ const EXCLUDED_PATHS = new Set([
  * Cloudflare-bypassing request for DMDAMedia using TLS session ticket suppression
  */
 async function dmdaRequest(targetUrl, options = {}, clientIp = null) {
+  const diagnostic = (event, details = {}) => {
+    if (Array.isArray(options.diagnostics)) options.diagnostics.push({ event, url: targetUrl, ...details });
+  };
   // DMDAMedia canonicalizes between www/non-www and may redirect detail pages.
   // Follow those redirects in the TLS client instead of treating the first 301
   // as an empty response. The shared helper also preserves the request method
@@ -145,12 +148,13 @@ async function dmdaRequest(targetUrl, options = {}, clientIp = null) {
       new Map(),
       4
     );
+    diagnostic('tls_response', { status: res?.statusCode, length: res?.body?.length || 0 });
     if (res && res.statusCode === 200 && res.body && res.body.length > 50) {
       console.warn('[DMDAMedia] TLS response', targetUrl, res.statusCode, res.body.length, res.body.slice(0, 100).replace(/\\s+/g, ' '));
       return res.body;
     }
     console.warn('[DMDAMedia] TLS non-200/empty', targetUrl, res?.statusCode, res?.body?.length || 0, res?.body?.slice(0, 100)?.replace(/\\s+/g, ' '));
-  } catch (e) {}
+  } catch (e) { diagnostic('tls_error', { error: e?.message || String(e) }); }
 
   // Standard fetch fallback (also follows redirects automatically).
   try {
@@ -164,9 +168,9 @@ async function dmdaRequest(targetUrl, options = {}, clientIp = null) {
       redirect: 'follow',
       signal: AbortSignal.timeout(5000)
     });
-    if (fRes.ok) { const body = await fRes.text(); console.warn('[DMDAMedia] fetch response', targetUrl, fRes.status, body.length, body.slice(0, 100).replace(/\\s+/g, ' ')); return body; }
-    console.warn('[DMDAMedia] fetch non-200', targetUrl, fRes.status);
-  } catch (e) { console.warn('[DMDAMedia] fetch error', targetUrl, e?.message || String(e)); }
+    if (fRes.ok) { const body = await fRes.text(); diagnostic('fetch_response', { status: fRes.status, length: body.length }); console.warn('[DMDAMedia] fetch response', targetUrl, fRes.status, body.length, body.slice(0, 100).replace(/\\s+/g, ' ')); return body; }
+    diagnostic('fetch_non_200', { status: fRes.status }); console.warn('[DMDAMedia] fetch non-200', targetUrl, fRes.status);
+  } catch (e) { diagnostic('fetch_error', { error: e?.message || String(e) }); console.warn('[DMDAMedia] fetch error', targetUrl, e?.message || String(e)); }
 
   return null;
 }
@@ -198,6 +202,8 @@ async function scrapeDMDAMedia(meta) {
   const hu = meta.hungarianTitle || meta.englishTitle;
   if (!hu) return streams;
   const clientIp = meta.clientIp || null;
+  const diagnostics = Array.isArray(meta.diagnostics) ? meta.diagnostics : null;
+  const diag = (event, details = {}) => { if (diagnostics) diagnostics.push({ event, ...details }); };
   console.warn('[DMDAMedia] start', { title: hu, englishTitle: meta.englishTitle, type: meta.type, season: meta.season, episode: meta.episode, year: meta.year });
 
   const searchQueries = new Set();
@@ -269,7 +275,7 @@ async function scrapeDMDAMedia(meta) {
         }
       }
 
-      if (scored.length === 0) { console.warn('[DMDAMedia] no slug candidate', { q, slug, isSeries }); continue; }
+      if (scored.length === 0) { diag('no_slug_candidate', { query: q, slug, isSeries }); console.warn('[DMDAMedia] no slug candidate', { q, slug, isSeries }); continue; }
       console.warn('[DMDAMedia] candidates', scored.map(x => x.url));
       scored.sort((a, b) => b.score - a.score);
       const candidates = scored.slice(0, 3);
@@ -285,10 +291,13 @@ async function scrapeDMDAMedia(meta) {
         }
 
         try {
-          const pageHtml = await dmdaRequest(targetUrl, {}, clientIp);
-          if (!pageHtml) { console.warn('[DMDAMedia] empty page', targetUrl); return; }
+          diag('request_page', { url: targetUrl });
+          const pageHtml = await dmdaRequest(targetUrl, { diagnostics }, clientIp);
+          if (!pageHtml) { diag('empty_page', { url: targetUrl }); console.warn('[DMDAMedia] empty page', targetUrl); return; }
+          diag('page_received', { url: targetUrl, length: pageHtml.length });
 
           const pageCheck = checkPageMetadata(pageHtml, meta);
+          diag('page_metadata', { url: targetUrl, ...pageCheck });
           console.warn('[DMDAMedia] page parsed', { url: targetUrl, length: pageHtml.length, pageCheck, title: (pageHtml.match(/<title[^>]*>([\\s\\S]*?)<\\/title>/i) || [])[1]?.slice(0, 120) });
           if (!pageCheck.match) return;
 
@@ -297,13 +306,16 @@ async function scrapeDMDAMedia(meta) {
           // Also check server tabs (?a=filemoon#lejatszo, ?a=inda#lejatszo, ?a=videa#lejatszo, etc.)
           const tabMatches = [...pageHtml.matchAll(/href=["'](\?a=[^"'#]+)(?:#[^"']*)?["']/gi)].map(m => m[1]);
           const uniqueTabs = [...new Set(tabMatches)].slice(0, 8);
+          diag('embeds_and_tabs', { iframeCount: iframes.length, tabs: uniqueTabs });
           console.warn('[DMDAMedia] embeds and tabs', { iframeCount: iframes.length, tabs: uniqueTabs });
 
           if (uniqueTabs.length > 0) {
             await Promise.all(uniqueTabs.map(async (tab) => {
               try {
                 const tabUrl = targetUrl + tab;
-                const tHtml = await dmdaRequest(tabUrl, {}, clientIp);
+                diag('request_hoster_tab', { url: tabUrl });
+                const tHtml = await dmdaRequest(tabUrl, { diagnostics }, clientIp);
+                diag(tHtml ? 'hoster_tab_received' : 'hoster_tab_empty', { url: tabUrl, length: tHtml?.length || 0 });
                 if (tHtml) {
                   const tIframes = extractDMDAMediaIframeUrls(tHtml);
                   for (const ti of tIframes) {
@@ -330,6 +342,7 @@ async function scrapeDMDAMedia(meta) {
 
             // Accept Videa's v= parameter regardless of query parameter order.
             const vcode = extractDMDAMediaVideaCode(iframeSrc);
+            diag('iframe_found', { url: iframeSrc.slice(0, 180), videaCodeFound: Boolean(vcode) });
             console.warn('[DMDAMedia] iframe', iframeSrc.slice(0, 180), 'vcode=', vcode || 'none');
             if (vcode) {
               const vData = await extractVideaStreams(vcode);
@@ -341,6 +354,7 @@ async function scrapeDMDAMedia(meta) {
                 if (isSeries && !matchesEpisode(vData.videoTitle, meta.season, meta.episode, meta.episodeTitle)) continue;
               }
               const vStreams = vData?.sources || [];
+              diag('videa_resolved', { code: vcode, title: vData?.videoTitle || null, sourceCount: vStreams.length });
               for (const vs of vStreams) {
                 const qualLabel = vs.height >= 1080 ? '1080p FHD' : vs.height >= 720 ? '720p HD' : `${vs.height}p`;
                 streams.push({
@@ -384,9 +398,10 @@ async function scrapeDMDAMedia(meta) {
       }));
 
       if (streams.length > 0) break;
-    } catch (e) {}
+    } catch (e) { diag('query_error', { error: e?.message || String(e) }); }
   }
 
+  diag('scrape_finished', { streamCount: streams.length });
   return streams;
 }
 
