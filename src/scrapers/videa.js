@@ -46,11 +46,12 @@ async function extractVideaFCodeStreams(fcode) {
       },
       signal: AbortSignal.timeout(6000)
     });
-    if (!resp.ok) return null;
+    if (!resp.ok) { diag('videa_player_http_error', { status: resp.status }); return null; }
 
     const html = await resp.text();
+    diag('videa_player_response', { status: resp.status, length: html.length });
     const nonceMatch = html.match(/_xt\s*=\s*"([^"]+)"/);
-    if (!nonceMatch) return null;
+    if (!nonceMatch) { diag('videa_nonce_missing', { sample: html.slice(0, 180).replace(/\\s+/g, ' ') }); return null; }
 
     const _xt = nonceMatch[1];
     const e = _xt.split('');
@@ -86,6 +87,7 @@ async function extractVideaFCodeStreams(fcode) {
     const _t = c.h + c.c;
 
     const xmlUrl = `https://videa.hu/player/xml?f=${encodeURIComponent(fcode)}&s=%7B%22loc%22%3A1%7D&_s=${encodeURIComponent(_s)}&_t=${encodeURIComponent(_t)}`;
+    diag('videa_xml_request', { url: xmlUrl });
     const xmlResp = await fetch(xmlUrl, {
       headers: {
         'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)',
@@ -96,6 +98,7 @@ async function extractVideaFCodeStreams(fcode) {
     const xs = xmlResp.headers.get('x-videa-xs') || '';
     c.f = xs;
     const raw = await xmlResp.text();
+    diag('videa_xml_response', { status: xmlResp.status, length: raw.length, encryptedHeader: Boolean(xs) });
 
     let xmlStr = '';
     if (raw.startsWith('<?xml')) {
@@ -106,7 +109,8 @@ async function extractVideaFCodeStreams(fcode) {
       xmlStr = rc4Decrypt(cipherBuf, key);
     }
 
-    if (!xmlStr.includes('<video_source')) return null;
+    if (!xmlStr.includes('<video_source')) { diag('videa_sources_missing', { xmlSample: xmlStr.slice(0, 180).replace(/\\s+/g, ' ') }); return null; }
+    diag('videa_sources_found');
 
     const titleMatch = xmlStr.match(/<title>([^<]+)<\/title>/);
     const durationMatch = xmlStr.match(/<duration>(\d+)<\/duration>/);
@@ -149,6 +153,7 @@ async function extractVideaFCodeStreams(fcode) {
 
     return { videoTitle, duration, uploadYear, sources };
   } catch (e) {
+    diag('videa_resolver_error', { error: e?.message || String(e) });
     return null;
   }
 }
@@ -162,8 +167,9 @@ const MAX_VIDEA_CACHE = 80;
  * Extracts streams and metadata (including duration in seconds) from a Videa video code
  * with in-memory TTL caching and concurrent request deduplication.
  */
-async function extractVideaStreams(vcode) {
+async function extractVideaStreams(vcode, diagnostics = null) {
   if (!vcode) return null;
+  const diag = (event, details = {}) => { if (Array.isArray(diagnostics)) diagnostics.push({ event, ...details }); };
   const cached = VIDEA_EXTRACT_CACHE.get(vcode);
   if (cached && Date.now() - cached.ts < VIDEA_CACHE_TTL_MS) {
     return cached.data;
@@ -171,7 +177,7 @@ async function extractVideaStreams(vcode) {
   if (VIDEA_INFLIGHT.has(vcode)) {
     return VIDEA_INFLIGHT.get(vcode);
   }
-  const promise = _extractVideaStreamsUncached(vcode)
+  const promise = _extractVideaStreamsUncached(vcode, diagnostics)
     .then(data => {
       VIDEA_INFLIGHT.delete(vcode);
       if (data) {
@@ -191,9 +197,11 @@ async function extractVideaStreams(vcode) {
   return promise;
 }
 
-async function _extractVideaStreamsUncached(vcode) {
+async function _extractVideaStreamsUncached(vcode, diagnostics = null) {
+  const diag = (event, details = {}) => { if (Array.isArray(diagnostics)) diagnostics.push({ event, ...details }); };
   try {
     const playerUrl = `https://videa.hu/player?v=${vcode}`;
+    diag('videa_player_request', { url: playerUrl });
     const resp = await fetch(playerUrl, {
       headers: {
         'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
