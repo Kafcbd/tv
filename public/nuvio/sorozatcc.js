@@ -4,7 +4,7 @@ var UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/13
 
 function decodeHls(value) {
   return String(value || '')
-    .replace(/\\\\\//g, '/')
+    .replace(/\\\//g, '/')
     .replace(/\\u0026/gi, '&')
     .replace(/\\u003d/gi, '=')
     .trim();
@@ -12,14 +12,14 @@ function decodeHls(value) {
 
 function findHlsUrl(html) {
   var patterns = [
-    /file\\s*:\\s*\\\\?["'](https?:[\\\\/]+[^"'\\s]+\\.m3u8[^"'\\s]*)/i,
-    /["']file["']\\s*:\\s*["'](https?:[^"'\\s]+\\.m3u8[^"'\\s]*)/i
+    /file\s*:\s*\\?["'](https?:[\\/]+[^"'\s]+\.m3u8[^"'\s]*)/i,
+    /["']file["']\s*:\s*["'](https?:[^"'\s]+\.m3u8[^"'\s]*)/i
   ];
   for (var i = 0; i < patterns.length; i++) {
     var match = String(html || '').match(patterns[i]);
     if (match && match[1]) {
       var url = decodeHls(match[1]);
-      if (/^https?:\\/\\//i.test(url)) return url;
+      if (/^https?:\/\//i.test(url)) return url;
     }
   }
   return '';
@@ -36,7 +36,7 @@ function qualityLabel(value) {
 async function getStreams(tmdbId, mediaType, season, episode) {
   try {
     var type = (mediaType === 'series' || mediaType === 'tv' || mediaType === 'show') ? 'series' : 'movie';
-    var id = String(tmdbId || '').trim().replace(/\\.json$/i, '');
+    var id = String(tmdbId || '').trim().replace(/\.json$/i, '');
     if (!id) return [];
     var apiUrl = API_BASE + '/api/nuvio/sorozatcc?id=' + encodeURIComponent(id) +
       '&type=' + type +
@@ -87,7 +87,7 @@ async function getStreams(tmdbId, mediaType, season, episode) {
         }
         streams.push({
           name: '[HU] Sorozat.cc StreamRuby ' + quality,
-          title: title + '\\n🇭🇺 Sorozat.cc • ' + quality + ' • Magyar szinkron',
+          title: title + '\n🇭🇺 Sorozat.cc • ' + quality + ' • Magyar szinkron',
           url: hlsUrl,
           type: 'hls',
           quality: quality,
