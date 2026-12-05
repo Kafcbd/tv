@@ -382,7 +382,19 @@ async function scrapeDMDAMedia(meta) {
             if (vcode) {
               const vData = await extractVideaStreams(vcode, diagnostics);
               if (!vData) {
-                diag('videa_stream_discarded', { requestedTitle: hu, foundTitle: null, reason: 'Videa returned no playable streams; see preceding resolver diagnostic for deleted/noembed details.' });
+                const resolverEvent = diagnostics?.slice().reverse().find(entry =>
+                  ['videa_deleted_video', 'videa_noembed_detected', 'videa_sources_missing', 'videa_resolver_error'].includes(entry.event)
+                );
+                const reason = resolverEvent?.event === 'videa_deleted_video'
+                  ? 'A Videa-feltöltést törölték (Deleted video! 999).'
+                  : resolverEvent?.event === 'videa_noembed_detected'
+                    ? 'A Videa letiltja a beágyazott lejátszást; a fcode-fallback sem adott streamet.'
+                    : resolverEvent?.reason || resolverEvent?.error || 'A Videa nem adott lejátszható streamet.';
+                diag('videa_stream_discarded', { requestedTitle: hu, foundTitle: resolverEvent?.error || null, reason });
+                continue;
+              }
+              if (!Array.isArray(vData.sources) || vData.sources.length === 0) {
+                diag('videa_stream_discarded', { requestedTitle: hu, foundTitle: vData.videoTitle || null, reason: 'The Videa resolver returned an empty source list.' });
                 continue;
               }
               if (!isValidRuntime(vData.duration, meta)) {
