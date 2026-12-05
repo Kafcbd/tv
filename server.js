@@ -1163,9 +1163,12 @@ app.get('/api/videa-page-diagnostic', async (req, res) => {
     const html = await r.text();
     const titlePart = (html.split('<title')[1] || '').split('</title>')[0] || '';
     const title = titlePart.slice(titlePart.indexOf('>') + 1);
-    const links = [...html.matchAll(/href=["']([^"']+)["']/gi)].map(m=>m[1]).filter(x=>/tagok|feltolt|channel|profil/i.test(x)).slice(0,40);
+    const allLinks = [...html.matchAll(/href=["']([^"']+)["']/gi)].map(m=>m[1]);
+    const links = allLinks.filter(x=>/tagok|feltolt|channel|profil/i.test(x)).slice(0,40);
+    const videoLinks = [...new Set(allLinks.filter(x=>/\/videok\//i.test(x)))].slice(0,100);
+    const siloMatches = [...html.matchAll(/.{0,100}(?:siló|silo).{0,160}/gi)].map(m=>m[0].replace(/<[^>]+>/g,' ').replace(/\\s+/g,' ').trim()).slice(0,30);
     const og = [...html.matchAll(/<meta[^>]+(?:property|name)=["'](og:[^"']+|author)["'][^>]+content=["']([^"']+)["']/gi)].map(m=>({key:m[1],value:m[2]}));
-    return res.json({status:r.status,url:r.url,title:title.replace(/<[^>]+>/g,'').trim(),links,og,htmlLength:html.length,preview:html.slice(0,1500)});
+    return res.json({status:r.status,url:r.url,title:title.replace(/<[^>]+>/g,'').trim(),links,videoLinks,siloMatches:siloMatches,og,htmlLength:html.length,preview:html.slice(0,1500)});
   } catch(e) { return res.status(500).json({error:e.message}); }
 });
 
