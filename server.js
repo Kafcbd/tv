@@ -664,7 +664,108 @@ app.get(configuredStreamRoutes, handleStream);
 
 // 7. Live TV HLS Master Playlist Rewriter (Orders 1080p Full HD first so Nuvio starts in 1080p)
 
-// 7b. Zero-Proxy Redirect Endpoint (legacy /proxy/hls URLs redirect directly with 0 server transfer)
+// 7b. Sorozat.cc HLS proxy: keep rotating StreamRuby CDN DNS resolution server-side.
+const { Readable } = require('node:stream');
+const STREAMRUBY_PROXY_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131 Safari/537.36';
+function isAllowedSorozatCcHost(hostname) {
+  const host = String(hostname || '').toLowerCase().replace(/\.$/, '');
+  return host === 'streamruby.com' || host.endsWith('.streamruby.com') ||
+    host === 'streamruby.net' || host.endsWith('.streamruby.net');
+}
+function makeSorozatCcProxyUrl(base, target, headers) {
+  const params = new URLSearchParams({
+    url: target,
+    headers: Buffer.from(JSON.stringify(headers)).toString('base64url')
+  });
+  return `${base}/proxy/sorozatcc?${params.toString()}`;
+}
+app.all('/proxy/sorozatcc', async (req, res) => {
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Headers', 'Range, Accept, Content-Type');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS');
+  res.setHeader('Cache-Control', 'no-store');
+  if (req.method === 'OPTIONS') return res.status(204).end();
+  if (!['GET', 'HEAD'].includes(req.method)) return res.status(405).end('Method Not Allowed');
+
+  let target;
+  let requestHeaders = {};
+  try {
+    target = new URL(String(req.query.url || ''));
+    if (target.protocol !== 'https:' || !isAllowedSorozatCcHost(target.hostname)) {
+      return res.status(403).end('Forbidden upstream host');
+    }
+    const encoded = String(req.query.headers || '');
+    if (encoded.length > 8192) return res.status(400).end('Invalid headers');
+    if (encoded) {
+      requestHeaders = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8'));
+      if (!requestHeaders || typeof requestHeaders !== 'object' || Array.isArray(requestHeaders)) throw new Error('invalid headers');
+    }
+  } catch {
+    return res.status(400).end('Invalid proxy URL');
+  }
+
+  const headers = {
+    'User-Agent': String(requestHeaders['User-Agent'] || STREAMRUBY_PROXY_UA),
+    'Accept': req.get('accept') || '*/*'
+  };
+  if (requestHeaders.Referer) headers.Referer = String(requestHeaders.Referer);
+  if (requestHeaders.Origin) headers.Origin = String(requestHeaders.Origin);
+  if (req.get('range')) headers.Range = req.get('range');
+
+  try {
+    const upstream = await fetch(target.href, {
+      method: req.method,
+      headers,
+      redirect: 'follow',
+      signal: AbortSignal.timeout(25000)
+    });
+    let finalUrl;
+    try { finalUrl = new URL(upstream.url || target.href); } catch { return res.status(502).end('Invalid upstream response'); }
+    if (!isAllowedSorozatCcHost(finalUrl.hostname)) return res.status(502).end('Blocked upstream redirect');
+
+    const contentType = upstream.headers.get('content-type') || '';
+    const isPlaylist = req.method === 'GET' &&
+      (/mpegurl|vnd\.apple\.mpegurl/i.test(contentType) || /\.m3u8(?:$|[?#])/i.test(finalUrl.href));
+    if (isPlaylist && upstream.ok) {
+      const playlist = await upstream.text();
+      const base = `${req.protocol}://${req.get('host')}`;
+      const rewrite = (value) => {
+        const raw = String(value || '').trim();
+        if (!raw || raw.startsWith('data:')) return value;
+        try {
+          const absolute = new URL(raw, finalUrl).href;
+          const parsed = new URL(absolute);
+          if (!isAllowedSorozatCcHost(parsed.hostname)) return value;
+          return makeSorozatCcProxyUrl(base, absolute, requestHeaders);
+        } catch { return value; }
+      };
+      const rewritten = playlist.split(/\r?\n/).map(line => {
+        const trimmed = line.trim();
+        if (!trimmed) return line;
+        if (trimmed.startsWith('#')) {
+          return line.replace(/URI="([^"]+)"/g, (_match, uri) => `URI="${rewrite(uri)}"`);
+        }
+        return rewrite(trimmed);
+      }).join('\n');
+      res.status(upstream.status);
+      res.setHeader('Content-Type', 'application/vnd.apple.mpegurl');
+      return res.end(rewritten);
+    }
+
+    res.status(upstream.status);
+    for (const name of ['content-type', 'content-length', 'content-range', 'accept-ranges', 'cache-control', 'last-modified', 'etag']) {
+      const value = upstream.headers.get(name);
+      if (value) res.setHeader(name, value);
+    }
+    if (req.method === 'HEAD' || !upstream.body) return res.end();
+    return Readable.fromWeb(upstream.body).on('error', () => res.destroy()).pipe(res);
+  } catch (error) {
+    if (!res.headersSent) res.status(502).end('StreamRuby upstream request failed');
+    else res.destroy();
+  }
+});
+
+// 7b2. Zero-Proxy Redirect Endpoint (legacy /proxy/hls URLs redirect directly with 0 server transfer)
 app.all(['/proxy/hls.m3u8', '/proxy/hls'], (req, res) => {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS');
