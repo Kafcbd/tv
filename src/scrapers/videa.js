@@ -470,68 +470,62 @@ function isTitleMatch(targetTitle, candidateTitle, targetYear, isSeries = false)
   if (!targetTitle || !candidateTitle) return false;
   if (JUNK_TITLE_REGEX.test(candidateTitle)) return false;
 
-  const norm = (s) => s.toLowerCase()
-    .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
-    .replace(/[^a-z0-9\s]/g, " ")
-    .replace(/\s+/g, " ")
+  const normalizeTitle = (value) => String(value || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\\u0300-\\u036f]/g, '')
+    .replace(/[^a-z0-9\\s]/g, ' ')
+    .replace(/\\s+/g, ' ')
     .trim();
 
-  let cleanTarget = targetTitle.replace(/\s*[-–:]\s*(a film|the movie|film|sorozat)\s*$/i, "").trim();
-  if (!cleanTarget) cleanTarget = targetTitle;
+  let cleanTarget = String(targetTitle)
+    .replace(/\\s*[-–:]\\s*(a film|the movie|film|sorozat)\\s*$/i, '')
+    .trim();
+  if (!cleanTarget) cleanTarget = String(targetTitle);
 
-  const normTarget = norm(cleanTarget);
-  const normCand = norm(candidateTitle);
+  const normTarget = normalizeTitle(cleanTarget);
+  const normCandidate = normalizeTitle(candidateTitle);
+  if (!normTarget || !normCandidate) return false;
 
+  // Preserve the sequel guard for movies: do not match an unnumbered title to a numbered sequel.
   if (!isSeries) {
-    const targetHasNumber = /\b([2-9]|ii|iii|iv|v|vi)\b/i.test(normTarget);
-    const candHasNumber = /\b([2-9]|ii|iii|iv|v|vi)\b/i.test(normCand);
-    if (!targetHasNumber && candHasNumber) return false;
+    const targetHasNumber = /\\b([2-9]|ii|iii|iv|v|vi)\\b/i.test(normTarget);
+    const candidateHasNumber = /\\b([2-9]|ii|iii|iv|v|vi)\\b/i.test(normCandidate);
+    if (!targetHasNumber && candidateHasNumber) return false;
 
     if (targetYear) {
       const tYear = parseInt(targetYear, 10);
-      if (!isNaN(tYear)) {
-        const candYears = extractCandidateYears(normCand, normTarget);
-        if (candYears.length > 0 && !candYears.some(cy => Math.abs(cy - tYear) <= 1)) {
+      if (!Number.isNaN(tYear)) {
+        const candidateYears = extractCandidateYears(normCandidate, normTarget);
+        if (candidateYears.length > 0 && !candidateYears.some(y => Math.abs(y - tYear) <= 1)) {
           return false;
         }
       }
     }
-
-    // For ultra-short titles (e.g. "F1", "Up", "It"), require movie context or exact year so random F1 races/clips are rejected
-    if (normTarget.length <= 3) {
-      const hasWord = new RegExp("\\b" + normTarget + "\\b", "i").test(normCand);
-      if (!hasWord) return false;
-      const hasMovieCue = /\b(film|teljes|mozi|szinkron|szinkronos|magyarul|felirat|feliratos|hd|1080p|720p|brad pitt)\b/i.test(normCand);
-      const hasExactYear = targetYear && normCand.includes(String(targetYear));
-      return Boolean(hasMovieCue || hasExactYear || normCand === normTarget);
-    }
   }
 
-  const stopWords = ["egy", "nem", "mint", "hogy", "the", "and", "film", "teljes", "magyarul", "online", "szinkronos"];
-  const targetWords = normTarget.split(" ").filter(w => w.length >= 2 && !stopWords.includes(w));
+  // Articles and generic upload labels must not contribute to title similarity.
+  // Crucially, match complete normalized words only: "ördög" must not match "ördögöt".
+  const stopWords = new Set([
+    'a', 'az', 'the', 'and', 'of', 'to', 'in', 'on', 'for', 's',
+    'egy', 'nem', 'mint', 'hogy', 'film', 'teljes', 'magyarul',
+    'online', 'szinkronos'
+  ]);
+  const targetWords = [...new Set(normTarget.split(' ').filter(w => w.length >= 2 && !stopWords.has(w)))];
+  const candidateWords = new Set(normCandidate.split(' ').filter(Boolean));
 
-  if (targetWords.length === 0) {
-    const rawWords = normTarget.split(" ").filter(w => w.length >= 2);
-    if (rawWords.length === 0) {
-      return new RegExp("\\b" + normTarget + "\\b", "i").test(normCand);
-    }
-    return rawWords.every(w => new RegExp("\\b" + w + "\\b", "i").test(normCand));
-  }
+  if (targetWords.length === 0) return false;
 
+  // Very short one-word titles need an exact token, not a substring or prefix.
   if (targetWords.length === 1 && targetWords[0].length <= 3) {
-    return new RegExp("\\b" + targetWords[0] + "\\b", "i").test(normCand);
+    const word = targetWords[0];
+    const hasMovieCue = /\\b(film|teljes|mozi|szinkron|szinkronos|magyarul|felirat|feliratos|hd|1080p|720p)\\b/i.test(normCandidate);
+    const hasExactYear = targetYear && normCandidate.split(' ').includes(String(targetYear));
+    return candidateWords.has(word) && Boolean(isSeries || hasMovieCue || hasExactYear || normCandidate === normTarget);
   }
 
-  const matched = targetWords.filter(w => {
-    if (w.length <= 3) return new RegExp("(?:^|\\s)" + w + "(?:\\s|$)", "i").test(normCand);
-    return new RegExp("(?:^|\\s)" + w, "i").test(normCand);
-  });
-
-  if (targetWords.length <= 2) {
-    return matched.length === targetWords.length;
-  }
-  const ratio = matched.length / targetWords.length;
-  return ratio >= 0.6;
+  // Require every meaningful title word. A 60% overlap lets unrelated titles through.
+  return targetWords.every(word => candidateWords.has(word));
 }
 
 function matchesEpisode(title, season, episode, epTitle = '') {
