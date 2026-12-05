@@ -457,7 +457,7 @@ async function scrapeDMDAMedia(meta) {
               if (hosterStream) {
                 streams.push({
                   ...hosterStream,
-                  title: `${cleanItemTitle}\\n🇭🇺 DMDAMedia (${hosterStream.name.match(/DMDAMedia \\(([^)]+)\\)/)?.[1] || 'Hoster'}) • 720p • Szinkron`
+                  title: `${cleanItemTitle}\\n🇭🇺 DMDAMedia (${hosterStream.name.split('DMDAMedia (')[1]?.split(')')[0] || 'Hoster'}) • 720p • Szinkron`
                 });
                 diag('dmdamedia_hoster_stream', { requestedTitle: hu, foundTitle: cleanItemTitle, hoster: hosterStream.name, url: iframeSrc });
                 if (Array.isArray(diagnostics)) {
@@ -467,8 +467,14 @@ async function scrapeDMDAMedia(meta) {
                       redirect: 'follow',
                       signal: AbortSignal.timeout(6000)
                     });
-                    diag('dmdamedia_hoster_probe', { requestedTitle: hu, foundTitle: cleanItemTitle, hoster: hosterStream.name, status: probe.status, ok: probe.ok, contentType: probe.headers.get('content-type') || '', finalUrl: probe.url });
-                    await probe.body?.cancel();
+                    const probeHtml = await probe.text();
+                    diag('dmdamedia_hoster_probe', {
+                      requestedTitle: hu, foundTitle: cleanItemTitle, hoster: hosterStream.name,
+                      status: probe.status, ok: probe.ok, contentType: probe.headers.get('content-type') || '',
+                      finalUrl: probe.url, htmlLength: probeHtml.length,
+                      hasVideoMarkup: /<video\\b|jwplayer|player\\.setup|sources\\s*:/i.test(probeHtml),
+                      hasMediaUrl: /\\.(?:mp4|m3u8|mpd)(?:[?#]|$)/i.test(probeHtml)
+                    });
                   } catch (probeError) {
                     diag('dmdamedia_hoster_probe_error', { requestedTitle: hu, foundTitle: cleanItemTitle, hoster: hosterStream.name, reason: probeError?.message || String(probeError) });
                   }
