@@ -155,16 +155,14 @@ async function dmdaRequest(targetUrl, options = {}, clientIp = null) {
 }
 function extractDMDAMediaVideaCode(embedUrl) {
   if (!embedUrl) return null;
-  try {
-    const parsed = new URL(embedUrl, 'https://dmdamedia.hu');
-    const host = parsed.hostname.toLowerCase();
-    if (host !== 'videa.hu' && !host.endsWith('.videa.hu')) return null;
-    if (parsed.pathname !== '/player') return null;
-    const code = parsed.searchParams.get('v') || '';
-    return /^[a-zA-Z0-9]{16}$/.test(code) ? code : null;
-  } catch (e) {
-    return null;
-  }
+  const raw = String(embedUrl).trim();
+  // Accept Videa's player URL even when v= is not the first query parameter.
+  // Avoid relying on a global URL constructor in constrained runtimes.
+  const playerMatch = raw.match(/^(?:https?:)?\/\/(?:[a-z0-9-]+\.)*videa\.hu\/player\/?(?:\?[^#]*)?(?:#.*)?$/i);
+  if (!playerMatch) return null;
+  const query = raw.split('?')[1] || '';
+  const value = query.split('#')[0].match(/(?:^|&)v=([a-zA-Z0-9]{16})(?:&|$)/);
+  return value ? value[1] : null;
 }
 
 async function scrapeDMDAMedia(meta) {
