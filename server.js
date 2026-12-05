@@ -1156,8 +1156,9 @@ app.get('/api/videa-lazy-diagnostic', async (req, res) => {
     }, signal: AbortSignal.timeout(8000) });
     const body = await r.text();
     const ids = [...body.matchAll(/data-item-id=["']([^"']+)["']/gi)].map(m => m[1]);
-    const titles = [...body.matchAll(/<h2[^>]*class=["']title["'][^>]*>\\s*<a[^>]*>([\\s\\S]*?)<\\/a>/gi)].map(m => m[1].replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'").trim());
-    const hrefs = [...body.matchAll(/<h2[^>]*class=["']title["'][^>]*>\\s*<a[^>]*href=["']([^"']+)["']/gi)].map(m => m[1]);
+    const cards = body.split('<h2 class="title">').slice(1);
+    const titles = cards.map(card => card.split('</h2>')[0].split('>').slice(1).join('>').split('<')[0].trim()).filter(Boolean);
+    const hrefs = cards.map(card => (card.match(/href="([^"]+)"/) || [])[1] || '').filter(Boolean);
     return res.json({ status:r.status, url, length:body.length, ids, titles, hrefs, preview:body.slice(0,1200) });
   } catch (e) { return res.status(500).json({error:e.message}); }
 });
