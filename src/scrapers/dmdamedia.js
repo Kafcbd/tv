@@ -158,7 +158,7 @@ function extractDMDAMediaVideaCode(embedUrl) {
   try {
     const parsed = new URL(embedUrl, 'https://dmdamedia.hu');
     if (!/(^|\.)videa\.hu$/i.test(parsed.hostname)) return null;
-    if (!/^\\/player\\/?$/i.test(parsed.pathname)) return null;
+    if (parsed.pathname !== '/player') return null;
     const code = parsed.searchParams.get('v') || '';
     return /^[a-zA-Z0-9]{16}$/.test(code) ? code : null;
   } catch (e) {
