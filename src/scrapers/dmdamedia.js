@@ -298,7 +298,8 @@ async function scrapeDMDAMedia(meta) {
 
           const pageCheck = checkPageMetadata(pageHtml, meta);
           diag('page_metadata', { url: targetUrl, ...pageCheck });
-          console.warn('[DMDAMedia] page parsed', { url: targetUrl, length: pageHtml.length, pageCheck, title: (pageHtml.match(/<title[^>]*>([\\s\\S]*?)<\\/title>/i) || [])[1]?.slice(0, 120) });
+          const pageTitle = (pageHtml.split('<title')[1] || '').split('</title>')[0] || '';
+          console.warn('[DMDAMedia] page parsed', { url: targetUrl, length: pageHtml.length, pageCheck, title: pageTitle.replace(/<[^>]+>/g, '').slice(0, 120) });
           if (!pageCheck.match) return;
 
           const iframes = extractDMDAMediaIframeUrls(pageHtml);
