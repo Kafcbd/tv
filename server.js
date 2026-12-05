@@ -761,7 +761,27 @@ app.all('/proxy/sorozatcc', async (req, res) => {
         return null;
       };
       try {
+        const safeHeaderHost = (value) => {
+          try {
+            const parsed = new URL(String(value || ''));
+            return parsed.hostname + parsed.pathname;
+          } catch { return ''; }
+        };
+        report.push(
+          'request_referer=' + safeHeaderHost(headers.Referer),
+          'request_origin=' + safeHeaderHost(headers.Origin),
+          'request_user_agent=' + (headers['User-Agent'] ? 'present' : 'missing'),
+          'request_cookie=' + (headers.Cookie ? 'present_length_' + headers.Cookie.length : 'missing'),
+          'request_accept=' + String(headers.Accept || '').slice(0, 100)
+        );
         describe('master', upstream, target.href);
+        report.push(
+          'master_status_text=' + String(upstream.statusText || ''),
+          'master_server=' + String(upstream.headers.get('server') || ''),
+          'master_via=' + String(upstream.headers.get('via') || ''),
+          'master_cf_ray=' + String(upstream.headers.get('cf-ray') || ''),
+          'master_redirected=' + String(upstream.redirected)
+        );
         const rootType = upstream.headers.get('content-type') || '';
         const rootIsPlaylist = upstream.ok && (/mpegurl|vnd\\.apple\\.mpegurl/i.test(rootType) || /\\.m3u8(?:$|[?#])/i.test(finalUrl.href));
         if (rootIsPlaylist) {
