@@ -31,7 +31,7 @@ function inspectDMDAMediaVideoTitle(videoTitle, meta) {
   const season = Number(meta?.season) || null, episode = Number(meta?.episode) || null;
   if (!title || !season || !episode) return { accepted: true, reason: 'episode_page_provenance' };
   const patterns = [
-    /\bs(\d{1,2})\s*e(\d{1,3})\b/i,
+    /\bs(\d{1,2})\s*e(\d{1,3})s?\b/i,
     /\b(\d{1,2})\s*x\s*(\d{1,3})\b/i,
     /\b(\d{1,2})\s*\.?\s*[eé]vad\b[\s\S]{0,40}?\b(\d{1,3})\s*\.?\s*r[eé]sz\b/i,
     /\bseason\s*(\d{1,2})\b[\s\S]{0,40}?\bepisode\s*(\d{1,3})\b/i
@@ -255,7 +255,7 @@ function isByseHosterUrl(embedUrl) {
   try {
     const raw = String(embedUrl || '').trim();
     const parsed = new URL(raw.startsWith('//') ? `https:${raw}` : raw);
-    return /^byse[a-z0-9]*\\.(?:com|to)$/i.test(parsed.hostname);
+    return /^byse[a-z0-9]*\.(?:com|to)$/i.test(parsed.hostname);
   } catch {
     return false;
   }
@@ -266,8 +266,8 @@ async function extractByseStreams(embedUrl, diagnostics = null) {
   try {
     const raw = String(embedUrl || '').trim();
     const parsed = new URL(raw.startsWith('//') ? `https:${raw}` : raw);
-    const idMatch = parsed.pathname.match(/^\\/e\\/([a-z0-9_-]+)/i);
-    if (!/^byse[a-z0-9]*\\.(?:com|to)$/i.test(parsed.hostname) || !idMatch) {
+    const idMatch = parsed.pathname.match(/^\/e\/([a-z0-9_-]+)/i);
+    if (!/^byse[a-z0-9]*\.(?:com|to)$/i.test(parsed.hostname) || !idMatch) {
       diag('byse_invalid_embed_url', { url: raw });
       return null;
     }
@@ -329,7 +329,7 @@ async function extractByseStreams(embedUrl, diagnostics = null) {
     const decoded = JSON.parse(Buffer.from(plaintext).toString('utf8'));
     const rawSources = Array.isArray(decoded?.sources) ? decoded.sources : [];
     const sources = rawSources
-      .filter(source => typeof source?.url === 'string' && /^https?:\\/\\//i.test(source.url))
+      .filter(source => typeof source?.url === 'string' && /^https?:\/\//i.test(source.url))
       .map(source => ({
         name: source.quality || 'Byse HLS',
         height: Number(source.height) || 720,
