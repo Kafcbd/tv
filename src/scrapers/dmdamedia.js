@@ -347,12 +347,21 @@ async function scrapeDMDAMedia(meta) {
             console.warn('[DMDAMedia] iframe', iframeSrc.slice(0, 180), 'vcode=', vcode || 'none');
             if (vcode) {
               const vData = await extractVideaStreams(vcode, diagnostics);
-              if (vData && !isValidRuntime(vData.duration, meta)) continue;
+              if (vData && !isValidRuntime(vData.duration, meta)) {
+                diag('videa_rejected_runtime', { duration: vData.duration, runtimeMinutes: meta.runtimeMinutes });
+                continue;
+              }
               if (vData?.videoTitle) {
                 const titleMatches = isTitleMatch(hu, vData.videoTitle, meta.year, isSeries) ||
                   (meta.englishTitle && isTitleMatch(meta.englishTitle, vData.videoTitle, meta.year, isSeries));
-                if (!titleMatches) continue;
-                if (isSeries && !matchesEpisode(vData.videoTitle, meta.season, meta.episode, meta.episodeTitle)) continue;
+                if (!titleMatches) {
+                  diag('videa_rejected_title', { videoTitle: vData.videoTitle, requestedTitle: hu });
+                  continue;
+                }
+                if (isSeries && !matchesEpisode(vData.videoTitle, meta.season, meta.episode, meta.episodeTitle)) {
+                  diag('videa_rejected_episode', { videoTitle: vData.videoTitle, season: meta.season, episode: meta.episode, episodeTitle: meta.episodeTitle });
+                  continue;
+                }
               }
               const vStreams = vData?.sources || [];
               diag('videa_resolved', { code: vcode, title: vData?.videoTitle || null, sourceCount: vStreams.length });
