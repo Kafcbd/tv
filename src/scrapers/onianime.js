@@ -9,6 +9,8 @@
  * Streams are direct MP4 URLs from Indavideo (server=karks) and Videa (server=truecel).
  */
 
+const { isTitleMatch } = require('./videa');
+
 const BASE = 'https://onianime.hu';
 const UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
@@ -164,41 +166,25 @@ function scoreAnimeMatch(anime, titles, year, anilistId) {
     .filter(Boolean)
     .join(' ')
     .split(/[,;/|]/)
-    .map((s) => normalize(s))
-    .filter((s) => s.length >= 2);
-
-  const blob = normalize(
-    [anime.eng_name, anime.name, anime.synonyms].filter(Boolean).join(' ')
-  );
+    .map((s) => String(s).trim())
+    .filter((s) => normalize(s).length >= 2);
 
   let best = 0;
-  for (const t of titles) {
-    const nt = normalize(t);
-    if (!nt || nt.length < 2) continue;
-    if (candidates.some((c) => c === nt)) {
-      best = Math.max(best, 200);
-      continue;
-    }
-    if (blob.includes(nt) || candidates.some((c) => c.includes(nt) || nt.includes(c))) {
-      best = Math.max(best, 120);
-    }
-    // token overlap for multi-word titles
-    const tw = nt.split(' ').filter((w) => w.length >= 3);
-    if (tw.length) {
-      const hits = tw.filter((w) => blob.includes(w)).length;
-      const ratio = hits / tw.length;
-      if (ratio >= 0.8) best = Math.max(best, Math.round(80 + ratio * 40));
-    }
+  for (const title of titles) {
+    if (!title) continue;
+    const matched = candidates.some(candidate =>
+      isTitleMatch(title, candidate, year, true)
+    );
+    if (matched) best = Math.max(best, 200);
   }
 
   if (year && anime.created_at) {
     const y = parseInt(String(anime.created_at).slice(0, 4), 10);
-    if (!isNaN(y) && Math.abs(y - year) <= 1) best += 15;
+    if (!Number.isNaN(y) && Math.abs(y - year) <= 1) best += 15;
   }
 
   return best;
 }
-
 async function findAnime(meta) {
   const titles = [
     meta.englishTitle,

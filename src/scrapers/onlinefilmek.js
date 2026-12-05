@@ -6,7 +6,7 @@ const { extractVoeDirectStreams } = require('../utils/crypto_decoders');
 
 const { extractOkRuStreams, resolveVideaEmbed } = require('./filmezek');
 const { extractIndavideoStreams } = require('./indavideo');
-const { isValidRuntime, checkPageMetadata } = require('./videa');
+const { isValidRuntime, checkPageMetadata, isTitleMatch } = require('./videa');
 
 function normalize(str) {
   return (str || '')
@@ -20,10 +20,8 @@ function normalize(str) {
 
 function findBestDooPlayItem(results, meta) {
   if (!results || typeof results !== 'object') return null;
-  const targetHu = normalize(meta.hungarianTitle);
-  const targetEn = normalize(meta.englishTitle);
   const targetYear = meta.year ? parseInt(meta.year, 10) : null;
-  const isSeries = !!meta.season;
+  const isSeries = Boolean(meta.season);
 
   let bestItem = null;
   let bestScore = -1;
@@ -33,43 +31,23 @@ function findBestDooPlayItem(results, meta) {
     if (!item || !item.url) continue;
 
     const isTvShow = item.url.includes('/tvshows/');
-
-    // Check media type
     if (isSeries && !isTvShow) continue;
     if (!isSeries && isTvShow) continue;
 
-    const itemTitle = normalize(item.title);
+    const titleMatches =
+      isTitleMatch(meta.hungarianTitle, item.title, meta.year, isSeries) ||
+      (meta.englishTitle && isTitleMatch(meta.englishTitle, item.title, meta.year, isSeries));
+    if (!titleMatches) continue;
+
     const itemYear = item.extra?.date ? parseInt(item.extra.date, 10) : null;
+    let score = 100;
 
-    let score = 0;
-
-    // Check title match
-    if (itemTitle === targetHu || (targetEn && itemTitle === targetEn)) {
-      score += 100;
-    } else if (itemTitle.startsWith(targetHu) || targetHu.startsWith(itemTitle)) {
-      score += 60;
-    } else {
-      const targetWords = new Set(targetHu.split(' ').filter(w => w.length > 2));
-      const itemWords = new Set(itemTitle.split(' ').filter(w => w.length > 2));
-      let overlap = 0;
-      for (const w of targetWords) {
-        if (itemWords.has(w)) overlap++;
-      }
-      if (overlap === 0) continue; // Completely unrelated title
-      score += (overlap / Math.max(targetWords.size, 1)) * 40;
-    }
-
-    // Check year match (strict ±1 year for movies)
     if (targetYear && itemYear) {
-      if (itemYear === targetYear) {
-        score += 50;
-      } else if (Math.abs(itemYear - targetYear) <= 1) {
-        score += 20;
-      } else if (!isSeries) {
-        continue; // Hard-reject wrong-year movie remakes
-      } else {
-        score -= 70;
-      }
+      const diff = Math.abs(targetYear - itemYear);
+      if (!isSeries && diff > 1) continue;
+      if (diff === 0) score += 50;
+      else if (diff <= 1) score += 20;
+      else score -= 70;
     }
 
     if (score > bestScore) {
@@ -78,9 +56,8 @@ function findBestDooPlayItem(results, meta) {
     }
   }
 
-  return bestScore >= 40 ? bestItem : null;
+  return bestScore >= 100 ? bestItem : null;
 }
-
 function formatHosterStream(embedUrl, movieTitle, providerName = 'OnlineFilmek') {
   const locLower = embedUrl.toLowerCase();
   let hosterName = 'Hoster';

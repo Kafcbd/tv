@@ -467,7 +467,7 @@ async function getStreams(type, rawId, config = {}) {
   let timeoutMs = config.timeoutMs || 6500;
 
   if (isRemoteCloudRuntime()) {
-    candidateScrapers = candidateScrapers.filter(s => s.id !== 'hdmozi' && s.id !== 'dmdamedia');
+    candidateScrapers = candidateScrapers.filter(s => s.id !== 'hdmozi');
     timeoutMs = Math.min(timeoutMs, isVercelRuntime() ? 5200 : 6500);
   }
 
@@ -515,10 +515,21 @@ async function getStreams(type, rawId, config = {}) {
     meta.clientIp = config.clientIp || null;
     meta.hostUrl = config.hostUrl || null;
 
+    const dmdamediaScraper = activeScrapers.find(s => s.id === 'dmdamedia');
     const fastScrapers = activeScrapers.filter(s => s.fast);
-    const otherScrapers = activeScrapers.filter(s => !s.fast);
+    const otherScrapers = activeScrapers.filter(s => !s.fast && s.id !== 'dmdamedia');
     const allStreams = [];
     const fastTimeoutMs = Math.min(timeoutMs, isVercelRuntime() ? 5200 : 6000);
+
+    // DMDAMedia must not depend on other providers returning zero results.
+    // Run it alongside the fast providers so its source can appear even when
+    // Videa/NetMozi/etc. already found playable streams.
+    const dmdamediaPromise = dmdamediaScraper && config.stage !== 'fast'
+      ? Promise.race([
+          dmdamediaScraper.fn(meta),
+          new Promise(resolve => setTimeout(() => resolve([]), Math.max(timeoutMs, 24000)))
+        ]).catch(() => [])
+      : Promise.resolve([]);
 
     const fastPromises = fastScrapers.map(scraper =>
       Promise.race([
@@ -533,6 +544,9 @@ async function getStreams(type, rawId, config = {}) {
         allStreams.push(...res.value);
       }
     });
+
+    const dmdamediaResult = await dmdamediaPromise;
+    if (Array.isArray(dmdamediaResult)) allStreams.push(...dmdamediaResult);
 
     const hasGoodStreams =
       allStreams.some(s => s.height >= 720 && s.yearVerified !== false) ||

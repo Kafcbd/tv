@@ -36,7 +36,8 @@ function rc4Decrypt(cipherBuf, keyStr) {
 /**
  * Extracts streams using fcode (Videa's internal format used to bypass noembed blocks).
  */
-async function extractVideaFCodeStreams(fcode) {
+async function extractVideaFCodeStreams(fcode, diagnostics = null) {
+  const diag = (event, details = {}) => { if (Array.isArray(diagnostics)) diagnostics.push({ event, ...details }); };
   try {
     const playerUrl = `https://videa.hu/player?f=${encodeURIComponent(fcode)}&s=%7B%22loc%22%3A1%7D`;
     const resp = await fetch(playerUrl, {
@@ -46,11 +47,12 @@ async function extractVideaFCodeStreams(fcode) {
       },
       signal: AbortSignal.timeout(6000)
     });
-    if (!resp.ok) return null;
+    if (!resp.ok) { diag('videa_player_http_error', { status: resp.status }); return null; }
 
     const html = await resp.text();
+    diag('videa_player_response', { status: resp.status, length: html.length });
     const nonceMatch = html.match(/_xt\s*=\s*"([^"]+)"/);
-    if (!nonceMatch) return null;
+    if (!nonceMatch) { diag('videa_nonce_missing', { sample: html.slice(0, 180).replace(/\\s+/g, ' ') }); return null; }
 
     const _xt = nonceMatch[1];
     const e = _xt.split('');
@@ -86,6 +88,7 @@ async function extractVideaFCodeStreams(fcode) {
     const _t = c.h + c.c;
 
     const xmlUrl = `https://videa.hu/player/xml?f=${encodeURIComponent(fcode)}&s=%7B%22loc%22%3A1%7D&_s=${encodeURIComponent(_s)}&_t=${encodeURIComponent(_t)}`;
+    diag('videa_xml_request', { url: xmlUrl });
     const xmlResp = await fetch(xmlUrl, {
       headers: {
         'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)',
@@ -96,6 +99,7 @@ async function extractVideaFCodeStreams(fcode) {
     const xs = xmlResp.headers.get('x-videa-xs') || '';
     c.f = xs;
     const raw = await xmlResp.text();
+    diag('videa_xml_response', { status: xmlResp.status, length: raw.length, encryptedHeader: Boolean(xs) });
 
     let xmlStr = '';
     if (raw.startsWith('<?xml')) {
@@ -106,7 +110,15 @@ async function extractVideaFCodeStreams(fcode) {
       xmlStr = rc4Decrypt(cipherBuf, key);
     }
 
-    if (!xmlStr.includes('<video_source')) return null;
+    if (!xmlStr.includes('<video_source')) {
+      const errorText = (xmlStr.match(/<error\b[^>]*>([\s\S]*?)<\/error>/i)?.[1] || '').replace(/<[^>]+>/g, '').trim();
+      const isDeleted = /deleted video!?\s*\(999\)/i.test(errorText);
+      const isNoEmbed = /panelstyle=["']noembed["']/i.test(xmlStr);
+      if (isDeleted) diag('videa_deleted_video', { error: errorText || 'Deleted video! (999)', reason: 'The Videa upload has been deleted.' });
+      else if (isNoEmbed) diag('videa_noembed_detected', { error: errorText, reason: 'Videa blocks embedded playback; attempting page/fcode fallback.' });
+      else diag('videa_sources_missing', { error: errorText || xmlStr.slice(0, 180).replace(/\s+/g, ' '), reason: 'The Videa XML contains no playable video sources.' });
+      return null;
+    }
 
     const titleMatch = xmlStr.match(/<title>([^<]+)<\/title>/);
     const durationMatch = xmlStr.match(/<duration>(\d+)<\/duration>/);
@@ -147,8 +159,10 @@ async function extractVideaFCodeStreams(fcode) {
       });
     }
 
+    diag('videa_sources_found', { sourceCount: sources.length, videoTitle, duration, uploadYear });
     return { videoTitle, duration, uploadYear, sources };
   } catch (e) {
+    diag('videa_resolver_error', { error: e?.message || String(e) });
     return null;
   }
 }
@@ -162,16 +176,19 @@ const MAX_VIDEA_CACHE = 80;
  * Extracts streams and metadata (including duration in seconds) from a Videa video code
  * with in-memory TTL caching and concurrent request deduplication.
  */
-async function extractVideaStreams(vcode) {
+async function extractVideaStreams(vcode, diagnostics = null) {
   if (!vcode) return null;
+  const diag = (event, details = {}) => { if (Array.isArray(diagnostics)) diagnostics.push({ event, ...details }); };
   const cached = VIDEA_EXTRACT_CACHE.get(vcode);
   if (cached && Date.now() - cached.ts < VIDEA_CACHE_TTL_MS) {
+    diag('videa_cache_hit', { sourceCount: cached.data?.sources?.length || 0 });
     return cached.data;
   }
   if (VIDEA_INFLIGHT.has(vcode)) {
+    diag('videa_inflight_join');
     return VIDEA_INFLIGHT.get(vcode);
   }
-  const promise = _extractVideaStreamsUncached(vcode)
+  const promise = _extractVideaStreamsUncached(vcode, diagnostics)
     .then(data => {
       VIDEA_INFLIGHT.delete(vcode);
       if (data) {
@@ -191,20 +208,30 @@ async function extractVideaStreams(vcode) {
   return promise;
 }
 
-async function _extractVideaStreamsUncached(vcode) {
+async function _extractVideaStreamsUncached(vcode, diagnostics = null) {
+  const diag = (event, details = {}) => { if (Array.isArray(diagnostics)) diagnostics.push({ event, ...details }); };
   try {
     const playerUrl = `https://videa.hu/player?v=${vcode}`;
+    diag('videa_player_request', { url: playerUrl });
     const resp = await fetch(playerUrl, {
       headers: {
         'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
       },
       signal: AbortSignal.timeout(6000)
     });
-    if (!resp.ok) return null;
+    if (!resp.ok) {
+      diag('videa_player_http_error', { status: resp.status });
+      return null;
+    }
 
     const html = await resp.text();
+    diag('videa_player_response', { status: resp.status, length: html.length });
     const nonceMatch = html.match(/_xt\s*=\s*"([^"]+)"/);
-    if (!nonceMatch) return null;
+    if (!nonceMatch) {
+      diag('videa_nonce_missing', { sample: html.slice(0, 240).replace(/\s+/g, ' ') });
+      return null;
+    }
+    diag('videa_nonce_found', { nonceLength: nonceMatch[1].length });
 
     const _xt = nonceMatch[1];
     const e = _xt.split('');
@@ -240,15 +267,20 @@ async function _extractVideaStreamsUncached(vcode) {
     const _t = c.h + c.c;
 
     const xmlUrl = `https://videa.hu/player/xml?v=${vcode}&_s=${encodeURIComponent(_s)}&_t=${encodeURIComponent(_t)}`;
+    diag('videa_xml_request', { url: xmlUrl });
     const xmlResp = await fetch(xmlUrl, {
       headers: {
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)',
+        'Referer': playerUrl,
+        'Accept': '*/*',
+        'Accept-Language': 'hu-HU,hu;q=0.9,en-US;q=0.8'
       },
       signal: AbortSignal.timeout(6000)
     });
     const xs = xmlResp.headers.get('x-videa-xs') || '';
     c.f = xs;
     const raw = await xmlResp.text();
+    diag('videa_xml_response', { status: xmlResp.status, length: raw.length, encryptedHeader: Boolean(xs), contentType: xmlResp.headers.get('content-type') || '' });
 
     let xmlStr = '';
     if (raw.startsWith('<?xml')) {
@@ -259,30 +291,49 @@ async function _extractVideaStreamsUncached(vcode) {
       xmlStr = rc4Decrypt(cipherBuf, key);
     }
 
+    diag('videa_xml_decoded', { length: xmlStr.length, sample: xmlStr.slice(0, 260).replace(/\s+/g, ' ') });
     if (xmlStr.includes('panelstyle="noembed"')) {
       const pageUrlMatch = xmlStr.match(/<error[^>]*>(https?:\/\/videa\.hu\/videok\/[^<]+)<\/error>/);
       if (pageUrlMatch) {
+        diag('videa_noembed_page_request', { url: pageUrlMatch[1] });
         try {
           const pageRes = await fetch(pageUrlMatch[1], {
-            headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' },
+            headers: {
+              'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)',
+              'Referer': playerUrl
+            },
             signal: AbortSignal.timeout(5000)
           });
+          diag('videa_noembed_page_response', { status: pageRes.status });
           if (pageRes.ok) {
             const pageHtml = await pageRes.text();
             const fMatch = pageHtml.match(/\/player\?f=([a-zA-Z0-9_\.]+)/);
+            diag('videa_fcode_lookup', { pageLength: pageHtml.length, found: Boolean(fMatch), sample: fMatch ? fMatch[0] : pageHtml.slice(0, 180).replace(/\s+/g, ' ') });
             if (fMatch) {
-              const fData = await extractVideaFCodeStreams(fMatch[1]);
+              const fData = await extractVideaFCodeStreams(fMatch[1], diagnostics);
+              diag('videa_fcode_resolved', { sourceCount: fData?.sources?.length || 0 });
               if (fData && fData.sources && fData.sources.length > 0) {
                 return fData;
               }
             }
           }
-        } catch (e) {}
+        } catch (e) {
+          diag('videa_noembed_page_error', { error: String(e?.message || e) });
+        }
+      } else {
+        diag('videa_noembed_page_url_missing');
       }
+      diag('videa_noembed', { sample: xmlStr.slice(0, 300).replace(/\s+/g, ' ') });
       return null;
     }
 
     if (xmlStr.includes('<error') || !xmlStr.includes('<video_source')) {
+      const errorText = (xmlStr.match(/<error\b[^>]*>([\s\S]*?)<\/error>/i)?.[1] || '').replace(/<[^>]+>/g, '').trim();
+      if (/deleted video!?\s*\(999\)/i.test(errorText)) {
+        diag('videa_deleted_video', { error: errorText || 'Deleted video! (999)', reason: 'The Videa upload has been deleted.' });
+      } else {
+        diag('videa_sources_missing', { error: errorText || null, reason: errorText || 'The Videa XML contains no playable video sources.', hasError: xmlStr.includes('<error') });
+      }
       return null;
     }
 
@@ -328,8 +379,10 @@ async function _extractVideaStreamsUncached(vcode) {
       });
     }
 
+    diag('videa_sources_found', { sourceCount: sources.length, videoTitle, duration });
     return { videoTitle, duration, uploadYear, sources };
   } catch (err) {
+    diag('videa_resolver_error', { error: String(err?.message || err) });
     return null;
   }
 }
@@ -470,68 +523,62 @@ function isTitleMatch(targetTitle, candidateTitle, targetYear, isSeries = false)
   if (!targetTitle || !candidateTitle) return false;
   if (JUNK_TITLE_REGEX.test(candidateTitle)) return false;
 
-  const norm = (s) => s.toLowerCase()
-    .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
-    .replace(/[^a-z0-9\s]/g, " ")
-    .replace(/\s+/g, " ")
+  const normalizeTitle = (value) => String(value || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
     .trim();
 
-  let cleanTarget = targetTitle.replace(/\s*[-–:]\s*(a film|the movie|film|sorozat)\s*$/i, "").trim();
-  if (!cleanTarget) cleanTarget = targetTitle;
+  let cleanTarget = String(targetTitle)
+    .replace(/\s*[-–:]\s*(a film|the movie|film|sorozat)\s*$/i, '')
+    .trim();
+  if (!cleanTarget) cleanTarget = String(targetTitle);
 
-  const normTarget = norm(cleanTarget);
-  const normCand = norm(candidateTitle);
+  const normTarget = normalizeTitle(cleanTarget);
+  const normCandidate = normalizeTitle(candidateTitle);
+  if (!normTarget || !normCandidate) return false;
 
+  // Preserve the sequel guard for movies: do not match an unnumbered title to a numbered sequel.
   if (!isSeries) {
     const targetHasNumber = /\b([2-9]|ii|iii|iv|v|vi)\b/i.test(normTarget);
-    const candHasNumber = /\b([2-9]|ii|iii|iv|v|vi)\b/i.test(normCand);
-    if (!targetHasNumber && candHasNumber) return false;
+    const candidateHasNumber = /\b([2-9]|ii|iii|iv|v|vi)\b/i.test(normCandidate);
+    if (!targetHasNumber && candidateHasNumber) return false;
 
     if (targetYear) {
       const tYear = parseInt(targetYear, 10);
-      if (!isNaN(tYear)) {
-        const candYears = extractCandidateYears(normCand, normTarget);
-        if (candYears.length > 0 && !candYears.some(cy => Math.abs(cy - tYear) <= 1)) {
+      if (!Number.isNaN(tYear)) {
+        const candidateYears = extractCandidateYears(normCandidate, normTarget);
+        if (candidateYears.length > 0 && !candidateYears.some(y => Math.abs(y - tYear) <= 1)) {
           return false;
         }
       }
     }
-
-    // For ultra-short titles (e.g. "F1", "Up", "It"), require movie context or exact year so random F1 races/clips are rejected
-    if (normTarget.length <= 3) {
-      const hasWord = new RegExp("\\b" + normTarget + "\\b", "i").test(normCand);
-      if (!hasWord) return false;
-      const hasMovieCue = /\b(film|teljes|mozi|szinkron|szinkronos|magyarul|felirat|feliratos|hd|1080p|720p|brad pitt)\b/i.test(normCand);
-      const hasExactYear = targetYear && normCand.includes(String(targetYear));
-      return Boolean(hasMovieCue || hasExactYear || normCand === normTarget);
-    }
   }
 
-  const stopWords = ["egy", "nem", "mint", "hogy", "the", "and", "film", "teljes", "magyarul", "online", "szinkronos"];
-  const targetWords = normTarget.split(" ").filter(w => w.length >= 2 && !stopWords.includes(w));
+  // Articles and generic upload labels must not contribute to title similarity.
+  // Match complete normalized words only: "ördög" must not match "ördögöt".
+  const stopWords = new Set([
+    'a', 'az', 'the', 'and', 'of', 'to', 'in', 'on', 'for', 's',
+    'egy', 'nem', 'mint', 'hogy', 'film', 'teljes', 'magyarul',
+    'online', 'szinkronos'
+  ]);
+  const targetWords = [...new Set(normTarget.split(' ').filter(w => w.length >= 2 && !stopWords.has(w)))];
+  const candidateWords = new Set(normCandidate.split(' ').filter(Boolean));
 
-  if (targetWords.length === 0) {
-    const rawWords = normTarget.split(" ").filter(w => w.length >= 2);
-    if (rawWords.length === 0) {
-      return new RegExp("\\b" + normTarget + "\\b", "i").test(normCand);
-    }
-    return rawWords.every(w => new RegExp("\\b" + w + "\\b", "i").test(normCand));
-  }
+  if (targetWords.length === 0) return false;
 
+  // Very short one-word titles need an exact token, not a substring or prefix.
   if (targetWords.length === 1 && targetWords[0].length <= 3) {
-    return new RegExp("\\b" + targetWords[0] + "\\b", "i").test(normCand);
+    const word = targetWords[0];
+    const hasMovieCue = /\b(film|teljes|mozi|szinkron|szinkronos|magyarul|felirat|feliratos|hd|1080p|720p)\b/i.test(normCandidate);
+    const hasExactYear = targetYear && normCandidate.split(' ').includes(String(targetYear));
+    return candidateWords.has(word) && Boolean(isSeries || hasMovieCue || hasExactYear || normCandidate === normTarget);
   }
 
-  const matched = targetWords.filter(w => {
-    if (w.length <= 3) return new RegExp("(?:^|\\s)" + w + "(?:\\s|$)", "i").test(normCand);
-    return new RegExp("(?:^|\\s)" + w, "i").test(normCand);
-  });
-
-  if (targetWords.length <= 2) {
-    return matched.length === targetWords.length;
-  }
-  const ratio = matched.length / targetWords.length;
-  return ratio >= 0.6;
+  // Require every meaningful title word. A 60% overlap lets unrelated titles through.
+  return targetWords.every(word => candidateWords.has(word));
 }
 
 function matchesEpisode(title, season, episode, epTitle = '') {
@@ -607,8 +654,10 @@ async function scrapeVidea(meta) {
     if (meta.episodeTitle) {
       searchTerms.push(`${hu} ${meta.episodeTitle}`);
     }
+    // Hungarian upload titles commonly use "A siló 1. évad 1. rész".
+    // Prioritize this natural format, then retain compact formats as fallbacks.
+    searchTerms.push(`${hu} ${s}. évad ${e}. rész`);
     searchTerms.push(`${hu} S${sPad}E${ePad}`);
-    searchTerms.push(`${hu} ${e}. resz`);
     searchTerms.push(`${hu} ${s}x${ePad}`);
   } else {
     // Movies: Prioritize year-specific query first so remakes (e.g. 2016 vs 1960) surface first
@@ -641,24 +690,36 @@ async function scrapeVidea(meta) {
     })
   );
 
-  const linkRegex = /href=["'](https?:\/\/videa\.hu)?\/videok\/([^/"'\s]+)\/[^"'#\s]+-([A-Za-z0-9]{16})["']/g;
+  // Videa video URLs may contain several path segments:
+  // /videok/{channel}/{category}/{slug}-{16-char-video-id}
+  // The old regex assumed exactly two segments and missed this common layout.
+  const hrefRegex = /href=["']((?:https?:)?\/\/videa\.hu)?(\/videok\/[^"'#\s?]+)(?:\?[^"'#\s]*)?["']/gi;
   for (const html of searchHtmlList) {
     if (!html) continue;
     let m;
     let addedForTerm = 0;
-    linkRegex.lastIndex = 0;
-    while ((m = linkRegex.exec(html)) !== null) {
-      const category = m[2];
-      const vid = m[3];
+    hrefRegex.lastIndex = 0;
+    while ((m = hrefRegex.exec(html)) !== null) {
+      const path = m[2].replace(/&amp;/g, '&');
+      const segments = path.split('/').filter(Boolean);
+      if (segments.length < 3) continue;
+
+      const lastSegment = segments[segments.length - 1];
+      const idMatch = lastSegment.match(/-([A-Za-z0-9]{16})$/);
+      if (!idMatch) continue;
+
+      const vid = idMatch[1];
+      const category = segments[segments.length - 2];
       if (SKIP_CATEGORIES.has(category) || seenVideoIds.has(vid)) continue;
+
       seenVideoIds.add(vid);
-      const snippet = html.slice(Math.max(0, (m.index || 0) - 250), Math.min(html.length, (m.index || 0) + 500));
+      const snippet = html.slice(Math.max(0, (m.index || 0) - 300), Math.min(html.length, (m.index || 0) + 700));
       const cardUploadYear = extractUploadYearFromText(snippet);
       candidateItems.push({ vid, cardUploadYear });
       addedForTerm++;
-      if (addedForTerm >= 6 || candidateItems.length >= 22) break;
+      if (addedForTerm >= 8 || candidateItems.length >= 30) break;
     }
-    if (candidateItems.length >= 22) break;
+    if (candidateItems.length >= 30) break;
   }
 
   // Parallel stream extraction across all top candidates

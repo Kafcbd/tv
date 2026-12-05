@@ -6,7 +6,7 @@
  */
 
 const { extractRpmStream } = require('../utils/rpm');
-const { extractVideaStreams, isValidRuntime, checkPageMetadata } = require('./videa');
+const { extractVideaStreams, isValidRuntime, checkPageMetadata, isTitleMatch } = require('./videa');
 
 const HDMOZI_BASE = 'https://hdmozi.hu';
 const HDMOZI_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
@@ -93,12 +93,12 @@ async function resolveHdmoziUrl(mediaInfo, season = null, episode = null) {
       return createHdmoziUrl(mediaInfo, season, episode);
     }
 
-    const targetTitle = normalize(mediaInfo.title);
     const scored = results.map(r => {
-      const rt = normalize(r.title);
-      let score = 0;
-      if (rt === targetTitle) score += 100;
-      else if (new RegExp("(?:^|\\s)" + targetTitle + "(?:\\s|$)", "i").test(rt) || (rt.length > 3 && new RegExp("(?:^|\\s)" + rt + "(?:\\s|$)", "i").test(targetTitle))) score += 60;
+      const isSeries = mediaInfo.type === 'series';
+      if (!isTitleMatch(mediaInfo.title, r.title, mediaInfo.year, isSeries)) {
+        return { ...r, score: -1000 };
+      }
+      let score = 100;
       if (mediaInfo.type === 'movie' && mediaInfo.year && r.year) {
         const diff = Math.abs(mediaInfo.year - r.year);
         if (diff > 1) return { ...r, score: -1000 };

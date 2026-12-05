@@ -1135,6 +1135,71 @@ app.get('/api/test', async (req, res) => {
   }
 });
 
+// Videa first-page search probe.
+app.get('/api/videa-search-diagnostic', async (req, res) => {
+  const term = String(req.query.q || 'RenivideoA siló 1. évad 1. rész');
+  try {
+    const url = 'https://videa.hu/kereses/' + encodeURIComponent(term);
+    const r = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0', 'Accept-Language': 'hu-HU,hu;q=0.9' }, signal: AbortSignal.timeout(7000) });
+    const html = await r.text();
+    const ids = [...html.matchAll(/data-item-id=["']([^"']+)["']/gi)].map(m => m[1]);
+    const cards = html.split('<h2 class="title">').slice(1);
+    const titles = cards.map(card => card.split('</h2>')[0].split('>').slice(1).join('>').split('<')[0].trim()).filter(Boolean);
+    const hrefs = cards.map(card => (card.match(/href="([^"]+)"/) || [])[1] || '').filter(Boolean);
+    const cacheId = (html.match(/data-cache-id=["']([^"']*)["']/i) || [])[1] || term;
+    const sort = (html.match(/data-sort=["']([^"']*)["']/i) || [])[1] || '0';
+    res.setHeader('Cache-Control', 'no-store');
+    return res.json({ status:r.status, url, cacheId, sort, itemCount:ids.length, lastItemId:ids[ids.length-1] || '', ids, titles, hrefs });
+  } catch (e) { return res.status(500).json({error:e.message}); }
+});
+
+// Videa video/profile page inspection.
+app.get('/api/videa-page-diagnostic', async (req, res) => {
+  const path = String(req.query.p || req.query.urlPath || req.query.path || '/videok/film-animacio/renivideoa-csaszarne-2.-evad-1.-d78MO3mcZRZ2nz3K');
+  if (!(path.startsWith('/videok/') || path.startsWith('/tagok/'))) return res.status(400).json({error:'Invalid path', path});
+  try {
+    const url = 'https://videa.hu' + path;
+    const r = await fetch(url, {headers:{'User-Agent':'Mozilla/5.0'},signal:AbortSignal.timeout(7000)});
+    const html = await r.text();
+    const titlePart = (html.split('<title')[1] || '').split('</title>')[0] || '';
+    const title = titlePart.slice(titlePart.indexOf('>') + 1);
+    const allLinks = [...html.matchAll(/href=["']([^"']+)["']/gi)].map(m=>m[1]);
+    const links = allLinks.filter(x=>/tagok|feltolt|channel|profil/i.test(x)).slice(0,40);
+    const videoLinks = [...new Set(allLinks.filter(x=>/\/videok\//i.test(x)))].slice(0,100);
+    const siloMatches = [...html.matchAll(/.{0,100}(?:siló|silo).{0,160}/gi)].map(m=>m[0].replace(/<[^>]+>/g,' ').replace(/\\s+/g,' ').trim()).slice(0,30);
+    const og = [...html.matchAll(/<meta[^>]+(?:property|name)=["'](og:[^"']+|author)["'][^>]+content=["']([^"']+)["']/gi)].map(m=>({key:m[1],value:m[2]}));
+    return res.json({status:r.status,url:r.url,title:title.replace(/<[^>]+>/g,'').trim(),links,videoLinks,siloMatches:siloMatches,og,htmlLength:html.length,preview:html.slice(0,1500)});
+  } catch(e) { return res.status(500).json({error:e.message}); }
+});
+
+// Videa lazy-search request probe (kept separate to fit serverless duration).
+app.get('/api/videa-lazy-diagnostic', async (req, res) => {
+  const term = String(req.query.q || 'RenivideoA siló 1. évad 1. rész');
+  const cacheId = String(req.query.cacheId || term);
+  const lastItemId = String(req.query.lastItemId || '');
+  const itemCount = Number(req.query.itemCount || 12);
+  const sort = String(req.query.sort || '0');
+  const url = 'https://videa.hu/lazy/kereses/' + encodeURIComponent(term)
+    + '?cacheId=' + encodeURIComponent(cacheId)
+    + '&lastItemId=' + encodeURIComponent(lastItemId)
+    + '&itemCount=' + itemCount
+    + '&sort=' + encodeURIComponent(sort);
+  try {
+    const r = await fetch(url, { headers: {
+      'User-Agent': 'Mozilla/5.0',
+      'X-Requested-With': 'XMLHttpRequest',
+      'Referer': 'https://videa.hu/kereses/' + encodeURIComponent(term),
+      'Accept': 'text/html, */*; q=0.01'
+    }, signal: AbortSignal.timeout(8000) });
+    const body = await r.text();
+    const ids = [...body.matchAll(/data-item-id=["']([^"']+)["']/gi)].map(m => m[1]);
+    const cards = body.split('<h2 class="title">').slice(1);
+    const titles = cards.map(card => card.split('</h2>')[0].split('>').slice(1).join('>').split('<')[0].trim()).filter(Boolean);
+    const hrefs = cards.map(card => (card.match(/href="([^"]+)"/) || [])[1] || '').filter(Boolean);
+    return res.json({ status:r.status, url, length:body.length, ids, titles, hrefs, preview:body.slice(0,1200) });
+  } catch (e) { return res.status(500).json({error:e.message}); }
+});
+
 // 11. Provider Diagnostic / Tester Endpoint
 app.get('/api/provider-test', async (req, res) => {
   const providerId = (req.query.provider || '').toLowerCase().trim();
@@ -1163,7 +1228,8 @@ app.get('/api/provider-test', async (req, res) => {
       season,
       episode,
       hostUrl: getHostUrl(req),
-      clientIp
+      clientIp,
+      diagnostics: req.query.debug === '1' ? [] : null
     };
 
     const streams = await Promise.race([
@@ -1179,7 +1245,8 @@ app.get('/api/provider-test', async (req, res) => {
       title: rawTitle,
       count: (streams || []).length,
       durationMs,
-      streams: streams || []
+      streams: streams || [],
+      ...(Array.isArray(meta.diagnostics) ? { diagnostics: meta.diagnostics } : {})
     });
   } catch (err) {
     const durationMs = Date.now() - t0;
