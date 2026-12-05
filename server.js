@@ -1163,7 +1163,8 @@ app.get('/api/provider-test', async (req, res) => {
       season,
       episode,
       hostUrl: getHostUrl(req),
-      clientIp
+      clientIp,
+      debugLog: []
     };
 
     const streams = await Promise.race([
@@ -1179,6 +1180,7 @@ app.get('/api/provider-test', async (req, res) => {
       title: rawTitle,
       count: (streams || []).length,
       durationMs,
+      diagnostics: meta.debugLog,
       streams: streams || []
     });
   } catch (err) {
@@ -1190,6 +1192,7 @@ app.get('/api/provider-test', async (req, res) => {
       title: rawTitle,
       count: 0,
       durationMs,
+      diagnostics: meta?.debugLog || [],
       error: err.message,
       streams: []
     });
