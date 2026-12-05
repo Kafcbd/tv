@@ -1161,7 +1161,11 @@ app.get('/api/videa-diagnostic', async (req, res) => {
       const searchMarkup = /videa-search-list-item|search-lazy-load-loader|body[^>]*class=["'][^"']*search/i.test(html);
       const forms = [...html.matchAll(/<form\b[\s\S]*?<\/form>/gi)].slice(0, 5).map(m => m[0].slice(0, 1800));
       const scripts = [...html.matchAll(/<script[^>]+src=["']([^"']+)/gi)].slice(0, 12).map(m => m[1]);
-      return { name, requestedUrl: url, finalUrl: r.url, status: r.status, contentType: r.headers.get('content-type'), length: html.length, title: title.replace(/\s+/g,' ').slice(0,180), links, forms, scripts, hasTerm: html.toLowerCase().includes(term.toLowerCase()) };
+      const bodyTag = (html.match(/<body[^>]*>/i) || [])[0] || '';
+      const cacheAttrs = [...html.matchAll(/data-cache-id=["'][^"']*["']/gi)].slice(0,5).map(m => m[0]);
+      const sortAttrs = [...html.matchAll(/data-sort=["'][^"']*["']/gi)].slice(0,5).map(m => m[0]);
+      const itemIds = [...html.matchAll(/data-item-id=["']([^"']+)["']/gi)].slice(0,12).map(m => m[1]);
+      return { name, requestedUrl: url, finalUrl: r.url, status: r.status, contentType: r.headers.get('content-type'), length: html.length, title: title.replace(/\\s+/g,' ').slice(0,180), bodyTag, cacheAttrs, sortAttrs, itemIds, links, forms, scripts, hasTerm: html.toLowerCase().includes(term.toLowerCase()) };
     } catch (e) { return { name, requestedUrl: url, error: e.message }; }
   }));
   const jsUrl = 'https://videa.hu/static/uis/redesign/js/all_body.js?_rc=2026113005';
