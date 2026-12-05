@@ -8,7 +8,9 @@ const {
   extractVideaStreams,
   isValidRuntime,
   checkPageMetadata,
-  extractCandidateYears
+  extractCandidateYears,
+  isTitleMatch,
+  matchesEpisode
 } = require('./videa');
 const { extractIndavideoStreams } = require('./indavideo');
 const { netmoziTlsRequest } = require('./netmozi');
@@ -254,10 +256,8 @@ async function scrapeDMDAMedia(meta) {
           const pageHtml = await dmdaRequest(targetUrl, {}, clientIp);
           if (!pageHtml) return;
 
-          if (!isSeries) {
-            const pageCheck = checkPageMetadata(pageHtml, meta);
-            if (!pageCheck.match) return;
-          }
+          const pageCheck = checkPageMetadata(pageHtml, meta);
+          if (!pageCheck.match) return;
 
           const iframes = [...pageHtml.matchAll(/<iframe[^>]+src=["']([^"']+)["']/gi)].map(m => m[1]);
 
@@ -301,6 +301,12 @@ async function scrapeDMDAMedia(meta) {
                 const vcode = vcodeMatch[1];
                 const vData = await extractVideaStreams(vcode);
                 if (vData && !isValidRuntime(vData.duration, meta)) continue;
+                if (vData?.videoTitle) {
+                  const titleMatches = isTitleMatch(hu, vData.videoTitle, meta.year, isSeries) ||
+                    (meta.englishTitle && isTitleMatch(meta.englishTitle, vData.videoTitle, meta.year, isSeries));
+                  if (!titleMatches) continue;
+                  if (isSeries && !matchesEpisode(vData.videoTitle, meta.season, meta.episode, meta.episodeTitle)) continue;
+                }
                 const vStreams = vData?.sources || [];
                 for (const vs of vStreams) {
                   const qualLabel = vs.height >= 1080 ? '1080p FHD' : vs.height >= 720 ? '720p HD' : `${vs.height}p`;
