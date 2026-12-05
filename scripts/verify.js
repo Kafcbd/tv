@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const { isTitleMatch } = require('../src/scrapers/videa');
-const { extractDMDAMediaVideaCode, extractDMDAMediaIframeUrls, inspectDMDAMediaVideoTitle, formatDMDAMediaHosterStream, isSupportedDMDAMediaHosterUrl } = require('../src/scrapers/dmdamedia');
+const { extractDMDAMediaVideaCode, extractDMDAMediaIframeUrls, inspectDMDAMediaVideoTitle, formatDMDAMediaHosterStream, isSupportedDMDAMediaHosterUrl, isByseHosterUrl } = require('../src/scrapers/dmdamedia');
 const http = require('node:http');
 const app = require('../server');
 
@@ -13,6 +13,7 @@ async function runVerification() {
   assert.equal(extractDMDAMediaVideaCode('https://videa.hu/player?autoplay=1&v=short'), null);
 
   assert.equal(isSupportedDMDAMediaHosterUrl('https://bysefujedu.com/e/knfzw5nq0mau'), true);
+  assert.equal(isByseHosterUrl('https://bysefujedu.com/e/knfzw5nq0mau'), true);
   assert.equal(isSupportedDMDAMediaHosterUrl('https://unknown.example/embed/abc'), false);
   assert.equal(isSupportedDMDAMediaHosterUrl('https://notbyse.example/e/abc'), false);
   assert.equal(formatDMDAMediaHosterStream('https://bysefujedu.com/e/knfzw5nq0mau', 'A siló').name.includes('(Byse)'), true);
@@ -30,6 +31,7 @@ async function runVerification() {
   // DMDAMedia episode iframe provenance is authoritative; reject only explicit contradictions.
   const paktumMeta = { hungarianTitle: 'Paktum', englishTitle: 'The Pact', season: 1, episode: 1 };
   assert.equal(inspectDMDAMediaVideoTitle('PKT0101', paktumMeta).accepted, true);
+  assert.equal(inspectDMDAMediaVideoTitle('Silo S03E01s - 4887', { hungarianTitle: 'A siló', englishTitle: 'Silo', season: 3, episode: 1 }).accepted, true);
   assert.equal(inspectDMDAMediaVideoTitle('RenivideoA siló 1. évad 1. rész', { hungarianTitle: 'A siló', englishTitle: 'Silo', season: 1, episode: 1 }).accepted, true);
   assert.equal(inspectDMDAMediaVideoTitle('renivideoa silo 1.evad 1.resz', { hungarianTitle: 'A siló', englishTitle: 'Silo', season: 1, episode: 1 }).accepted, true);
   assert.equal(inspectDMDAMediaVideoTitle('Paktum S01E02', paktumMeta).accepted, false);
