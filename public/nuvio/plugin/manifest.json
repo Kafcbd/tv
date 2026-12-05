@@ -1,7 +1,7 @@
 {
-  "name": "Magyar StreamRuby helyi feloldó",
-  "version": "1.0.0",
-  "description": "Sorozat.cc magyar StreamRuby források eszközoldali HLS-feloldása Nuviohoz.",
+  "name": "Magyar helyi filmforrások",
+  "version": "1.1.0",
+  "description": "Filminvázió Videa és Sorozat.cc StreamRuby helyi feloldás Nuviohoz.",
   "author": "Kafcbd",
   "scrapers": [
     {
@@ -20,6 +20,24 @@
       ],
       "formats": [
         "hls"
+      ]
+    },
+    {
+      "id": "filminvazio-local",
+      "name": "Filminvázió – helyi Videa",
+      "description": "Filminvázió epizódok és filmek keresése a lejátszóeszközről; DooPlayerből Videa-forrás kinyerése.",
+      "version": "1.0.0",
+      "filename": "filminvazio.js",
+      "supportedTypes": [
+        "movie",
+        "series"
+      ],
+      "enabled": true,
+      "contentLanguage": [
+        "hu"
+      ],
+      "formats": [
+        "mp4"
       ]
     }
   ],
