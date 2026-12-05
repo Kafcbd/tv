@@ -260,6 +260,17 @@ async function resolveJwPlayerPage(url) {
         const match = html.match(/\bfetch\s*\(\s*(['"\x60])([^'"\x60]+)\1/i);
         return match?.[2] ? match[2].split('?')[0].slice(0, 180) : '';
       })(),
+      heartbeatTokenArgument: (() => {
+        const marker = html.indexOf('SR_LIVE_VIEWERS_V1');
+        if (marker < 0) return '';
+        const tail = html.slice(marker, marker + 12000);
+        const match = tail.match(/\}\s*\)\s*\(\s*player\s*,\s*([^)]+)\)/i);
+        if (!match) return 'invocation_not_found';
+        return match[1]
+          .replace(/(['"])[^'"]*\1/g, "'[redacted]'")
+          .replace(/\s+/g, ' ')
+          .slice(0, 240);
+      })(),
       fetchContext: (() => {
         const index = html.search(/\bfetch\s*\(/i);
         if (index < 0) return '';
