@@ -467,7 +467,7 @@ async function getStreams(type, rawId, config = {}) {
   let timeoutMs = config.timeoutMs || 6500;
 
   if (isRemoteCloudRuntime()) {
-    candidateScrapers = candidateScrapers.filter(s => s.id !== 'hdmozi' && s.id !== 'dmdamedia');
+    candidateScrapers = candidateScrapers.filter(s => s.id !== 'hdmozi');
     timeoutMs = Math.min(timeoutMs, isVercelRuntime() ? 5200 : 6500);
   }
 
@@ -538,12 +538,15 @@ async function getStreams(type, rawId, config = {}) {
       allStreams.some(s => s.height >= 720 && s.yearVerified !== false) ||
       allStreams.filter(s => s.yearVerified !== false).length >= 3;
     if (!hasGoodStreams && otherScrapers.length > 0 && config.stage !== 'fast') {
-      const otherPromises = otherScrapers.map(scraper =>
-        Promise.race([
+      const otherPromises = otherScrapers.map(scraper => {
+        // DMDAMedia is intentionally a slow fallback; allow its TLS/Cloudflare request
+        // a little more time on our own cloud deployments instead of disabling it there.
+        const scraperTimeoutMs = scraper.id === 'dmdamedia' ? Math.max(timeoutMs, 7800) : timeoutMs;
+        return Promise.race([
           scraper.fn(meta),
-          new Promise(resolve => setTimeout(() => resolve([]), timeoutMs))
-        ]).catch(() => [])
-      );
+          new Promise(resolve => setTimeout(() => resolve([]), scraperTimeoutMs))
+        ]).catch(() => []);
+      });
       const otherResults = await Promise.allSettled(otherPromises);
       otherResults.forEach(res => {
         if (res.status === 'fulfilled' && Array.isArray(res.value)) {
