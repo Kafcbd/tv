@@ -129,13 +129,20 @@ const EXCLUDED_PATHS = new Set([
 /**
  * Cloudflare-bypassing request for DMDAMedia using TLS session ticket suppression
  */
-async function dmdaRequest(targetUrl, options = {}, clientIp = null) {
+async function dmdaRequest(targetUrl, options = {}, clientIp = null, diagnostic = null) {
   try {
     const res = await netmoziTlsRequest(targetUrl, { ...options, clientIp });
+    if (diagnostic) diagnostic.tls = {
+      statusCode: res?.statusCode || 0,
+      bodyLength: res?.body?.length || 0,
+      server: res?.headers?.server || ''
+    };
     if (res && res.statusCode === 200 && res.body && res.body.length > 50) {
       return res.body;
     }
-  } catch (e) {}
+  } catch (e) {
+    if (diagnostic) diagnostic.tlsError = String(e?.message || e).slice(0, 240);
+  }
 
   // Standard fetch fallback
   try {
@@ -148,8 +155,17 @@ async function dmdaRequest(targetUrl, options = {}, clientIp = null) {
       body: options.body,
       signal: AbortSignal.timeout(5000)
     });
-    if (fRes.ok) return await fRes.text();
-  } catch (e) {}
+    const body = await fRes.text();
+    if (diagnostic) diagnostic.fetch = {
+      statusCode: fRes.status,
+      bodyLength: body.length,
+      server: fRes.headers.get('server') || '',
+      preview: body.slice(0, 180).replace(/\\s+/g, ' ')
+    };
+    if (fRes.ok) return body;
+  } catch (e) {
+    if (diagnostic) diagnostic.fetchError = String(e?.message || e).slice(0, 240);
+  }
 
   return null;
 }
@@ -360,5 +376,6 @@ async function scrapeDMDAMedia(meta) {
 
 module.exports = {
   scrapeDMDAMedia,
-  formatDMDAMediaHosterStream
+  formatDMDAMediaHosterStream,
+  dmdaRequest
 };
