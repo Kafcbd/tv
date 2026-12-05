@@ -1161,7 +1161,8 @@ app.get('/api/videa-page-diagnostic', async (req, res) => {
     const url = 'https://videa.hu' + path;
     const r = await fetch(url, {headers:{'User-Agent':'Mozilla/5.0'},signal:AbortSignal.timeout(7000)});
     const html = await r.text();
-    const title = (html.match(/<title[^>]*>([\\s\\S]*?)<\\/title>/i)||[])[1]||'';
+    const titlePart = (html.split('<title')[1] || '').split('</title>')[0] || '';
+    const title = titlePart.slice(titlePart.indexOf('>') + 1);
     const links = [...html.matchAll(/href=["']([^"']+)["']/gi)].map(m=>m[1]).filter(x=>/tagok|feltolt|channel|profil/i.test(x)).slice(0,40);
     const og = [...html.matchAll(/<meta[^>]+(?:property|name)=["'](og:[^"']+|author)["'][^>]+content=["']([^"']+)["']/gi)].map(m=>({key:m[1],value:m[2]}));
     return res.json({status:r.status,url:r.url,title:title.replace(/<[^>]+>/g,'').trim(),links,og,htmlLength:html.length,preview:html.slice(0,1500)});
