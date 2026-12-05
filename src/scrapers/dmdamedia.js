@@ -449,6 +449,19 @@ async function scrapeDMDAMedia(meta) {
                   title: `${cleanItemTitle}\\n🇭🇺 DMDAMedia (${hosterStream.name.match(/DMDAMedia \\(([^)]+)\\)/)?.[1] || 'Hoster'}) • 720p • Szinkron`
                 });
                 diag('dmdamedia_hoster_stream', { requestedTitle: hu, foundTitle: cleanItemTitle, hoster: hosterStream.name, url: iframeSrc });
+                if (Array.isArray(diagnostics)) {
+                  try {
+                    const probe = await fetch(iframeSrc, {
+                      headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0.0.0 Safari/537.36' },
+                      redirect: 'follow',
+                      signal: AbortSignal.timeout(6000)
+                    });
+                    diag('dmdamedia_hoster_probe', { requestedTitle: hu, foundTitle: cleanItemTitle, hoster: hosterStream.name, status: probe.status, ok: probe.ok, contentType: probe.headers.get('content-type') || '', finalUrl: probe.url });
+                    await probe.body?.cancel();
+                  } catch (probeError) {
+                    diag('dmdamedia_hoster_probe_error', { requestedTitle: hu, foundTitle: cleanItemTitle, hoster: hosterStream.name, reason: probeError?.message || String(probeError) });
+                  }
+                }
               }
             } else {
               diag('dmdamedia_unsupported_hoster', { requestedTitle: hu, foundTitle: cleanItemTitle, reason: 'Unsupported iframe host.', url: iframeSrc });
