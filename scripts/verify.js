@@ -1,9 +1,17 @@
 const assert = require('node:assert/strict');
 const { isTitleMatch } = require('../src/scrapers/videa');
+const { extractDMDAMediaVideaCode } = require('../src/scrapers/dmdamedia');
 const http = require('node:http');
 const app = require('../server');
 
 async function runVerification() {
+  // DMDAMedia Videa iframe parsing: query parameter order must not matter.
+  assert.equal(extractDMDAMediaVideaCode('https://videa.hu/player?v=oicZMWQOshjLqyAY'), 'oicZMWQOshjLqyAY');
+  assert.equal(extractDMDAMediaVideaCode('https://videa.hu/player?autoplay=1&v=oicZMWQOshjLqyAY'), 'oicZMWQOshjLqyAY');
+  assert.equal(extractDMDAMediaVideaCode('//videa.hu/player?autoplay=1&v=oicZMWQOshjLqyAY'), 'oicZMWQOshjLqyAY');
+  assert.equal(extractDMDAMediaVideaCode('https://example.com/player?autoplay=1&v=oicZMWQOshjLqyAY'), null);
+  assert.equal(extractDMDAMediaVideaCode('https://videa.hu/player?autoplay=1&v=short'), null);
+
   // Search relevance regressions: unrelated titles must never pass on one shared word.
   assert.equal(isTitleMatch('The Blue Road', 'Road to Ninja Naruto the Movie', '', true), false);
   assert.equal(isTitleMatch('Az ördög órája', 'A paraszt meg az ördög', '', false), false);
