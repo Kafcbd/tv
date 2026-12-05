@@ -10,10 +10,18 @@
       "description": "A StreamRuby HLS-linket közvetlenül a telefon vagy Android TV hálózatáról oldja fel.",
       "version": "1.0.0",
       "filename": "sorozatcc.js",
-      "supportedTypes": ["movie", "series"],
+      "supportedTypes": [
+        "movie",
+        "series"
+      ],
       "enabled": true,
-      "contentLanguage": ["hu"],
-      "formats": ["hls"]
+      "contentLanguage": [
+        "hu"
+      ],
+      "formats": [
+        "hls"
+      ]
     }
-  ]
+  ],
+  "id": "kafcbd-magyar-streamruby"
 }
