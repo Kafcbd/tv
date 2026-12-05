@@ -14,6 +14,7 @@ const {
 } = require('./videa');
 const { extractIndavideoStreams } = require('./indavideo');
 const { netmoziFetchWithRedirects } = require('./netmozi');
+const { webcrypto } = require('node:crypto');
 
 function normalize(str) {
   return (str || '')
@@ -249,6 +250,108 @@ function extractDMDAMediaIframeUrls(html) {
   return [...new Set(urls)];
 }
 
+
+function isByseHosterUrl(embedUrl) {
+  try {
+    const raw = String(embedUrl || '').trim();
+    const parsed = new URL(raw.startsWith('//') ? `https:${raw}` : raw);
+    return /^byse[a-z0-9]*\\.(?:com|to)$/i.test(parsed.hostname);
+  } catch {
+    return false;
+  }
+}
+
+async function extractByseStreams(embedUrl, diagnostics = null) {
+  const diag = (event, details = {}) => { if (Array.isArray(diagnostics)) diagnostics.push({ event, ...details }); };
+  try {
+    const raw = String(embedUrl || '').trim();
+    const parsed = new URL(raw.startsWith('//') ? `https:${raw}` : raw);
+    const idMatch = parsed.pathname.match(/^\\/e\\/([a-z0-9_-]+)/i);
+    if (!/^byse[a-z0-9]*\\.(?:com|to)$/i.test(parsed.hostname) || !idMatch) {
+      diag('byse_invalid_embed_url', { url: raw });
+      return null;
+    }
+    const videoCode = idMatch[1];
+    const apiUrl = `${parsed.origin}/api/videos/${encodeURIComponent(videoCode)}/`;
+    diag('byse_api_request', { url: apiUrl });
+    const response = await fetch(apiUrl, {
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0.0.0 Safari/537.36',
+        'Referer': raw,
+        'Accept': 'application/json, text/plain, */*'
+      },
+      redirect: 'follow',
+      signal: AbortSignal.timeout(8000)
+    });
+    if (!response.ok) {
+      diag('byse_api_http_error', { status: response.status, videoCode });
+      return null;
+    }
+    const video = await response.json();
+    const playback = video?.playback;
+    diag('byse_video_metadata', {
+      videoCode,
+      videoTitle: video?.title || null,
+      duration: Number(video?.duration_seconds) || 0,
+      playbackAvailable: Boolean(playback)
+    });
+    if (!playback || !Array.isArray(playback.key_parts) || !playback.payload || !playback.iv) {
+      diag('byse_playback_missing', { videoCode, reason: 'Missing encrypted playback configuration.' });
+      return null;
+    }
+    if (playback.expires_at && Date.parse(playback.expires_at) <= Date.now()) {
+      diag('byse_playback_expired', { videoCode, expiresAt: playback.expires_at });
+      return null;
+    }
+
+    const keyParts = playback.key_parts;
+    const version = Number(playback.version);
+    let selectedParts = keyParts;
+    if (Number.isInteger(version) && version >= 1 && version <= 20) {
+      const firstIndex = version;
+      const secondIndex = 31 - version;
+      if (firstIndex >= 1 && secondIndex >= 1 && firstIndex <= keyParts.length && secondIndex <= keyParts.length) {
+        selectedParts = [keyParts[firstIndex - 1], keyParts[secondIndex - 1]];
+      }
+    }
+    const decodeBase64Url = value => Buffer.from(String(value).replace(/-/g, '+').replace(/_/g, '/'), 'base64');
+    const keyBytes = Buffer.concat(selectedParts.filter(x => typeof x === 'string' && x.length > 0).map(decodeBase64Url));
+    const iv = decodeBase64Url(playback.iv);
+    const encryptedPayload = decodeBase64Url(playback.payload);
+    if (keyBytes.length !== 32 || iv.length !== 12 || encryptedPayload.length < 17) {
+      diag('byse_playback_invalid_crypto', { videoCode, keyLength: keyBytes.length, ivLength: iv.length, payloadLength: encryptedPayload.length });
+      return null;
+    }
+
+    const cryptoApi = globalThis.crypto?.subtle ? globalThis.crypto : webcrypto;
+    const key = await cryptoApi.subtle.importKey('raw', keyBytes, { name: 'AES-GCM' }, false, ['decrypt']);
+    const plaintext = await cryptoApi.subtle.decrypt({ name: 'AES-GCM', iv }, key, encryptedPayload);
+    const decoded = JSON.parse(Buffer.from(plaintext).toString('utf8'));
+    const rawSources = Array.isArray(decoded?.sources) ? decoded.sources : [];
+    const sources = rawSources
+      .filter(source => typeof source?.url === 'string' && /^https?:\\/\\//i.test(source.url))
+      .map(source => ({
+        name: source.quality || 'Byse HLS',
+        height: Number(source.height) || 720,
+        url: source.url,
+        mimeType: source.mime_type || '',
+        videoTitle: video.title || 'Byse video',
+        duration: Number(video.duration_seconds) || 0
+      }));
+    diag('byse_sources_found', {
+      videoCode,
+      videoTitle: video.title || null,
+      duration: Number(video.duration_seconds) || 0,
+      sourceCount: sources.length,
+      qualities: sources.map(source => source.height)
+    });
+    return { videoTitle: video.title || 'Byse video', duration: Number(video.duration_seconds) || 0, sources, videoCode };
+  } catch (error) {
+    diag('byse_resolver_error', { error: error?.message || String(error) });
+    return null;
+  }
+}
+
 async function scrapeDMDAMedia(meta) {
   const streams = [];
   const hu = meta.hungarianTitle || meta.englishTitle;
@@ -453,6 +556,44 @@ async function scrapeDMDAMedia(meta) {
                 });
               }
             } else if (isSupportedDMDAMediaHosterUrl(iframeSrc)) {
+              if (isByseHosterUrl(iframeSrc)) {
+                const byseData = await extractByseStreams(iframeSrc, diagnostics);
+                if (byseData?.sources?.length) {
+                  if (!isValidRuntime(byseData.duration, meta)) {
+                    diag('byse_stream_discarded', { requestedTitle: hu, foundTitle: byseData.videoTitle, reason: 'runtime_mismatch', duration: byseData.duration, runtimeMinutes: meta.runtimeMinutes });
+                    continue;
+                  }
+                  if (isSeries) {
+                    const titleCheck = inspectDMDAMediaVideoTitle(byseData.videoTitle, meta);
+                    if (!titleCheck.accepted) {
+                      diag('byse_stream_discarded', { requestedTitle: hu, foundTitle: byseData.videoTitle, reason: titleCheck.reason, ...titleCheck });
+                      continue;
+                    }
+                  } else if (meta.type === 'movie') {
+                    const movieMatch = isTitleMatch(hu, byseData.videoTitle, meta.year, false) ||
+                      (meta.englishTitle && isTitleMatch(meta.englishTitle, byseData.videoTitle, meta.year, false));
+                    if (!movieMatch) {
+                      diag('byse_stream_discarded', { requestedTitle: hu, foundTitle: byseData.videoTitle, reason: 'movie_title_mismatch' });
+                      continue;
+                    }
+                  }
+                  for (const source of byseData.sources) {
+                    const height = source.height || 720;
+                    const qualLabel = height >= 1080 ? '1080p FHD' : height >= 720 ? '720p HD' : `${height}p`;
+                    streams.push({
+                      name: `[HU] DMDAMedia (Byse HLS) ${qualLabel}`,
+                      title: `${cleanItemTitle}\\n🇭🇺 DMDAMedia (Byse HLS) • ${qualLabel} • Szinkron`,
+                      url: source.url,
+                      quality: height >= 1080 ? '1080p' : height >= 720 ? '720p' : '480p',
+                      height,
+                      source: 'dmdamedia',
+                      behaviorHints: { bingeGroup: 'hu-dmdamedia-byse' }
+                    });
+                  }
+                  diag('byse_resolved', { requestedTitle: hu, foundTitle: byseData.videoTitle, sourceCount: byseData.sources.length });
+                  continue;
+                }
+              }
               const hosterStream = formatDMDAMediaHosterStream(iframeSrc, cleanItemTitle);
               if (hosterStream) {
                 const hosterLabel = hosterStream.title.split('DMDAMedia / ')[1]?.split(' • ')[0] || 'Hoster';
@@ -508,6 +649,8 @@ module.exports = {
   scrapeDMDAMedia,
   formatDMDAMediaHosterStream,
   isSupportedDMDAMediaHosterUrl,
+  isByseHosterUrl,
+  extractByseStreams,
   extractDMDAMediaVideaCode,
   extractDMDAMediaIframeUrls,
   inspectDMDAMediaVideoTitle
