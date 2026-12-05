@@ -25,6 +25,31 @@ function normalize(str) {
     .trim();
 }
 
+function inspectDMDAMediaVideoTitle(videoTitle, meta) {
+  const title = String(videoTitle || '').trim();
+  const season = Number(meta?.season) || null, episode = Number(meta?.episode) || null;
+  if (!title || !season || !episode) return { accepted: true, reason: 'episode_page_provenance' };
+  const patterns = [
+    /\\bs(\\d{1,2})\\s*e(\\d{1,3})\\b/i,
+    /\\b(\\d{1,2})\\s*x\\s*(\\d{1,3})\\b/i,
+    /\\b(\\d{1,2})\\s*\\.?\\s*[eé]vad\\b[\\s\\S]{0,40}?\\b(\\d{1,3})\\s*\\.?\\s*resz\\b/i,
+    /\\bseason\\s*(\\d{1,2})\\b[\\s\\S]{0,40}?\\bepisode\\s*(\\d{1,3})\\b/i
+  ];
+  let match = null;
+  for (const re of patterns) { const m = title.match(re); if (m) { match = { season: Number(m[1]), episode: Number(m[2]), index: m.index }; break; } }
+  let compact = false;
+  if (!match) { const m = title.match(/^([a-z]{2,8})(\\d{2})(\\d{2})$/i); if (m) { match = { season: Number(m[2]), episode: Number(m[3]), index: 0 }; compact = true; } }
+  if (match && (match.season !== season || match.episode !== episode)) return { accepted: false, reason: 'explicit_episode_mismatch', parsedSeason: match.season, parsedEpisode: match.episode };
+  if (match && !compact) {
+    const prefix = title.slice(0, match.index).replace(/^(?:renivideoa?|reni|videoa|online|magyarul)\\s*/i, '').replace(/[^a-z0-9áéíóöőúüű]+/gi, ' ').trim();
+    const words = normalize(prefix).split(' ').filter(Boolean);
+    const targets = [meta?.hungarianTitle, meta?.englishTitle].filter(Boolean);
+    const prefixMatches = targets.some(target => isTitleMatch(target, prefix, meta?.year, true));
+    if (words.some(word => word.length >= 4) && !prefixMatches) return { accepted: false, reason: 'explicit_other_series_title', foundSeries: prefix, parsedSeason: match.season, parsedEpisode: match.episode };
+  }
+  return { accepted: true, reason: match ? 'explicit_episode_match' : 'episode_page_provenance', parsedSeason: match?.season, parsedEpisode: match?.episode };
+}
+
 /**
  * Normalizes hoster URLs (Filemoon, Byse, VOE, Vidmoly, StreamRuby, etc.)
  */
@@ -300,7 +325,7 @@ async function scrapeDMDAMedia(meta) {
           diag('page_metadata', { url: targetUrl, ...pageCheck });
           const pageTitle = (pageHtml.split('<title')[1] || '').split('</title>')[0] || '';
           console.warn('[DMDAMedia] page parsed', { url: targetUrl, length: pageHtml.length, pageCheck, title: pageTitle.replace(/<[^>]+>/g, '').slice(0, 120) });
-          if (!pageCheck.match) return;
+          if (!pageCheck.match) { diag('dmdamedia_page_rejected', { requestedTitle: hu, foundTitle: pageTitle.replace(/<[^>]+>/g, '').trim(), reason: pageCheck.reason || 'page_metadata_mismatch' }); return; }
 
           const iframes = extractDMDAMediaIframeUrls(pageHtml);
 
@@ -327,6 +352,8 @@ async function scrapeDMDAMedia(meta) {
             }));
           }
 
+          if (iframes.length === 0) diag('dmdamedia_no_iframe', { requestedTitle: hu, foundTitle: pageTitle.replace(/<[^>]+>/g, '').trim(), reason: 'No iframe found on episode page or selected hoster tabs.' });
+
           const seenUrls = new Set();
           let cleanItemTitle = (item.title || hu)
             .replace(/\r?\n/g, ' ')
@@ -347,33 +374,29 @@ async function scrapeDMDAMedia(meta) {
             console.warn('[DMDAMedia] iframe', iframeSrc.slice(0, 180), 'vcode=', vcode || 'none');
             if (vcode) {
               const vData = await extractVideaStreams(vcode, diagnostics);
-              if (vData && !isValidRuntime(vData.duration, meta)) {
-                diag('videa_rejected_runtime', { duration: vData.duration, runtimeMinutes: meta.runtimeMinutes });
+              if (!vData) {
+                diag('videa_stream_discarded', { requestedTitle: hu, foundTitle: null, reason: 'Videa returned no playable streams; see preceding resolver diagnostic for deleted/noembed details.' });
                 continue;
               }
-              if (vData?.videoTitle) {
-                const titleMatches = isTitleMatch(hu, vData.videoTitle, meta.year, isSeries) ||
-                  (meta.englishTitle && isTitleMatch(meta.englishTitle, vData.videoTitle, meta.year, isSeries));
-                // DMDAMedia sometimes labels Videa uploads with compact production codes
-                // (e.g. PKT0101) instead of the series title. Accept only when the code's
-                // final four digits explicitly encode the requested season and episode.
-                const codeMatch = isSeries
-                  ? String(vData.videoTitle).trim().match(/^[A-Z]{2,8}(\d{2})(\d{2})$/i)
-                  : null;
-                const codeMatchesEpisode = Boolean(codeMatch &&
-                  Number(codeMatch[1]) === Number(meta.season) &&
-                  Number(codeMatch[2]) === Number(meta.episode));
-                if (!titleMatches && !codeMatchesEpisode) {
-                  diag('videa_rejected_title', { videoTitle: vData.videoTitle, requestedTitle: hu });
+              if (!isValidRuntime(vData.duration, meta)) {
+                diag('videa_stream_discarded', { requestedTitle: hu, foundTitle: vData.videoTitle || null, reason: `runtime_mismatch: duration=${vData.duration}, expectedMinutes=${meta.runtimeMinutes}` });
+                diag('videa_rejected_runtime', { requestedTitle: hu, foundTitle: vData.videoTitle || null, reason: 'runtime_mismatch', duration: vData.duration, runtimeMinutes: meta.runtimeMinutes });
+                continue;
+              }
+              if (isSeries) {
+                const titleCheck = inspectDMDAMediaVideoTitle(vData.videoTitle, meta);
+                if (!titleCheck.accepted) {
+                  diag('videa_stream_discarded', { requestedTitle: hu, foundTitle: vData.videoTitle || null, reason: titleCheck.reason, ...titleCheck });
+                  diag('videa_rejected_episode_or_series', { requestedTitle: hu, foundTitle: vData.videoTitle || null, ...titleCheck });
                   continue;
                 }
-                if (isSeries && !codeMatchesEpisode &&
-                    !matchesEpisode(vData.videoTitle, meta.season, meta.episode, meta.episodeTitle)) {
-                  diag('videa_rejected_episode', { videoTitle: vData.videoTitle, season: meta.season, episode: meta.episode, episodeTitle: meta.episodeTitle });
+                diag('videa_episode_provenance_accepted', { requestedTitle: hu, foundTitle: vData.videoTitle || null, reason: titleCheck.reason });
+              } else if (vData.videoTitle && meta.type === 'movie') {
+                const titleMatches = isTitleMatch(hu, vData.videoTitle, meta.year, false) ||
+                  (meta.englishTitle && isTitleMatch(meta.englishTitle, vData.videoTitle, meta.year, false));
+                if (!titleMatches) {
+                  diag('videa_stream_discarded', { requestedTitle: hu, foundTitle: vData.videoTitle, reason: 'movie_title_mismatch' });
                   continue;
-                }
-                if (codeMatchesEpisode) {
-                  diag('videa_episode_code_match', { videoTitle: vData.videoTitle, season: meta.season, episode: meta.episode });
                 }
               }
               const vStreams = vData?.sources || [];
@@ -392,7 +415,11 @@ async function scrapeDMDAMedia(meta) {
               }
             }
           }
-        } catch (e) { diag('candidate_processing_error', { url: item.url, error: e?.stack || e?.message || String(e) }); console.warn('[DMDAMedia] candidate processing error', item.url, e?.stack || e?.message || String(e)); }
+        } catch (e) {
+          diag('videa_stream_discarded', { requestedTitle: hu, foundTitle: null, reason: e?.message || String(e) });
+          diag('candidate_processing_error', { url: item.url, requestedTitle: hu, foundTitle: null, reason: e?.message || String(e), error: e?.stack || e?.message || String(e) });
+          console.warn('[DMDAMedia] candidate processing error', item.url, e?.stack || e?.message || String(e));
+        }
       }));
 
       if (streams.length > 0) break;
@@ -407,5 +434,6 @@ module.exports = {
   scrapeDMDAMedia,
   formatDMDAMediaHosterStream,
   extractDMDAMediaVideaCode,
-  extractDMDAMediaIframeUrls
+  extractDMDAMediaIframeUrls,
+  inspectDMDAMediaVideoTitle
 };
