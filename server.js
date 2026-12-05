@@ -1370,7 +1370,7 @@ app.get('/api/test', async (req, res) => {
               return [name, String(value).slice(0, 180)];
             }).filter(([, value]) => value));
           })(),
-          bodyPreview: String(bodyText).replace(/https?:\\/\\/[^\\s"'<>]+/gi, '[url]').replace(/([?&](?:token|auth|sig|signature|key|expires?|t|s)=)[^&"'\\s]+/gi, '$1[redacted]').replace(/\\s+/g, ' ').slice(0, 360),
+          bodyPreview: String(bodyText).replace(/https?:[/][/][^\s"'<>]+/gi, '[url]').replace(/([?&](?:token|auth|sig|signature|key|expires?|t|s)=)[^&"'\s]+/gi, '$1[redacted]').replace(/\s+/g, ' ').slice(0, 360),
           finalHost: (() => { try { return new URL(response.url || candidate.url).hostname; } catch { return ''; } })(),
         });
         const headers = { ...requestHeaders, Accept: '*/*' };
@@ -1430,7 +1430,7 @@ app.get('/api/test', async (req, res) => {
                 contentType: response.headers?.['content-type'] || '',
                 server: response.headers?.server || '',
                 diagnosticHeaders: Object.fromEntries(['www-authenticate', 'x-request-id', 'x-cache', 'x-served-by', 'via', 'cf-ray', 'retry-after'].map(name => [name, String(response.headers?.[name] || '').slice(0, 180)]).filter(([, value]) => value)),
-                bodyPreview: String(response.text || '').replace(/https?:\\/\\/[^\\s"'<>]+/gi, '[url]').replace(/([?&](?:token|auth|sig|signature|key|expires?|t|s)=)[^&"'\\s]+/gi, '$1[redacted]').replace(/\\s+/g, ' ').slice(0, 360),
+                bodyPreview: String(response.text || '').replace(/https?:[/][/][^\s"'<>]+/gi, '[url]').replace(/([?&](?:token|auth|sig|signature|key|expires?|t|s)=)[^&"'\s]+/gi, '$1[redacted]').replace(/\s+/g, ' ').slice(0, 360),
                 finalHost: (() => { try { return new URL(response.finalUrl || candidate.url).hostname; } catch { return ''; } })(),
               }
             : {
