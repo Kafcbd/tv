@@ -724,6 +724,24 @@ app.all('/proxy/sorozatcc', async (req, res) => {
     try { finalUrl = new URL(upstream.url || target.href); } catch { return res.status(502).end('Invalid upstream response'); }
     if (!isAllowedSorozatCcHost(finalUrl.hostname)) return res.status(502).end('Blocked upstream redirect');
 
+    // Safe, opt-in diagnostics: expose status and a short body preview without URLs or request headers.
+    res.setHeader('X-Sorozat-Proxy', 'hit');
+    res.setHeader('X-Sorozat-Upstream-Status', String(upstream.status));
+    res.setHeader('X-Sorozat-Upstream-Host', finalUrl.hostname);
+
+    if (String(req.query.debug || '') === '1') {
+      const preview = req.method === 'GET' ? (await upstream.text()).slice(0, 240).replace(/[\\r\\n]+/g, ' ') : '';
+      res.status(200).type('text/plain').send([
+        'proxy=hit',
+        'upstream_status=' + upstream.status,
+        'upstream_ok=' + upstream.ok,
+        'upstream_host=' + finalUrl.hostname,
+        'content_type=' + (upstream.headers.get('content-type') || ''),
+        'body_preview=' + preview
+      ].join('\\n'));
+      return;
+    }
+
     const contentType = upstream.headers.get('content-type') || '';
     const isPlaylist = req.method === 'GET' &&
       (/mpegurl|vnd\.apple\.mpegurl/i.test(contentType) || /\.m3u8(?:$|[?#])/i.test(finalUrl.href));
