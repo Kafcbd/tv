@@ -621,7 +621,7 @@ async function handleStream(req, res) {
         const upstreamUrl = url.pathname === '/proxy/byse'
           ? new URL(url.searchParams.get('url') || '')
           : url;
-        return /(?:^|\\.)r66nv9ed\\.com$/i.test(upstreamUrl.hostname) &&
+        return /(?:^|\.)r66nv9ed\.com$/i.test(upstreamUrl.hostname) &&
           ['t', 's', 'e'].every(key => upstreamUrl.searchParams.has(key));
       } catch {
         return false;
