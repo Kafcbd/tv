@@ -1148,26 +1148,34 @@ app.get('/api/videa-diagnostic', async (req, res) => {
   const results = await Promise.all(targets.map(async ([name, url]) => {
     try {
       const r = await fetch(url, {
-        headers: {
-          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
-          'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-          'Accept-Language': 'hu-HU,hu;q=0.9,en-US;q=0.8'
-        },
-        redirect: 'follow',
-        signal: AbortSignal.timeout(9000)
+        headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36', 'Accept-Language': 'hu-HU,hu;q=0.9,en-US;q=0.8' },
+        redirect: 'follow', signal: AbortSignal.timeout(9000)
       });
       const html = await r.text();
-      const links = [...html.matchAll(/href=["']((?:https?:)?\/\/videa\.hu)?(\/videok\/[^"'#\s?]+)(?:\?[^"'#\s]*)?["']/gi)]
-        .slice(0, 15).map(m => m[2]);
+      const links = [...html.matchAll(/href=["']((?:https?:)?\/\/videa\.hu)?(\/videok\/[^"'#\s?]+)(?:\?[^"'#\s]*)?["']/gi)].slice(0, 15).map(m => m[2]);
       const title = (html.match(/<title[^>]*>([\s\S]*?)<\/title>/i) || [])[1] || '';
+      const forms = [...html.matchAll(/<form\b[\s\S]*?<\/form>/gi)].slice(0, 5).map(m => m[0].slice(0, 1800));
       const scripts = [...html.matchAll(/<script[^>]+src=["']([^"']+)/gi)].slice(0, 12).map(m => m[1]);
-      return { name, requestedUrl: url, finalUrl: r.url, status: r.status, contentType: r.headers.get('content-type'), length: html.length, title: title.replace(/\s+/g,' ').slice(0,180), links, scripts, hasTerm: html.toLowerCase().includes(term.toLowerCase()) };
-    } catch (e) {
-      return { name, requestedUrl: url, error: e.message };
-    }
+      return { name, requestedUrl: url, finalUrl: r.url, status: r.status, contentType: r.headers.get('content-type'), length: html.length, title: title.replace(/\s+/g,' ').slice(0,180), links, forms, scripts, hasTerm: html.toLowerCase().includes(term.toLowerCase()) };
+    } catch (e) { return { name, requestedUrl: url, error: e.message }; }
   }));
+  const jsUrl = 'https://videa.hu/static/uis/redesign/js/all_body.js?_rc=2026113005';
+  let jsInfo = null;
+  try {
+    const jr = await fetch(jsUrl, { headers: { 'User-Agent': 'Mozilla/5.0' }, signal: AbortSignal.timeout(9000) });
+    const js = await jr.text();
+    const needles = ['searchVideos','video_kereses','kereses','search','autocomplete','ajax'];
+    const snippets = [];
+    for (const needle of needles) {
+      let pos = -1, count = 0;
+      while ((pos = js.toLowerCase().indexOf(needle.toLowerCase(), pos + 1)) >= 0 && count++ < 8) {
+        snippets.push({ needle, at: pos, text: js.slice(Math.max(0,pos-260), Math.min(js.length,pos+520)) });
+      }
+    }
+    jsInfo = { status: jr.status, length: js.length, snippets };
+  } catch (e) { jsInfo = { error: e.message }; }
   res.setHeader('Cache-Control', 'no-store');
-  res.json({ term, results });
+  res.json({ term, results, jsInfo });
 });
 
 // 11. Provider Diagnostic / Tester Endpoint
