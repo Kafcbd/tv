@@ -455,9 +455,10 @@ async function scrapeDMDAMedia(meta) {
             } else if (isSupportedDMDAMediaHosterUrl(iframeSrc)) {
               const hosterStream = formatDMDAMediaHosterStream(iframeSrc, cleanItemTitle);
               if (hosterStream) {
+                const hosterLabel = hosterStream.title.split('DMDAMedia / ')[1]?.split(' • ')[0] || 'Hoster';
                 streams.push({
                   ...hosterStream,
-                  title: `${cleanItemTitle}\\n🇭🇺 DMDAMedia (${hosterStream.name.split('DMDAMedia (')[1]?.split(')')[0] || 'Hoster'}) • 720p • Szinkron`
+                  title: `${cleanItemTitle}\\n🇭🇺 DMDAMedia (${hosterLabel}) • 720p • Szinkron`
                 });
                 diag('dmdamedia_hoster_stream', { requestedTitle: hu, foundTitle: cleanItemTitle, hoster: hosterStream.name, url: iframeSrc });
                 if (Array.isArray(diagnostics)) {
@@ -472,8 +473,12 @@ async function scrapeDMDAMedia(meta) {
                       requestedTitle: hu, foundTitle: cleanItemTitle, hoster: hosterStream.name,
                       status: probe.status, ok: probe.ok, contentType: probe.headers.get('content-type') || '',
                       finalUrl: probe.url, htmlLength: probeHtml.length,
-                      hasVideoMarkup: /<video\b|jwplayer|player\.setup|sources\s*:/i.test(probeHtml),
-                      hasMediaUrl: /\.(?:mp4|m3u8|mpd)(?:[?#]|$)/i.test(probeHtml)
+                      pageTitle: (probeHtml.match(/<title[^>]*>([\\s\\S]*?)<\\/title>/i)?.[1] || '').replace(/<[^>]+>/g, '').trim(),
+                      challengeDetected: /cloudflare|captcha|just a moment|access denied/i.test(probeHtml),
+                      hasIframe: /<iframe\\b/i.test(probeHtml),
+                      hasVideoMarkup: /<video\\b|jwplayer|player\\.setup|sources\\s*:/i.test(probeHtml),
+                      hasMediaUrl: /\\.(?:mp4|m3u8|mpd)(?:[?#]|$)/i.test(probeHtml),
+                      htmlPreview: probeHtml.replace(/<script[\\s\\S]*?<\\/script>/gi, '').slice(0, 360).replace(/\\s+/g, ' ')
                     });
                   } catch (probeError) {
                     diag('dmdamedia_hoster_probe_error', { requestedTitle: hu, foundTitle: cleanItemTitle, hoster: hosterStream.name, reason: probeError?.message || String(probeError) });
