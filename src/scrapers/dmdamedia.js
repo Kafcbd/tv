@@ -358,7 +358,7 @@ async function scrapeDMDAMedia(meta) {
                 // (e.g. PKT0101) instead of the series title. Accept only when the code's
                 // final four digits explicitly encode the requested season and episode.
                 const codeMatch = isSeries
-                  ? String(vData.videoTitle).trim().match(/^[A-Z]{2,8}(\\d{2})(\\d{2})$/i)
+                  ? String(vData.videoTitle).trim().match(/^[A-Z]{2,8}(\d{2})(\d{2})$/i)
                   : null;
                 const codeMatchesEpisode = Boolean(codeMatch &&
                   Number(codeMatch[1]) === Number(meta.season) &&
