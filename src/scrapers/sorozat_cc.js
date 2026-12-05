@@ -492,6 +492,11 @@ async function scrapeSorozatCC(meta) {
       .filter(item => item.status === 'fulfilled' && item.value)
       .map(item => item.value);
 
+    if (lastSorozatCcDebug) {
+      lastSorozatCcDebug.resolvedCount = streams.length;
+      lastSorozatCcDebug.streams = streams.map(stream => stream.name);
+    }
+
     streamCache.set(titleKey, { streams, ts: Date.now() });
     if (streamCache.size > 120) streamCache.delete(streamCache.keys().next().value);
     return streams;
@@ -503,5 +508,6 @@ async function scrapeSorozatCC(meta) {
 module.exports = {
   scrapeSorozatCC,
   findTitlePath,
-  resolveSourceUrl
+  resolveSourceUrl,
+  getLastSorozatCcDebug
 };
