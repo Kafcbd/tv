@@ -1200,36 +1200,6 @@ app.get('/api/videa-lazy-diagnostic', async (req, res) => {
   } catch (e) { return res.status(500).json({error:e.message}); }
 });
 
-// Temporary DMDAMedia network diagnostic for the development branch.
-app.get('/api/dmdamedia-diagnostic', async (req, res) => {
-  const title = String(req.query.title || 'A siló').trim();
-  const diagnostic = {};
-  try {
-    const { dmdaRequest } = require('./src/scrapers/dmdamedia');
-    const body = await dmdaRequest('https://dmdamedia.hu/search', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({ search: title }).toString()
-    }, null, diagnostic);
-    const candidates = body
-      ? [...body.matchAll(/<a[^>]+href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi)]
-          .map(m => ({ url: m[1], title: m[2].replace(/<[^>]+>/g, '').trim() }))
-          .filter(x => x.url.startsWith('/') && x.title)
-          .slice(0, 20)
-      : [];
-    res.json({
-      ok: Boolean(body),
-      title,
-      diagnostic,
-      bodyLength: body?.length || 0,
-      candidates,
-      bodyPreview: body ? body.slice(0, 240).replace(/\s+/g, ' ') : ''
-    });
-  } catch (e) {
-    res.status(500).json({ ok: false, title, diagnostic, error: e.message });
-  }
-});
-
 // 11. Provider Diagnostic / Tester Endpoint
 app.get('/api/provider-test', async (req, res) => {
   const providerId = (req.query.provider || '').toLowerCase().trim();
