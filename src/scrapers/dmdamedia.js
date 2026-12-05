@@ -309,28 +309,28 @@ async function scrapeDMDAMedia(meta) {
             // Accept Videa's v= parameter regardless of query parameter order.
             const vcode = extractDMDAMediaVideaCode(iframeSrc);
             if (vcode) {
-            const vData = await extractVideaStreams(vcode);
-            if (vData && !isValidRuntime(vData.duration, meta)) continue;
-            if (vData?.videoTitle) {
-              const titleMatches = isTitleMatch(hu, vData.videoTitle, meta.year, isSeries) ||
-                (meta.englishTitle && isTitleMatch(meta.englishTitle, vData.videoTitle, meta.year, isSeries));
-              if (!titleMatches) continue;
-              if (isSeries && !matchesEpisode(vData.videoTitle, meta.season, meta.episode, meta.episodeTitle)) continue;
-            }
-            const vStreams = vData?.sources || [];
-            for (const vs of vStreams) {
-              const qualLabel = vs.height >= 1080 ? '1080p FHD' : vs.height >= 720 ? '720p HD' : `${vs.height}p`;
-              streams.push({
-                name: `[HU] DMDAMedia ${qualLabel}`,
-                title: `${cleanItemTitle}\n🇭🇺 DMDAMedia (Videa) • ${qualLabel} • Szinkron`,
-                url: vs.url,
-                quality: vs.height >= 1080 ? '1080p' : vs.height >= 720 ? '720p' : '480p',
-                height: vs.height,
-                source: 'dmdamedia',
-                yearVerified: true
-              });
-            }
-            continue;
+              const vData = await extractVideaStreams(vcode);
+              if (vData && !isValidRuntime(vData.duration, meta)) continue;
+              if (vData?.videoTitle) {
+                const titleMatches = isTitleMatch(hu, vData.videoTitle, meta.year, isSeries) ||
+                  (meta.englishTitle && isTitleMatch(meta.englishTitle, vData.videoTitle, meta.year, isSeries));
+                if (!titleMatches) continue;
+                if (isSeries && !matchesEpisode(vData.videoTitle, meta.season, meta.episode, meta.episodeTitle)) continue;
+              }
+              const vStreams = vData?.sources || [];
+              for (const vs of vStreams) {
+                const qualLabel = vs.height >= 1080 ? '1080p FHD' : vs.height >= 720 ? '720p HD' : `${vs.height}p`;
+                streams.push({
+                  name: `[HU] DMDAMedia ${qualLabel}`,
+                  title: `${cleanItemTitle}\\n🇭🇺 DMDAMedia (Videa) • ${qualLabel} • Szinkron`,
+                  url: vs.url,
+                  quality: vs.height >= 1080 ? '1080p' : vs.height >= 720 ? '720p' : '480p',
+                  height: vs.height,
+                  source: 'dmdamedia',
+                  yearVerified: true
+                });
+              }
+              continue;
             }
 
             // 2. Indavideo embed (Direct MP4 extraction)
