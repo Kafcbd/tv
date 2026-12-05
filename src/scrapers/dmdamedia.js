@@ -583,7 +583,12 @@ async function scrapeDMDAMedia(meta) {
                     streams.push({
                       name: `[HU] DMDAMedia (Byse HLS) ${qualLabel}`,
                       title: `${cleanItemTitle}\\n🇭🇺 DMDAMedia (Byse HLS) • ${qualLabel} • Szinkron`,
-                      url: source.url,
+                      // Keep the signed CDN URL behind our server-side HLS proxy.
+                      // This avoids Android DNS/CDN quirks and applies the browser headers
+                      // required by Byse to both playlists and media segments.
+                      url: meta.hostUrl
+                        ? `${String(meta.hostUrl).replace(/\\/+$/, '')}/proxy/byse?url=${encodeURIComponent(source.url)}`
+                        : source.url,
                       quality: height >= 1080 ? '1080p' : height >= 720 ? '720p' : '480p',
                       height,
                       source: 'dmdamedia',
