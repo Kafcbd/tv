@@ -8,7 +8,7 @@ const { UA } = require('./meta');
  * Bypasses Cloudflare standard JS/TLS fingerprint blocks on Vercel serverless functions
  * without requiring headless browsers.
  */
-function cfRequest(urlStr, options = {}, redirectCount = 4) {
+function cfRequest(urlStr, options = {}, redirectCount = 4, redirectTrace = []) {
   const {
     method = 'GET',
     headers = {},
@@ -38,7 +38,9 @@ function cfRequest(urlStr, options = {}, redirectCount = 4) {
             status: r.status,
             text,
             finalUrl: r.url || urlStr,
-            headers: Object.fromEntries(r.headers.entries())
+            headers: Object.fromEntries(r.headers.entries()),
+            redirectTrace,
+            setCookieNames: []
           });
         })
         .catch(() => resolve(null));
@@ -128,6 +130,7 @@ function cfRequest(urlStr, options = {}, redirectCount = 4) {
       const status = statusMatch ? parseInt(statusMatch[1], 10) : 0;
 
       const respHeaders = {};
+      const setCookieNames = [];
       const lines = headerPart.split('\r\n').slice(1);
       for (const line of lines) {
         const idx = line.indexOf(':');
@@ -135,7 +138,10 @@ function cfRequest(urlStr, options = {}, redirectCount = 4) {
           const k = line.slice(0, idx).trim().toLowerCase();
           const v = line.slice(idx + 1).trim();
           if (k === 'set-cookie') {
-            respHeaders[k] = respHeaders[k] ? `${respHeaders[k]}; ${v.split(';')[0]}` : v.split(';')[0];
+            const cookiePair = v.split(';')[0];
+            const cookieName = cookiePair.split('=')[0]?.trim();
+            if (cookieName) setCookieNames.push(cookieName);
+            respHeaders[k] = respHeaders[k] ? `${respHeaders[k]}; ${cookiePair}` : cookiePair;
           } else {
             respHeaders[k] = v;
           }
@@ -149,7 +155,14 @@ function cfRequest(urlStr, options = {}, redirectCount = 4) {
         } catch {
           return done(null);
         }
-        return done(await cfRequest(nextUrl, options, redirectCount - 1));
+        const nextHost = (() => { try { return new URL(nextUrl).hostname.toLowerCase(); } catch { return ''; } })();
+        const traceEntry = {
+          status,
+          fromHost: parsed.hostname.toLowerCase(),
+          toHost: nextHost,
+          setCookieNames: [...new Set(setCookieNames)]
+        };
+        return done(await cfRequest(nextUrl, options, redirectCount - 1, [...redirectTrace, traceEntry]));
       }
 
       let bodyBuf = raw.subarray(sep + 4);
@@ -180,7 +193,9 @@ function cfRequest(urlStr, options = {}, redirectCount = 4) {
         status,
         text: bodyBuf.toString('utf8'),
         finalUrl: urlStr,
-        headers: respHeaders
+        headers: respHeaders,
+        redirectTrace,
+        setCookieNames: [...new Set(setCookieNames)]
       });
     });
 
