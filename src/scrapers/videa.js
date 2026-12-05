@@ -303,6 +303,7 @@ async function _extractVideaStreamsUncached(vcode, diagnostics = null) {
           }
         } catch (e) {}
       }
+      diag('videa_noembed', { sample: xmlStr.slice(0, 300).replace(/\s+/g, ' ') });
       return null;
     }
 
@@ -353,8 +354,10 @@ async function _extractVideaStreamsUncached(vcode, diagnostics = null) {
       });
     }
 
+    diag('videa_sources_found', { sourceCount: sources.length, videoTitle, duration });
     return { videoTitle, duration, uploadYear, sources };
   } catch (err) {
+    diag('videa_resolver_error', { error: String(err?.message || err) });
     return null;
   }
 }
