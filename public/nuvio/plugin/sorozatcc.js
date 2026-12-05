@@ -37,6 +37,9 @@ async function getStreams(tmdbId, mediaType, season, episode) {
   try {
     var type = (mediaType === 'series' || mediaType === 'tv' || mediaType === 'show') ? 'series' : 'movie';
     var id = String(tmdbId || '').trim().replace(/\.json$/i, '');
+    // Nuvio passes the resolved TMDB ID as a bare numeric string (not tmdb:123).
+    // The bridge API expects an explicitly namespaced ID.
+    if (/^\d+$/.test(id)) id = 'tmdb:' + id;
     if (type === 'series') {
       if (/^tt\d+:/i.test(id)) id = id.split(':')[0];
       else if (/^(?:tmdb|tvdb):\d+:/i.test(id)) id = id.split(':').slice(0, 2).join(':');
