@@ -268,7 +268,7 @@ async function resolveVidaraPage(url) {
   });
   if (!page || page.status !== 200 || !page.text) return null;
 
-  const iframeMatch = page.text.match(/<iframe\\b[^>]+src=["']([^"']+)["']/i);
+  const iframeMatch = page.text.match(/<iframe\b[^>]+src=["']([^"']+)["']/i);
   if (!iframeMatch) return null;
 
   let iframe;
@@ -294,10 +294,7 @@ async function resolveVidaraPage(url) {
   const filecode = iframeUrl.pathname.split('/').filter(Boolean).pop();
   if (!filecode) return null;
 
-  // Vidara may serve its player/API from a mirror host different from the
-  // public embed domain. The player declares the active API origin in
-  // MIRROR_ORIGIN; use that same origin for /api/stream and HLS headers.
-  const mirrorOriginMatch = iframePage.text.match(/MIRROR_ORIGIN\\s*=\\s*["']([^"']+)["']/i);
+  const mirrorOriginMatch = iframePage.text.match(/MIRROR_ORIGIN\s*=\s*["']([^"']+)["']/i);
   let streamOrigin = iframeUrl.origin;
   if (mirrorOriginMatch?.[1]) {
     try {
@@ -334,8 +331,8 @@ async function resolveVidaraPage(url) {
     const data = JSON.parse(response.text);
     const hlsUrl = String(data.streaming_url || '');
     // Do not publish a stream URL explicitly bound to the server's egress IP.
-    if (hlsUrl && /-\\d{1,3}(?:\\.\\d{1,3}){3}-/.test(hlsUrl)) return null;
-    return /^https?:\\/\\//i.test(hlsUrl)
+    if (hlsUrl && /-\d{1,3}(?:\.\d{1,3}){3}-/.test(hlsUrl)) return null;
+    return /^https?:\/\//i.test(hlsUrl)
       ? {
           url: hlsUrl,
           requestHeaders: {
