@@ -1180,18 +1180,31 @@ app.get('/api/videa-diagnostic', async (req, res) => {
     }
     jsInfo = { status: jr.status, length: js.length, snippets, lazyCode: js.slice(124500, 136500) };
   } catch (e) { jsInfo = { error: e.message }; }
-  const lazyTests = await Promise.all([
-    ['lazy-path', `https://videa.hu/lazy/kereses/${enc}`],
-    ['lazy-path-slash', `https://videa.hu/lazy/kereses/${enc}/`]
-  ].map(async ([name, url]) => {
-    try {
-      const r = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0', 'X-Requested-With': 'XMLHttpRequest', 'Referer': 'https://videa.hu/kereses/' + enc, 'Accept': 'application/json, text/javascript, */*; q=0.01' }, signal: AbortSignal.timeout(9000) });
-      const body = await r.text();
-      return { name, url, status: r.status, contentType: r.headers.get('content-type'), length: body.length, body: body.slice(0, 5000) };
-    } catch (e) { return { name, url, error: e.message }; }
-  }));
+  const firstSearch = results[0];
+  const cacheId = firstSearch?.cacheAttrs?.[0]?.match(/data-cache-id=["']([^"']*)/)?.[1] || term;
+  const sort = firstSearch?.sortAttrs?.[0]?.match(/data-sort=["']([^"']*)/)?.[1] || '0';
+  const lastItemId = firstSearch?.itemIds?.[firstSearch.itemIds.length - 1] || '';
+  const itemCount = firstSearch?.itemIds?.length || 0;
+  const lazyUrl = 'https://videa.hu/lazy/kereses/' + encodeURIComponent(term)
+    + '?cacheId=' + encodeURIComponent(cacheId)
+    + '&lastItemId=' + encodeURIComponent(lastItemId)
+    + '&itemCount=' + itemCount
+    + '&sort=' + encodeURIComponent(sort);
+  let lazyResult;
+  try {
+    const lr = await fetch(lazyUrl, { headers: {
+      'User-Agent': 'Mozilla/5.0',
+      'X-Requested-With': 'XMLHttpRequest',
+      'Referer': firstSearch?.finalUrl || 'https://videa.hu/kereses/' + encodeURIComponent(term),
+      'Accept': 'text/html, */*; q=0.01'
+    }, signal: AbortSignal.timeout(12000) });
+    const body = await lr.text();
+    const lazyIds = [...body.matchAll(/data-item-id=["']([^"']+)["']/gi)].map(m => m[1]);
+    const lazyLinks = [...body.matchAll(/href=["']((?:https?:)?\\/\\/videa\\.hu)?(\\/videok\\/[^"'#\\s?]+)(?:\\?[^"'#\\s]*)?["']/gi)].map(m => m[2]);
+    lazyResult = { url: lazyUrl, status: lr.status, contentType: lr.headers.get('content-type'), length: body.length, itemIds: lazyIds, links: lazyLinks.slice(0,40), preview: body.slice(0,2500) };
+  } catch (e) { lazyResult = { url: lazyUrl, error: e.message }; }
   res.setHeader('Cache-Control', 'no-store');
-  res.json({ term, results, jsInfo, lazyTests });
+  res.json({ term, results, jsInfo, lazyResult });
 });
 
 // 11. Provider Diagnostic / Tester Endpoint
