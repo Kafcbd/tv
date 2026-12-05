@@ -65,6 +65,10 @@ function terms(meta) {
   titles.forEach(function(t){if(meta.type==='series'){out.push(t+' '+meta.season+'x'+meta.episode,t+' '+meta.season+'. évad '+meta.episode+'. rész',t); }else{if(meta.year)out.push(t+' '+meta.year);out.push(t);}});
   return out.filter(function(t,i){return out.indexOf(t)===i;});
 }
+function slugifyTitle(value) {
+  return String(value||'').toLowerCase().normalize('NFD').replace(/[\\u0300-\\u036f]/g,'')
+    .replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'');
+}
 async function findPages(meta) {
   var queries=terms(meta);
   console.info('[Filminvazio] search terms:',queries.join(' | '));
@@ -82,6 +86,22 @@ async function findPages(meta) {
     var showPages=await Promise.all(shows.map(function(u){return getText(u).catch(function(){return '';});}));
     showPages.forEach(function(html){anchors(html).forEach(function(u){var ep=episodeNo(u);if(ep&&ep.season===+meta.season&&ep.episode===+meta.episode&&found.indexOf(u)<0)found.push(u);});});
     found=found.filter(function(u){var ep=episodeNo(u);return ep&&ep.season===+meta.season&&ep.episode===+meta.episode;});
+  }
+  // Filminvázió commonly uses predictable /resz/<title>-<season>x<episode> slugs.
+  // Try these direct episode URLs as a fallback when its WordPress search omits the result.
+  if(meta.type==='series') {
+    var rawTitles=[meta.hungarianTitle,meta.englishTitle].filter(Boolean);
+    for(var ti=0;ti<rawTitles.length;ti++) {
+      var candidate=SITE+'/resz/'+slugifyTitle(rawTitles[ti])+'-'+meta.season+'x'+meta.episode;
+      if(found.indexOf(candidate)>=0)continue;
+      try {
+        var candidateHtml=await getText(candidate);
+        if(candidateHtml && /dooplay_player_option|player-option-/i.test(candidateHtml)) {
+          found.push(candidate);
+          console.info('[Filminvazio] direct episode URL matched:',candidate);
+        }
+      } catch(e) { console.warn('[Filminvazio] direct episode check failed:',candidate,String(e)); }
+    }
   }
   console.info('[Filminvazio] candidate episode pages:',found.length,found.join(' | '));
   return found.slice(0,8);
