@@ -263,11 +263,12 @@ async function resolveJwPlayerPage(url) {
       fetchContext: (() => {
         const index = html.search(/\bfetch\s*\(/i);
         if (index < 0) return '';
-        return html.slice(Math.max(0, index - 220), Math.min(html.length, index + 620))
+        return html.slice(Math.max(0, index - 1800), Math.min(html.length, index + 900))
           .replace(/https?:\/\/[^\s"'<>]+/gi, '[url]')
+          .replace(/\btoken\s*=\s*(['"])[^'"]*\1/gi, "token='[redacted]'")
           .replace(/([?&](?:token|auth|sig|signature|key|expires?|t|s)=)[^&"'\s]+/gi, '$1[redacted]')
           .replace(/\s+/g, ' ')
-          .slice(0, 900);
+          .slice(0, 2600);
       })(),
       xhrOccurrences: (html.match(/XMLHttpRequest/gi) || []).length,
       tokenMarkers: ['token', 'auth', 'signature', 'cookie'].filter(marker => html.toLowerCase().includes(marker)),
