@@ -515,10 +515,21 @@ async function getStreams(type, rawId, config = {}) {
     meta.clientIp = config.clientIp || null;
     meta.hostUrl = config.hostUrl || null;
 
+    const dmdamediaScraper = activeScrapers.find(s => s.id === 'dmdamedia');
     const fastScrapers = activeScrapers.filter(s => s.fast);
-    const otherScrapers = activeScrapers.filter(s => !s.fast);
+    const otherScrapers = activeScrapers.filter(s => !s.fast && s.id !== 'dmdamedia');
     const allStreams = [];
     const fastTimeoutMs = Math.min(timeoutMs, isVercelRuntime() ? 5200 : 6000);
+
+    // DMDAMedia must not depend on other providers returning zero results.
+    // Run it alongside the fast providers so its source can appear even when
+    // Videa/NetMozi/etc. already found playable streams.
+    const dmdamediaPromise = dmdamediaScraper && config.stage !== 'fast'
+      ? Promise.race([
+          dmdamediaScraper.fn(meta),
+          new Promise(resolve => setTimeout(() => resolve([]), Math.max(timeoutMs, 7800)))
+        ]).catch(() => [])
+      : Promise.resolve([]);
 
     const fastPromises = fastScrapers.map(scraper =>
       Promise.race([
@@ -534,19 +545,19 @@ async function getStreams(type, rawId, config = {}) {
       }
     });
 
+    const dmdamediaResult = await dmdamediaPromise;
+    if (Array.isArray(dmdamediaResult)) allStreams.push(...dmdamediaResult);
+
     const hasGoodStreams =
       allStreams.some(s => s.height >= 720 && s.yearVerified !== false) ||
       allStreams.filter(s => s.yearVerified !== false).length >= 3;
     if (!hasGoodStreams && otherScrapers.length > 0 && config.stage !== 'fast') {
-      const otherPromises = otherScrapers.map(scraper => {
-        // DMDAMedia is intentionally a slow fallback; allow its TLS/Cloudflare request
-        // a little more time on our own cloud deployments instead of disabling it there.
-        const scraperTimeoutMs = scraper.id === 'dmdamedia' ? Math.max(timeoutMs, 7800) : timeoutMs;
-        return Promise.race([
+      const otherPromises = otherScrapers.map(scraper =>
+        Promise.race([
           scraper.fn(meta),
-          new Promise(resolve => setTimeout(() => resolve([]), scraperTimeoutMs))
-        ]).catch(() => []);
-      });
+          new Promise(resolve => setTimeout(() => resolve([]), timeoutMs))
+        ]).catch(() => [])
+      );
       const otherResults = await Promise.allSettled(otherPromises);
       otherResults.forEach(res => {
         if (res.status === 'fulfilled' && Array.isArray(res.value)) {
