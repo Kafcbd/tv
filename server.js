@@ -1172,10 +1172,20 @@ app.get('/api/videa-diagnostic', async (req, res) => {
         snippets.push({ needle, at: pos, text: js.slice(Math.max(0,pos-260), Math.min(js.length,pos+520)) });
       }
     }
-    jsInfo = { status: jr.status, length: js.length, snippets };
+    jsInfo = { status: jr.status, length: js.length, snippets, lazyCode: js.slice(124500, 136500) };
   } catch (e) { jsInfo = { error: e.message }; }
+  const lazyTests = await Promise.all([
+    ['lazy-path', `https://videa.hu/lazy/kereses/${enc}`],
+    ['lazy-path-slash', `https://videa.hu/lazy/kereses/${enc}/`]
+  ].map(async ([name, url]) => {
+    try {
+      const r = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0', 'X-Requested-With': 'XMLHttpRequest', 'Referer': 'https://videa.hu/kereses/' + enc, 'Accept': 'application/json, text/javascript, */*; q=0.01' }, signal: AbortSignal.timeout(9000) });
+      const body = await r.text();
+      return { name, url, status: r.status, contentType: r.headers.get('content-type'), length: body.length, body: body.slice(0, 5000) };
+    } catch (e) { return { name, url, error: e.message }; }
+  }));
   res.setHeader('Cache-Control', 'no-store');
-  res.json({ term, results, jsInfo });
+  res.json({ term, results, jsInfo, lazyTests });
 });
 
 // 11. Provider Diagnostic / Tester Endpoint
