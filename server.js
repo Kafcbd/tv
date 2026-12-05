@@ -18,6 +18,7 @@ const {
 } = require('./src/addon');
 const { getOnlineStreamMeta } = require('./src/scrapers/onlinestream');
 const { getLastSorozatCcDebug, scrapeSorozatCCEmbeds } = require('./src/scrapers/sorozat_cc');
+const { extractVideaStreams, extractVideaFCodeStreams } = require('./src/scrapers/videa');
 const { cfRequest } = require('./src/utils/http');
 const { generateTvPosterSvg, generateTvBackgroundSvg, generateTvLogoSvg } = require('./src/tv_graphics');
 const { searchCatalog, getMeta, HUNGARIAN_CLASSIC_SERIES_IDS } = require('./src/catalog');
@@ -1257,6 +1258,75 @@ app.get('/api/search', async (req, res) => {
      return res.status(500).json({ error: 'Sorozat.cc lookup failed', embeds: [] });
    }
  });
+
+
+
+// Nuvio Filminvázió local-scraper bridge: metadata lookup and Videa code resolution.
+// The Filminvázió pages are fetched by the Nuvio device so Cloudflare sees the
+// user's normal client connection; this server only resolves the Videa code.
+app.get('/api/nuvio/filminvazio/meta', async (req, res) => {
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Cache-Control', 'no-store');
+  const rawId = String(req.query.id || '').trim();
+  const type = ['series', 'tv'].includes(String(req.query.type || '').toLowerCase()) ? 'series' : 'movie';
+  const season = Math.max(1, parseInt(req.query.season, 10) || 1);
+  const episode = Math.max(1, parseInt(req.query.episode, 10) || 1);
+  if (!/^(?:tt\d+|tmdb:\d+|tvdb:\d+)$/.test(rawId)) {
+    return res.status(400).json({ error: 'Invalid media id', media: null });
+  }
+  try {
+    const mediaId = type === 'series' ? rawId + ':' + season + ':' + episode : rawId;
+    const meta = await getMediaMeta(type, mediaId);
+    if (!meta) return res.status(404).json({ error: 'Metadata not found', media: null });
+    return res.json({ media: {
+      type,
+      hungarianTitle: meta.hungarianTitle || '',
+      englishTitle: meta.englishTitle || '',
+      title: meta.hungarianTitle || meta.englishTitle || '',
+      year: meta.year || null,
+      season: type === 'series' ? season : null,
+      episode: type === 'series' ? episode : null,
+      episodeTitle: meta.episodeTitle || ''
+    }});
+  } catch (error) {
+    console.warn('[Nuvio Filminvázió metadata]', error.message);
+    return res.status(500).json({ error: 'Metadata lookup failed', media: null });
+  }
+});
+
+app.get('/api/nuvio/videa', async (req, res) => {
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Cache-Control', 'no-store');
+  const code = String(req.query.code || '').trim();
+  const fcode = String(req.query.fcode || '').trim();
+  if ((!/^[A-Za-z0-9]{16}$/.test(code)) && (!/^[A-Za-z0-9._-]{1,128}$/.test(fcode))) {
+    return res.status(400).json({ error: 'Invalid Videa code', streams: [] });
+  }
+  try {
+    const data = code
+      ? await extractVideaStreams(code)
+      : await extractVideaFCodeStreams(fcode);
+    const sources = Array.isArray(data?.sources) ? data.sources : [];
+    const streams = sources.map(source => {
+      const quality = source.height >= 1080 ? '1080p' : source.height >= 720 ? '720p' : source.height >= 480 ? '480p' : '360p';
+      const minutes = source.duration ? Math.round(source.duration / 60) : 0;
+      return {
+        name: '[HU] Filminvázió → Videa ' + quality,
+        title: (data.videoTitle || 'Videa') + '\n🇭🇺 Filminvázió • Videa • ' + quality + (minutes ? ' • ' + minutes + ' perc' : ''),
+        url: source.url,
+        quality,
+        height: source.height,
+        source: 'videa',
+        yearVerified: true,
+        behaviorHints: { bingeGroup: 'hu-filminvazio-videa-' + quality }
+      };
+    });
+    return res.json({ streams, media: { title: data?.videoTitle || '' } });
+  } catch (error) {
+    console.warn('[Nuvio Filminvázió Videa resolve]', error.message);
+    return res.status(502).json({ error: 'Videa resolution failed', streams: [] });
+  }
+});
 
 // 10. Diagnostic & Live Test API for the web landing page
 app.get('/api/test', async (req, res) => {
