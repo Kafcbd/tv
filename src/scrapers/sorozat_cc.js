@@ -248,6 +248,24 @@ async function resolveJwPlayerPage(url) {
   debug.status = page.status;
   debug.finalHost = (() => { try { return new URL(page.finalUrl || url).hostname.toLowerCase(); } catch { return ''; } })();
   debug.bodyLength = String(page.text || '').length;
+  debug.pageSignals = (() => {
+    const html = String(page.text || '');
+    const scriptMatches = [...html.matchAll(/<script\b[^>]*\bsrc=["']([^"']+)["']/gi)];
+    return {
+      hlsOccurrences: (html.match(/\.m3u8/gi) || []).length,
+      fileFieldOccurrences: (html.match(/\bfile\s*:/gi) || []).length,
+      jwplayerOccurrences: (html.match(/jwplayer/gi) || []).length,
+      fetchOccurrences: (html.match(/\bfetch\s*\(/gi) || []).length,
+      xhrOccurrences: (html.match(/XMLHttpRequest/gi) || []).length,
+      tokenMarkers: ['token', 'auth', 'signature', 'cookie'].filter(marker => html.toLowerCase().includes(marker)),
+      scriptSources: scriptMatches.slice(0, 12).map(match => {
+        try {
+          const parsed = new URL(decodeEntities(match[1]), page.finalUrl || url);
+          return { host: parsed.hostname, path: parsed.pathname };
+        } catch { return null; }
+      }).filter(Boolean)
+    };
+  })();
   debug.redirectTrace = Array.isArray(page.redirectTrace) ? page.redirectTrace : [];
   debug.finalCookieNames = Array.isArray(page.setCookieNames) ? page.setCookieNames : [];
   if (page.status !== 200 || !page.text) { debug.reason = 'http_not_200_or_empty'; return null; }
