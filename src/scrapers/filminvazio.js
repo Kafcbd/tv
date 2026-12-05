@@ -27,7 +27,7 @@ function episodeNo(url) {
 function getPlayerOptions(html) {
   const out=[],re=/<li\b([^>]*class\s*=\s*["'][^"']*dooplay_player_option[^"']*["'][^>]*)>/gi;let m;
   while((m=re.exec(String(html||'')))!==null){
-    const a=m[1],read=n=>{const x=a.match(new RegExp(n+"=[\\"']([^\\"']+)[\\"']",'i'));return x?decode(x[1]):'';};
+    const a=m[1],read=n=>{const x=a.match(new RegExp(n+"=([^ >]+)","i"));return x?decode(x[1].replace(/^['"]|['"]$/g,'')):'';};
     const post=read('data-post'),nume=read('data-nume'),type=read('data-type');
     if(post&&nume)out.push({post,nume,type:type||'movie'});
   }
