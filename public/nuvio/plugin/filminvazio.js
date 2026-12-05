@@ -23,8 +23,13 @@ function anchors(html) {
 }
 function episodeNo(url) {
   var p='';try{p=new URL(url).pathname;}catch(_){}
-  var m=p.match(/(?:^|[-_/])(\d+)x0*(\d+)(?:[-_/]|$)/i);
-  return m?{season:+m[1],episode:+m[2]}:null;
+  var patterns=[
+    /(?:^|[-_/])(\d+)x0*(\d+)(?:[-_/]|$)/i,
+    /(?:^|[-_/])s0*(\d+)e0*(\d+)(?:[-_/]|$)/i,
+    /(?:^|[-_/])(\d+)[.-]evad[-_/]?(\d+)[.-]resz(?:[-_/]|$)/i
+  ];
+  for(var i=0;i<patterns.length;i++){var m=p.match(patterns[i]);if(m)return {season:+m[1],episode:+m[2]};}
+  return null;
 }
 function options(html) {
   var out=[],re=/<li\b([^>]*class\s*=\s*["'][^"']*dooplay_player_option[^"']*["'][^>]*)>/gi,m;
@@ -57,11 +62,11 @@ function terms(meta) {
   var titles=[],raw=[meta.hungarianTitle,meta.englishTitle];
   for(var i=0;i<raw.length;i++){var t=String(raw[i]||'').trim();if(t&&titles.indexOf(t)<0)titles.push(t);}
   var out=[];
-  titles.forEach(function(t){if(meta.type==='series'){out.push(t+' '+meta.season+'x'+meta.episode,t+' '+meta.season+'. évad '+meta.episode+'. rész');}else{if(meta.year)out.push(t+' '+meta.year);out.push(t);}});
+  titles.forEach(function(t){if(meta.type==='series'){out.push(t+' '+meta.season+'x'+meta.episode,t+' '+meta.season+'. évad '+meta.episode+'. rész,t); }else{if(meta.year)out.push(t+' '+meta.year);out.push(t);}});
   return out.filter(function(t,i){return out.indexOf(t)===i;});
 }
 async function findPages(meta) {
-  var results=await Promise.all(terms(meta).map(function(t){return getText(SITE+'/?s='+encodeURIComponent(t)).catch(function(){return '';});}));
+  var queries=terms(meta);\n  console.info('[Filminvazio] search terms:',queries.join(' | '));\n  var results=await Promise.all(queries.map(function(t){return getText(SITE+'/?s='+encodeURIComponent(t)).catch(function(e){console.warn('[Filminvazio] search failed:',String(e));return '';});}));\n  console.info('[Filminvazio] search page sizes:',results.map(function(h){return h.length;}).join(','));
   var found=[];
   results.forEach(function(html){anchors(html).forEach(function(url){
     var path='';try{path=new URL(url).pathname.toLowerCase();}catch(_){}
@@ -70,12 +75,12 @@ async function findPages(meta) {
     if(found.indexOf(url)<0)found.push(url);
   });});
   if(meta.type==='series'){
-    var shows=found.filter(function(u){return /\/sorozat\//.test(new URL(u).pathname);});
+    var shows=found.filter(function(u){var p=new URL(u).pathname;return /\/sorozat\//.test(p)||(!episodeNo(u)&&p.indexOf('/resz/')<0);});
     var showPages=await Promise.all(shows.map(function(u){return getText(u).catch(function(){return '';});}));
     showPages.forEach(function(html){anchors(html).forEach(function(u){var ep=episodeNo(u);if(ep&&ep.season===+meta.season&&ep.episode===+meta.episode&&found.indexOf(u)<0)found.push(u);});});
     found=found.filter(function(u){var ep=episodeNo(u);return ep&&ep.season===+meta.season&&ep.episode===+meta.episode;});
   }
-  return found.slice(0,8);
+  console.info('[Filminvazio] candidate episode pages:',found.length,found.join(' | '));\n  return found.slice(0,8);
 }
 async function resolveCode(code,fcode) {
   var q=code?'code='+encodeURIComponent(code):'fcode='+encodeURIComponent(fcode);
@@ -96,24 +101,23 @@ async function getStreams(tmdbId,mediaType,season,episode) {
     if(!mr.ok)return [];
     var mp=await mr.json(),meta=mp&&mp.media;
     if(!meta||!meta.hungarianTitle&&!meta.englishTitle)return [];
-    var pages=await findPages(meta),streams=[],seen={};
+    var pages=await findPages(meta),streams=[],seen={};\n    console.info('[Filminvazio] metadata:',meta.hungarianTitle,meta.englishTitle,'type='+type,'S'+season+'E'+episode,'pages='+pages.length);
     for(var pi=0;pi<pages.length;pi++){
       var page=pages[pi],html=await getText(page);
       if(!html)continue;
-      var opts=options(html);
+      var opts=options(html);\n      console.info('[Filminvazio] page:',page,'player options='+opts.length);
       for(var oi=0;oi<opts.length&&oi<6;oi++){
         var embed=await getEmbed(page,html,opts[oi]).catch(function(){return '';});
-        if(!embed||embed.indexOf('videa.hu')<0)continue;
+        if(!embed||embed.indexOf('videa.hu')<0){console.info('[Filminvazio] skipped non-Videa/empty embed:',embed);continue;}\n        console.info('[Filminvazio] Videa embed:',embed);
         var player=await getText(embed,page).catch(function(){return '';});
         var code=getVcode(player),fcode='';
         try{fcode=new URL(embed).searchParams.get('f')||'';}catch(_){}
-        var found=await resolveCode(code,fcode);
+        console.info('[Filminvazio] Videa identifiers:', 'code='+(code?'yes':'no'),'fcode='+(fcode||'none'));\n        var found=await resolveCode(code,fcode);\n        console.info('[Filminvazio] resolved streams:',found.length);
         for(var si=0;si<found.length;si++){var stream=found[si];if(stream.url&&!seen[stream.url]){seen[stream.url]=true;streams.push(stream);}}
       }
       if(streams.length)break;
     }
-    return streams;
-  } catch(error) {
+    console.info('[Filminvazio] final stream count:',streams.length);\n    return streams;\n  } catch(error) {
     console.warn('[Filminvazio local] scraper failed:',String(error&&error.message||error));
     return [];
   }
