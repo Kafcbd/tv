@@ -1,0 +1,19 @@
+{
+  "name": "Magyar StreamRuby helyi feloldó",
+  "version": "1.0.0",
+  "description": "Sorozat.cc magyar StreamRuby források eszközoldali HLS-feloldása Nuviohoz.",
+  "author": "Kafcbd",
+  "scrapers": [
+    {
+      "id": "sorozatcc-local",
+      "name": "Sorozat.cc – helyi StreamRuby",
+      "description": "A StreamRuby HLS-linket közvetlenül a telefon vagy Android TV hálózatáról oldja fel.",
+      "version": "1.0.0",
+      "filename": "sorozatcc.js",
+      "supportedTypes": ["movie", "series"],
+      "enabled": true,
+      "contentLanguage": ["hu"],
+      "formats": ["hls"]
+    }
+  ]
+}
