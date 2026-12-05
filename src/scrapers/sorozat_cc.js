@@ -6,6 +6,9 @@ const LIVEWIRE_URL = BASE_URL + '/livewire/update';
 const CACHE_TTL_MS = 30 * 60 * 1000;
 const searchCache = new Map();
 const streamCache = new Map();
+let lastSorozatCcDebug = null;
+
+function getLastSorozatCcDebug() { return lastSorozatCcDebug; }
 
 function decodeEntities(value) {
   return String(value || '')
@@ -466,6 +469,19 @@ async function scrapeSorozatCC(meta) {
       seen.add(key);
       uniqueRecords.push(record);
     }
+
+    lastSorozatCcDebug = {
+      title: meta.hungarianTitle || meta.englishTitle || '',
+      season: meta.season || null,
+      episode: meta.episode || null,
+      collectedCount: records.length,
+      uniqueCount: uniqueRecords.length,
+      records: uniqueRecords.slice(0, 40).map(record => {
+        let hostname = '';
+        try { hostname = new URL(record.link).hostname.toLowerCase(); } catch {}
+        return { hostname, storage: String(record.storage || ''), language: String(record.language || ''), quality: String(record.quality || '') };
+      })
+    };
 
     const resolved = await Promise.allSettled(uniqueRecords.slice(0, 40).map(async record => {
       const resolvedSource = await resolveSourceUrl(record);
