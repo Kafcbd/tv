@@ -47,7 +47,7 @@ Mivel publikus szerver már nincs, **30 másodperc alatt csinálhatsz magadnak s
 
 ## 🌐 2. Melyik forrás működik saját Vercelen és melyikhez kell Self-Host?
 
-A kiegészítő **13 magyar VOD streaming forrást** tartalmaz. Mivel a saját **Vercel szerver** egy felhőalapú adatközpontban fut, és a kiegészítő **nem használ videó proxyt** (`Zero Proxy`), egyes fájlmegosztók viselkedése eltér a felhőben és otthoni interneten (**Self-Host**):
+A kiegészítő **14 magyar VOD streaming forrást** tartalmaz. Mivel a saját **Vercel szerver** egy felhőalapú adatközpontban fut, és a kiegészítő **nem használ videó proxyt** (`Zero Proxy`), egyes fájlmegosztók viselkedése eltér a felhőben és otthoni interneten (**Self-Host**):
 
 ### 📊 Teljes 13-Forrásos Kompatibilitási Táblázat
 
@@ -66,6 +66,7 @@ A kiegészítő **13 magyar VOD streaming forrást** tartalmaz. Mivel a saját *
 | **11** | **📂 Sorozatok.net (`sorozatoknet`)** | Sorozat | ⚡ **Részleges** *(Videa/OK)* | ✅ **100%** *(+VOE 1080p)* | `d.sorozatok.net` `hunter` JS dekódolás. A **VOE** epizódok Self-Hoston mennek teljes sebességgel. |
 | **12** | **🔥 HDMozi (`hdmozi`)** | Film & Sorozat | ❌ *Cloudflare tiltás* | ✅ **100%** *(1080p HLS)* | AES-128-CBC `rpmshare` 1080p HLS dekódolás. A Cloudflare blokkolja az AWS/Vercel adatközponti IP-ket, otthonról hibátlan. |
 | **13** | **💿 DMDAMedia (`dmdamedia`)** | Film & Sorozat | ❌ *Cloudflare tiltás* | ✅ **100%** | A `dmdamedia.hu` tűzfala tiltja a felhős szervereket; saját gépen (Self-Host) azonnal működik. |
+| **14** | **🎬 Filminvázió (`filminvazio`)** | Film & Sorozat | ⚡ **Videa-függő** | ⚡ **Videa-függő** | Filminvázió keresés + DooPlayer AJAX; Videa beágyazások feldolgozása. |
 
 ---
 
@@ -191,7 +192,7 @@ A projekt szabadon klónozható és telepíthető bármilyen saját Vercel, Rend
 - [`src/epg.js`](src/epg.js) — Valós idejű `port.hu` műsorújság (EPG) feloldó és memória-cache.
 - [`src/catalogs.js`](src/catalogs.js) & [`src/catalog.js`](src/catalog.js) — Heti rotációs VOD katalógusok, MédiaKlikk Klasszikusok és EPG-dúsított Live TV metaadatok.
 - [`src/scrapers/onlinestream.js`](src/scrapers/onlinestream.js) — 162 ellenőrzött élő magyar TV csatorna kezelője közvetlen EU CDN és tartalék-szűréssel.
-- [`src/scrapers/`](src/scrapers/) — A 13 magyar forrás-modul (`videa.js`, `jobbmintatv.js`, `filmezek.js`, `filmvilag.js`, `mesefilm.js`, `videakid.js`, `indavideo.js`, `mediaklikk.js`, `netmozi.js`, `onlinefilmek.js`, `sorozatok_net.js`, `hdmozi.js`, `dmdamedia.js`).
+- [`src/scrapers/`](src/scrapers/) — A 13 magyar forrás-modul (`videa.js`, `jobbmintatv.js`, `filmezek.js`, `filmvilag.js`, `mesefilm.js`, `videakid.js`, `indavideo.js`, `mediaklikk.js`, `netmozi.js`, `onlinefilmek.js`, `sorozatok_net.js`, `hdmozi.js`, `dmdamedia.js`, `filminvazio.js`).
 - [`public/index.html`](public/index.html) — Mobilbarát webes konfigurátor, felirat-kapcsoló és élő stream tesztelő.
 - [`scripts/verify.js`](scripts/verify.js) — Automatizált végpont-, EPG-, felirat-, Zero-Proxy és VOD ellenőrző tesztscript (`npm test`).
 - [`vercel.json`](vercel.json) — Európai (`fra1` Frankfurt) Serverless routing és statikus cache szabályok.
