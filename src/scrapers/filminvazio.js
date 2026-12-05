@@ -79,6 +79,18 @@ async function findEpisodePages(meta) {
   }
   let list=[...pages.values()];
   if(meta.type==='series')list=list.filter(a=>{const e=episodeNo(a.url);return e&&e.season===+meta.season&&e.episode===+meta.episode;});
+  // Prefer the predictable episode slug before relying on WordPress search results.
+  if(meta.type==='series' && !list.length) {
+    const titles=[meta.hungarianTitle,meta.englishTitle].filter(Boolean);
+    for(const title of titles) {
+      const slug=String(title).toLowerCase().normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'');
+      const candidate=BASE+'/resz/'+slug+'-'+meta.season+'x'+meta.episode;
+      try {
+        const html=await getText(candidate);
+        if(html && /dooplay_player_option|player-option-/i.test(html)) { list.push({url:candidate}); break; }
+      } catch {}
+    }
+  }
   return list.slice(0,8).map(a=>a.url);
 }
 async function scrapeFilminvazio(meta) {
