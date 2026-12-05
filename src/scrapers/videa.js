@@ -286,22 +286,33 @@ async function _extractVideaStreamsUncached(vcode, diagnostics = null) {
     if (xmlStr.includes('panelstyle="noembed"')) {
       const pageUrlMatch = xmlStr.match(/<error[^>]*>(https?:\/\/videa\.hu\/videok\/[^<]+)<\/error>/);
       if (pageUrlMatch) {
+        diag('videa_noembed_page_request', { url: pageUrlMatch[1] });
         try {
           const pageRes = await fetch(pageUrlMatch[1], {
-            headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' },
+            headers: {
+              'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)',
+              'Referer': playerUrl
+            },
             signal: AbortSignal.timeout(5000)
           });
+          diag('videa_noembed_page_response', { status: pageRes.status });
           if (pageRes.ok) {
             const pageHtml = await pageRes.text();
             const fMatch = pageHtml.match(/\/player\?f=([a-zA-Z0-9_\.]+)/);
+            diag('videa_fcode_lookup', { pageLength: pageHtml.length, found: Boolean(fMatch), sample: fMatch ? fMatch[0] : pageHtml.slice(0, 180).replace(/\s+/g, ' ') });
             if (fMatch) {
               const fData = await extractVideaFCodeStreams(fMatch[1]);
+              diag('videa_fcode_resolved', { sourceCount: fData?.sources?.length || 0 });
               if (fData && fData.sources && fData.sources.length > 0) {
                 return fData;
               }
             }
           }
-        } catch (e) {}
+        } catch (e) {
+          diag('videa_noembed_page_error', { error: String(e?.message || e) });
+        }
+      } else {
+        diag('videa_noembed_page_url_missing');
       }
       diag('videa_noembed', { sample: xmlStr.slice(0, 300).replace(/\s+/g, ' ') });
       return null;
