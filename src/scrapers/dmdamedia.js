@@ -203,10 +203,7 @@ async function scrapeDMDAMedia(meta) {
       // Try deterministic title slugs first; this avoids depending on an
       // undocumented search endpoint and costs at most two detail requests.
       const slugBase = normalize(q).replace(/\s+/g, '_').replace(/^_+|_+$/g, '');
-      const directLinks = [...new Set([
-        slugBase,
-        slugBase.replace(/_/g, '-')
-      ].filter(Boolean))].map(slug => ({ url: '/' + slug, title: q }));
+      const directLinks = slugBase ? [{ url: '/' + slugBase, title: q }] : [];
 
       // The visible header search is attempted as GET first. /search is only
       // retained as a last-resort legacy fallback, not assumed to be canonical.
@@ -239,7 +236,8 @@ async function scrapeDMDAMedia(meta) {
           url: m[1].split('?')[0],
           title: m[2].replace(/<[^>]+>/g, '').trim()
         }));
-      const links = [...directLinks, ...searchLinks]
+      const links = [...new Map([...directLinks, ...searchLinks]
+        .map(l => [l.url, l])).values()]
         .filter(l => {
           if (!l.url.startsWith('/') || l.url.length <= 2) return false;
           if (EXCLUDED_PATHS.has(l.url.toLowerCase())) return false;
