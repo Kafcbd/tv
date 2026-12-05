@@ -592,12 +592,12 @@ async function scrapeSorozatCCEmbeds(meta) {
   let pageUrl = BASE_URL + path;
   if (meta.type === 'series') {
     const season = Number(meta.season) || 1;
-    pageUrl = `${BASE_URL}${path.replace(/\\/+$/, '')}/evad/${season}`;
+    pageUrl = BASE_URL + path.replace(/\/+$/, '') + '/evad/' + season;
     const session = await openLivewirePage(pageUrl, 'series.episode-links');
     if (!session) return [];
 
-    const seriesId = Number(path.match(/^\\/sorozat\\/(\\d+)/)?.[1]) || 0;
-    const buttonPattern = /wire:click="getLinks\\(\\s*(\\d+)\\s*,\\s*(\\d+)\\s*,\\s*(\\d+)\\s*\\)"/g;
+    const seriesId = Number(path.match(/^\/sorozat\/(\d+)/)?.[1]) || 0;
+    const buttonPattern = /wire:click="getLinks\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\)"/g;
     let episodeId = null;
     for (const match of session.html.matchAll(buttonPattern)) {
       if (Number(match[1]) === Number(meta.episode) && Number(match[3]) === seriesId) {
