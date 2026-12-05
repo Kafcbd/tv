@@ -729,6 +729,82 @@ app.all('/proxy/sorozatcc', async (req, res) => {
     res.setHeader('X-Sorozat-Upstream-Status', String(upstream.status));
     res.setHeader('X-Sorozat-Upstream-Host', finalUrl.hostname);
 
+    if (String(req.query.debug || '') === 'chain') {
+      const report = [];
+      const describe = (label, response, url) => {
+        let host = 'unknown';
+        try { host = new URL(response.url || url).hostname; } catch {}
+        report.push(
+          label + '_status=' + response.status,
+          label + '_host=' + host,
+          label + '_content_type=' + (response.headers.get('content-type') || '')
+        );
+      };
+      const getFirstChild = (textBody, baseUrl) => {
+        for (const line of String(textBody || '').split(/\\r?\\n/)) {
+          const value = line.trim();
+          if (!value || value.startsWith('#')) {
+            const match = value.match(/URI="([^"]+)"/);
+            if (match) {
+              try {
+                const candidate = new URL(match[1], baseUrl);
+                if (candidate.protocol === 'https:' && isAllowedSorozatCcHost(candidate.hostname)) return candidate.href;
+              } catch {}
+            }
+            continue;
+          }
+          try {
+            const candidate = new URL(value, baseUrl);
+            if (candidate.protocol === 'https:' && isAllowedSorozatCcHost(candidate.hostname)) return candidate.href;
+          } catch {}
+        }
+        return null;
+      };
+      try {
+        describe('master', upstream, target.href);
+        const rootType = upstream.headers.get('content-type') || '';
+        const rootIsPlaylist = upstream.ok && (/mpegurl|vnd\\.apple\\.mpegurl/i.test(rootType) || /\\.m3u8(?:$|[?#])/i.test(finalUrl.href));
+        if (rootIsPlaylist) {
+          const rootBody = await upstream.text();
+          report.push('master_body=' + rootBody.slice(0, 120).replace(/[\\r\\n]+/g, ' '));
+          let childUrl = getFirstChild(rootBody, finalUrl);
+          for (let depth = 1; depth <= 2 && childUrl; depth++) {
+            const childHeaders = { ...headers };
+            if (depth === 2) childHeaders.Range = 'bytes=0-0';
+            const child = await fetch(childUrl, {
+              method: 'GET',
+              headers: childHeaders,
+              redirect: 'follow',
+              signal: AbortSignal.timeout(15000)
+            });
+            const childFinal = new URL(child.url || childUrl);
+            if (!isAllowedSorozatCcHost(childFinal.hostname)) {
+              report.push('child' + depth + '_blocked_host=true');
+              break;
+            }
+            describe('child' + depth, child, childUrl);
+            const childType = child.headers.get('content-type') || '';
+            const childIsPlaylist = child.ok && (/mpegurl|vnd\\.apple\\.mpegurl/i.test(childType) || /\\.m3u8(?:$|[?#])/i.test(childFinal.href));
+            if (childIsPlaylist && depth === 1) {
+              const childBody = await child.text();
+              report.push('variant_body=' + childBody.slice(0, 120).replace(/[\\r\\n]+/g, ' '));
+              childUrl = getFirstChild(childBody, childFinal);
+            } else {
+              if (child.body) await child.body.cancel().catch(() => {});
+              break;
+            }
+          }
+        } else if (req.method === 'GET') {
+          const body = await upstream.text();
+          report.push('body_preview=' + body.slice(0, 160).replace(/[\\r\\n]+/g, ' '));
+        }
+      } catch (diagnosticError) {
+        report.push('diagnostic_error=' + String(diagnosticError.message || diagnosticError).slice(0, 160));
+      }
+      res.status(200).type('text/plain').send(['proxy=hit', ...report].join('\\n'));
+      return;
+    }
+
     if (String(req.query.debug || '') === '1') {
       const preview = req.method === 'GET' ? (await upstream.text()).slice(0, 240).replace(/[\\r\\n]+/g, ' ') : '';
       res.status(200).type('text/plain').send([
