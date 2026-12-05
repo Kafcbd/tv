@@ -371,7 +371,7 @@ async function resolveVidaraPage(url) {
     debug.resolvedHost = (() => { try { return new URL(hlsUrl).hostname; } catch { return ''; } })();
     lastVidaraDebug = debug;
     return {
-      url: hlsUrl,
+      url: proxiedUrl,
       requestHeaders: {
         ...requestHeaders,
         Referer: streamOrigin + '/'
@@ -407,6 +407,17 @@ async function resolveSourceUrl(record) {
 
 function buildStream(record, meta, hlsUrl, resolvedHeaders = {}) {
   const info = qualityInfo(record.quality);
+  // Route StreamRuby HLS through our addon so clients do not need to resolve
+  // its frequently rotating CDN hostname themselves.
+  const addonBase = String(meta.hostUrl || '').replace(/\/+$/, '');
+  const proxyHeaders = {
+    Referer: String(resolvedHeaders.Referer || ''),
+    Origin: String(resolvedHeaders.Origin || ''),
+    'User-Agent': String(resolvedHeaders['User-Agent'] || 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131 Safari/537.36')
+  };
+  const proxiedUrl = addonBase
+    ? `${addonBase}/proxy/sorozatcc?url=${encodeURIComponent(hlsUrl)}&headers=${encodeURIComponent(Buffer.from(JSON.stringify(proxyHeaders)).toString('base64url'))}`
+    : hlsUrl;
   const title = meta.type === 'series'
     ? `${meta.hungarianTitle || meta.englishTitle} S${String(meta.season || 1).padStart(2, '0')}E${String(meta.episode || 1).padStart(2, '0')}`
     : (meta.hungarianTitle || meta.englishTitle);
@@ -424,13 +435,7 @@ function buildStream(record, meta, hlsUrl, resolvedHeaders = {}) {
     behaviorHints: {
       notWebReady: true,
       bingeGroup: `hu-sorozatcc-${host}-${info.quality}`,
-      proxyHeaders: {
-        request: {
-          Referer: referer,
-          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131 Safari/537.36',
-          ...resolvedHeaders
-        }
-      }
+      proxyHeaders: { request: proxyHeaders }
     }
   };
 }
