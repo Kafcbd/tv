@@ -235,32 +235,36 @@ function decodeHlsUrl(value) {
 }
 
 async function resolveJwPlayerPage(url) {
+  const debug = { host: '', stage: 'request' };
+  try { debug.host = new URL(url).hostname.toLowerCase(); } catch {}
+  if (!globalThis.__sorozatResolverDebug) globalThis.__sorozatResolverDebug = [];
+  globalThis.__sorozatResolverDebug.push(debug);
+
   const page = await cfRequest(url, {
     timeoutMs: 9000,
     headers: { Referer: BASE_URL + '/' }
   });
-  if (!page || page.status !== 200 || !page.text) return null;
+  if (!page) { debug.reason = 'request_failed_or_timeout'; return null; }
+  debug.status = page.status;
+  debug.finalHost = (() => { try { return new URL(page.finalUrl || url).hostname.toLowerCase(); } catch { return ''; } })();
+  debug.bodyLength = String(page.text || '').length;
+  if (page.status !== 200 || !page.text) { debug.reason = 'http_not_200_or_empty'; return null; }
 
-  const match = page.text.match(/file\s*:\s*\\?["'](https?:[\\/]+[^"'\s]+\.m3u8[^"'\s]*)/i);
-  if (!match) return null;
+  const match = page.text.match(/file\\s*:\\s*\\\\?["'](https?:[\\/]+[^"'\\s]+\\.m3u8[^"'\\s]*)/i);
+  if (!match) { debug.reason = 'm3u8_pattern_not_found'; return null; }
 
   const hlsUrl = decodeHlsUrl(match[1]);
-  if (!/^https?:\/\//i.test(hlsUrl)) return null;
+  if (!/^https?:\\/\\//i.test(hlsUrl)) { debug.reason = 'invalid_hls_url'; return null; }
 
-  const label = page.text.slice(match.index).match(/label\s*:\s*["']([^"']+)["']/i)?.[1] || '';
-  // Preserve the hoster's actual embed-page context for the HLS request.
-  // The root-domain Referer alone may be rejected by hotlink checks.
+  debug.stage = 'resolved';
+  const label = page.text.slice(match.index).match(/label\\s*:\\s*["']([^"']+)["']/i)?.[1] || '';
   const pageUrl = page.finalUrl || url;
   let requestHeaders = {
     Referer: pageUrl,
     'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131 Safari/537.36'
   };
-  try {
-    requestHeaders.Origin = new URL(pageUrl).origin;
-  } catch {}
-  if (page.headers?.['set-cookie']) {
-    requestHeaders.Cookie = page.headers['set-cookie'];
-  }
+  try { requestHeaders.Origin = new URL(pageUrl).origin; } catch {}
+  if (page.headers?.['set-cookie']) requestHeaders.Cookie = page.headers['set-cookie'];
   return { url: hlsUrl, quality: label, requestHeaders };
 }
 
@@ -506,7 +510,7 @@ async function scrapeSorozatCC(meta) {
       })
     };
 
-    const resolved = await Promise.allSettled(uniqueRecords.slice(0, 40).map(async record => {
+    globalThis.__sorozatResolverDebug = [];\n    const resolved = await Promise.allSettled(uniqueRecords.slice(0, 40).map(async record => {
       const resolvedSource = await resolveSourceUrl(record);
       return resolvedSource?.url ? buildStream({ ...record, quality: resolvedSource.quality || record.quality }, meta, resolvedSource.url, resolvedSource.requestHeaders || {}) : null;
     }));
@@ -517,7 +521,7 @@ async function scrapeSorozatCC(meta) {
 
     if (lastSorozatCcDebug) {
       lastSorozatCcDebug.resolvedCount = streams.length;
-      lastSorozatCcDebug.streams = streams.map(stream => stream.name);
+      lastSorozatCcDebug.streams = streams.map(stream => stream.name);\n      lastSorozatCcDebug.resolverDiagnostics = globalThis.__sorozatResolverDebug || [];
       lastSorozatCcDebug.vidara = lastVidaraDebug;
     }
 
