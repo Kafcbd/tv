@@ -744,6 +744,7 @@ app.all('/proxy/byse', async (req, res) => {
 
   try {
     let upstream = await fetchUpstream(target);
+    console.warn('[Byse HLS Proxy] upstream response', { videoCode: videoCode || null, status: upstream.status, hasRefreshContext: Boolean(videoCode && baseUrl) });
 
     // CDN signatures expire. On 401/403/404, re-resolve the same Byse video
     // and quality, then replay this exact playlist/segment path with fresh auth.
@@ -752,6 +753,7 @@ app.all('/proxy/byse', async (req, res) => {
         const refreshed = await extractByseStreams('https://bysefujedu.com/e/' + encodeURIComponent(videoCode));
         const freshSource = refreshed?.sources?.find(item => Number(item.height) === requestedHeight) ||
           refreshed?.sources?.[0];
+        console.warn('[Byse HLS Proxy] renewal lookup', { videoCode, sourceCount: refreshed?.sources?.length || 0, selectedHeight: freshSource?.height || null });
         if (freshSource?.url) {
           const freshBase = parseAllowedCdnUrl(freshSource.url);
           if (freshBase) {
@@ -761,6 +763,7 @@ app.all('/proxy/byse', async (req, res) => {
               : '';
             const refreshedTarget = relativePath ? new URL(relativePath, freshBase) : freshBase;
             const retry = await fetchUpstream(refreshedTarget);
+            console.warn('[Byse HLS Proxy] renewal retry', { videoCode, status: retry.status, path: refreshedTarget.pathname });
             if (retry.ok) {
               upstream = retry;
               target = refreshedTarget;
