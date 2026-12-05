@@ -264,9 +264,9 @@ async function resolveJwPlayerPage(url) {
         const index = html.search(/\bfetch\s*\(/i);
         if (index < 0) return '';
         return html.slice(Math.max(0, index - 220), Math.min(html.length, index + 620))
-          .replace(/https?:\\/\\/[^\\s"'<>]+/gi, '[url]')
-          .replace(/([?&](?:token|auth|sig|signature|key|expires?|t|s)=)[^&"'\\s]+/gi, '$1[redacted]')
-          .replace(/\\s+/g, ' ')
+          .replace(/https?:\/\/[^\s"'<>]+/gi, '[url]')
+          .replace(/([?&](?:token|auth|sig|signature|key|expires?|t|s)=)[^&"'\s]+/gi, '$1[redacted]')
+          .replace(/\s+/g, ' ')
           .slice(0, 900);
       })(),
       xhrOccurrences: (html.match(/XMLHttpRequest/gi) || []).length,
