@@ -643,24 +643,36 @@ async function scrapeVidea(meta) {
     })
   );
 
-  const linkRegex = /href=["'](https?:\/\/videa\.hu)?\/videok\/([^/"'\s]+)\/[^"'#\s]+-([A-Za-z0-9]{16})["']/g;
+  // Videa video URLs may contain several path segments:
+  // /videok/{channel}/{category}/{slug}-{16-char-video-id}
+  // The old regex assumed exactly two segments and missed this common layout.
+  const hrefRegex = /href=["']((?:https?:)?\/\/videa\.hu)?(\/videok\/[^"'#\s?]+)(?:\?[^"'#\s]*)?["']/gi;
   for (const html of searchHtmlList) {
     if (!html) continue;
     let m;
     let addedForTerm = 0;
-    linkRegex.lastIndex = 0;
-    while ((m = linkRegex.exec(html)) !== null) {
-      const category = m[2];
-      const vid = m[3];
+    hrefRegex.lastIndex = 0;
+    while ((m = hrefRegex.exec(html)) !== null) {
+      const path = m[2].replace(/&amp;/g, '&');
+      const segments = path.split('/').filter(Boolean);
+      if (segments.length < 3) continue;
+
+      const lastSegment = segments[segments.length - 1];
+      const idMatch = lastSegment.match(/-([A-Za-z0-9]{16})$/);
+      if (!idMatch) continue;
+
+      const vid = idMatch[1];
+      const category = segments[segments.length - 2];
       if (SKIP_CATEGORIES.has(category) || seenVideoIds.has(vid)) continue;
+
       seenVideoIds.add(vid);
-      const snippet = html.slice(Math.max(0, (m.index || 0) - 250), Math.min(html.length, (m.index || 0) + 500));
+      const snippet = html.slice(Math.max(0, (m.index || 0) - 300), Math.min(html.length, (m.index || 0) + 700));
       const cardUploadYear = extractUploadYearFromText(snippet);
       candidateItems.push({ vid, cardUploadYear });
       addedForTerm++;
-      if (addedForTerm >= 6 || candidateItems.length >= 22) break;
+      if (addedForTerm >= 8 || candidateItems.length >= 30) break;
     }
-    if (candidateItems.length >= 22) break;
+    if (candidateItems.length >= 30) break;
   }
 
   // Parallel stream extraction across all top candidates
