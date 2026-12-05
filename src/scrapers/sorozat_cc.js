@@ -417,7 +417,7 @@ function buildStream(record, meta, hlsUrl, resolvedHeaders = {}) {
     ...(resolvedHeaders.Cookie ? { Cookie: String(resolvedHeaders.Cookie) } : {})
   };
   const proxiedUrl = addonBase
-    ? `${addonBase}/proxy/sorozatcc?url=${encodeURIComponent(hlsUrl)}&headers=${encodeURIComponent(Buffer.from(JSON.stringify(proxyHeaders)).toString('base64url'))}`
+    ? `${addonBase}/proxy/sorozatcc?url=${encodeURIComponent(hlsUrl)}&headers=${encodeURIComponent(Buffer.from(JSON.stringify(proxyHeaders)).toString('base64url'))}&debug=chain`
     : hlsUrl;
   const title = meta.type === 'series'
     ? `${meta.hungarianTitle || meta.englishTitle} S${String(meta.season || 1).padStart(2, '0')}E${String(meta.episode || 1).padStart(2, '0')}`
