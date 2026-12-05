@@ -155,7 +155,7 @@ async function dmdaRequest(targetUrl, options = {}, clientIp = null) {
 }
 function extractDMDAMediaVideaCode(embedUrl) {
   if (!embedUrl) return null;
-  const raw = String(embedUrl).trim();
+  const raw = String(embedUrl).trim().replace(/&amp;/gi, '&');
   // Accept Videa's player URL even when v= is not the first query parameter.
   // Avoid relying on a global URL constructor in constrained runtimes.
   const playerMatch = raw.match(/^(?:https?:)?\/\/(?:[a-z0-9-]+\.)*videa\.hu\/player\/?(?:\?[^#]*)?(?:#.*)?$/i);
@@ -163,6 +163,17 @@ function extractDMDAMediaVideaCode(embedUrl) {
   const query = raw.split('?')[1] || '';
   const value = query.split('#')[0].match(/(?:^|&)v=([a-zA-Z0-9]{16})(?:&|$)/);
   return value ? value[1] : null;
+}
+
+function extractDMDAMediaIframeUrls(html) {
+  const urls = [];
+  for (const tag of String(html || '').matchAll(/<iframe\b[^>]*>/gi)) {
+    const attr = tag[0].match(/\b(?:src|data-src|data-lazy-src)=["']([^"']+)["']/i);
+    if (!attr) continue;
+    const value = attr[1].replace(/&amp;/gi, '&').trim();
+    if (value) urls.push(value);
+  }
+  return [...new Set(urls)];
 }
 
 async function scrapeDMDAMedia(meta) {
@@ -293,7 +304,7 @@ async function scrapeDMDAMedia(meta) {
           const pageCheck = checkPageMetadata(pageHtml, meta);
           if (!pageCheck.match) return;
 
-          const iframes = [...pageHtml.matchAll(/<iframe[^>]+src=["']([^"']+)["']/gi)].map(m => m[1]);
+          const iframes = extractDMDAMediaIframeUrls(pageHtml);
 
           // Also check server tabs (?a=filemoon#lejatszo, ?a=inda#lejatszo, ?a=videa#lejatszo, etc.)
           const tabMatches = [...pageHtml.matchAll(/href=["'](\?a=[^"'#]+)(?:#[^"']*)?["']/gi)].map(m => m[1]);
@@ -305,7 +316,7 @@ async function scrapeDMDAMedia(meta) {
                 const tabUrl = targetUrl + tab;
                 const tHtml = await dmdaRequest(tabUrl, {}, clientIp);
                 if (tHtml) {
-                  const tIframes = [...tHtml.matchAll(/<iframe[^>]+src=["']([^"']+)["']/gi)].map(m => m[1]);
+                  const tIframes = extractDMDAMediaIframeUrls(tHtml);
                   for (const ti of tIframes) {
                     if (!iframes.includes(ti)) iframes.push(ti);
                   }
