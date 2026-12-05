@@ -61,12 +61,23 @@ function inspectDMDAMediaVideoTitle(videoTitle, meta) {
  * Normalizes hoster URLs (Filemoon, Byse, VOE, Vidmoly, StreamRuby, etc.)
  */
 function isSupportedDMDAMediaHosterUrl(embedUrl) {
-  const value = String(embedUrl || '').toLowerCase();
-  return [
-    'filemoon.', 'byse', 'voe.', 'vidmoly.', 'streamruby.', 'rubystream.',
-    'rubyvidhub.', 'vinovo.', 'vidara.', 'mixdrop.', 'mxdrop.',
-    'upstream.', 'waaw.', 'netu.', 'dood.', 'ds2play.'
-  ].some(host => value.includes(host));
+  try {
+    const raw = String(embedUrl || '').trim();
+    const host = new URL(raw.startsWith('//') ? `https:${raw}` : raw).hostname.toLowerCase().replace(/^www\\./, '');
+    return /^(?:[a-z0-9-]+\\.)*filemoon\\.(?:to|sx|org|me)$/.test(host) ||
+      /^byse[a-z0-9]*\\.(?:com|to)$/.test(host) ||
+      /^voe\\.(?:sx|net|to|org)$/.test(host) ||
+      /^(?:[a-z0-9-]+\\.)*vidmoly\\.(?:me|to|net|biz|org)$/.test(host) ||
+      /^(?:[a-z0-9-]+\\.)*(?:streamruby|rubystream|rubyvidhub)\\.(?:com|xyz|buzz)$/.test(host) ||
+      /^(?:[a-z0-9-]+\\.)*vinovo\\.[a-z]{2,}$/.test(host) ||
+      /^(?:[a-z0-9-]+\\.)*vidara\\.[a-z]{2,}$/.test(host) ||
+      /^(?:[a-z0-9-]+\\.)*(?:mixdrop|mxdrop)\\.[a-z]{2,}$/.test(host) ||
+      /^(?:[a-z0-9-]+\\.)*upstream\\.[a-z]{2,}$/.test(host) ||
+      /^(?:[a-z0-9-]+\\.)*(?:waaw|netu)\\.[a-z]{2,}$/.test(host) ||
+      /^(?:[a-z0-9-]+\\.)*(?:dood|ds2play)\\.[a-z]{2,}$/.test(host);
+  } catch {
+    return false;
+  }
 }
 
 function formatDMDAMediaHosterStream(embedUrl, cleanTitle) {
