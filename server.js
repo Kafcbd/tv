@@ -1156,9 +1156,6 @@ app.get('/api/videa-diagnostic', async (req, res) => {
       const html = await r.text();
       const links = [...html.matchAll(/href=["']((?:https?:)?\/\/videa\.hu)?(\/videok\/[^"'#\s?]+)(?:\?[^"'#\s]*)?["']/gi)].slice(0, 15).map(m => m[2]);
       const title = (html.match(/<title[^>]*>([\s\S]*?)<\/title>/i) || [])[1] || '';
-      const bodyTag = (html.match(/<body\\b[^>]*>/i) || [])[0] || '';
-      const cacheAttrs = [...html.matchAll(/data-(?:cache-id|sort)=["'][^"']*["']/gi)].slice(0,8).map(m => m[0]);
-      const searchMarkup = /videa-search-list-item|search-lazy-load-loader|body[^>]*class=["'][^"']*search/i.test(html);
       const forms = [...html.matchAll(/<form\b[\s\S]*?<\/form>/gi)].slice(0, 5).map(m => m[0].slice(0, 1800));
       const scripts = [...html.matchAll(/<script[^>]+src=["']([^"']+)/gi)].slice(0, 12).map(m => m[1]);
       const bodyTag = (html.match(/<body[^>]*>/i) || [])[0] || '';
