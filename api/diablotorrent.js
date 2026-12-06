@@ -2,6 +2,26 @@ const cheerio = require("cheerio");
 
 const BASE = "https://diablotorrent.net/";
 const CATEGORIES = [49, 21, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112];
+const { timingSafeEqual } = require("crypto");
+const rateBuckets = new Map();
+
+function allowRequest(req) {
+  const forwarded = String(req.headers["x-forwarded-for"] || "").split(",")[0].trim();
+  const key = forwarded || "unknown";
+  const now = Date.now();
+  let bucket = rateBuckets.get(key);
+  if (!bucket || now - bucket.startedAt >= 60_000) {
+    bucket = { startedAt: now, count: 0 };
+    rateBuckets.set(key, bucket);
+  }
+  bucket.count++;
+  if (rateBuckets.size > 2000) {
+    for (const [ip, entry] of rateBuckets) {
+      if (now - entry.startedAt >= 60_000) rateBuckets.delete(ip);
+    }
+  }
+  return bucket.count <= 45;
+}
 
 function sendJson(res, status, body) {
   res.statusCode = status;
@@ -92,9 +112,12 @@ function safeTrackerPath(value) {
 
 module.exports = async function handler(req, res) {
   if (req.method !== "GET") return sendJson(res, 405, { error: "Method not allowed" });
+  if (!allowRequest(req)) return sendJson(res, 429, { error: "Rate limit exceeded" });
   const expected = process.env.DIABLOTORRENT_API_KEY;
   const supplied = String(req.headers.authorization || "").replace(/^Bearer\s+/i, "");
-  if (!expected || supplied.length !== expected.length || supplied !== expected) {
+  const providedBytes = Buffer.from(supplied);
+  const expectedBytes = Buffer.from(expected || "");
+  if (!expected || providedBytes.length !== expectedBytes.length || !timingSafeEqual(providedBytes, expectedBytes)) {
     return sendJson(res, 401, { error: "Unauthorized" });
   }
 
