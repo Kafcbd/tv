@@ -1,6 +1,8 @@
 {
   "version": 2,
-  "regions": ["fra1"],
+  "regions": [
+    "fra1"
+  ],
   "functions": {
     "api/index.js": {
       "maxDuration": 30
@@ -83,29 +85,105 @@
     }
   ],
   "rewrites": [
-    { "source": "/uj-link", "destination": "/uj-link.html" },
-    { "source": "/tamogatas", "destination": "/tamogatas.html" },
-    { "source": "/robots.txt", "destination": "/api/index.js" },
-    { "source": "/sitemap.xml", "destination": "/api/index.js" },
-    { "source": "/proxy/:path*", "destination": "/api/index.js" },
-    { "source": "/playlist.xspf", "destination": "/api/index.js" },
-    { "source": "/playlist.m3u", "destination": "/api/index.js" },
-    { "source": "/playlist.m3u8", "destination": "/api/index.js" },
-    { "source": "/api/live/:path*", "destination": "/api/index.js" },
-    { "source": "/hls/live/:path*", "destination": "/api/index.js" },
-    { "source": "/api/:path*", "destination": "/api/index.js" },
-    { "source": "/manifest.json", "destination": "/api/index.js" },
-    { "source": "/:config/manifest.json", "destination": "/api/index.js" },
-    { "source": "/catalog/:path*", "destination": "/api/index.js" },
-    { "source": "/:config/catalog/:path*", "destination": "/api/index.js" },
-    { "source": "/meta/:path*", "destination": "/api/index.js" },
-    { "source": "/:config/meta/:path*", "destination": "/api/index.js" },
-    { "source": "/subtitles/:path*", "destination": "/api/index.js" },
-    { "source": "/:config/subtitles/:path*", "destination": "/api/index.js" },
-    { "source": "/stream/:path*", "destination": "/api/index.js" },
-    { "source": "/:config/stream/:path*", "destination": "/api/index.js" },
-    { "source": "/configure", "destination": "/api/index.js" },
-    { "source": "/:config/configure", "destination": "/api/index.js" },
-    { "source": "/", "destination": "/api/index.js" }
+    {
+      "source": "/api/diablotorrent",
+      "destination": "/api/diablotorrent.js"
+    },
+    {
+      "source": "/uj-link",
+      "destination": "/uj-link.html"
+    },
+    {
+      "source": "/tamogatas",
+      "destination": "/tamogatas.html"
+    },
+    {
+      "source": "/robots.txt",
+      "destination": "/api/index.js"
+    },
+    {
+      "source": "/sitemap.xml",
+      "destination": "/api/index.js"
+    },
+    {
+      "source": "/proxy/:path*",
+      "destination": "/api/index.js"
+    },
+    {
+      "source": "/playlist.xspf",
+      "destination": "/api/index.js"
+    },
+    {
+      "source": "/playlist.m3u",
+      "destination": "/api/index.js"
+    },
+    {
+      "source": "/playlist.m3u8",
+      "destination": "/api/index.js"
+    },
+    {
+      "source": "/api/live/:path*",
+      "destination": "/api/index.js"
+    },
+    {
+      "source": "/hls/live/:path*",
+      "destination": "/api/index.js"
+    },
+    {
+      "source": "/api/:path*",
+      "destination": "/api/index.js"
+    },
+    {
+      "source": "/manifest.json",
+      "destination": "/api/index.js"
+    },
+    {
+      "source": "/:config/manifest.json",
+      "destination": "/api/index.js"
+    },
+    {
+      "source": "/catalog/:path*",
+      "destination": "/api/index.js"
+    },
+    {
+      "source": "/:config/catalog/:path*",
+      "destination": "/api/index.js"
+    },
+    {
+      "source": "/meta/:path*",
+      "destination": "/api/index.js"
+    },
+    {
+      "source": "/:config/meta/:path*",
+      "destination": "/api/index.js"
+    },
+    {
+      "source": "/subtitles/:path*",
+      "destination": "/api/index.js"
+    },
+    {
+      "source": "/:config/subtitles/:path*",
+      "destination": "/api/index.js"
+    },
+    {
+      "source": "/stream/:path*",
+      "destination": "/api/index.js"
+    },
+    {
+      "source": "/:config/stream/:path*",
+      "destination": "/api/index.js"
+    },
+    {
+      "source": "/configure",
+      "destination": "/api/index.js"
+    },
+    {
+      "source": "/:config/configure",
+      "destination": "/api/index.js"
+    },
+    {
+      "source": "/",
+      "destination": "/api/index.js"
+    }
   ]
 }
