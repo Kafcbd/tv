@@ -1,0 +1,154 @@
+const cheerio = require("cheerio");
+
+const BASE = "https://diablotorrent.net/";
+const CATEGORIES = [49, 21, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112];
+
+function sendJson(res, status, body) {
+  res.statusCode = status;
+  res.setHeader("Content-Type", "application/json; charset=utf-8");
+  res.setHeader("Cache-Control", "no-store");
+  res.end(JSON.stringify(body));
+}
+
+function cookieHeader(jar) {
+  return [...jar.entries()].map(([k, v]) => `${k}=${v}`).join("; ");
+}
+
+async function trackerFetch(path, jar, options = {}) {
+  let url = new URL(path, BASE);
+  let method = options.method || "GET";
+  let headers = { "User-Agent": "Nuvio DiabloTorrent Connector/1.0", ...(options.headers || {}) };
+  let body = options.body;
+  for (let hop = 0; hop < 6; hop++) {
+    if (url.origin !== new URL(BASE).origin) throw new Error("Tracker redirect outside allowed host");
+    const cookie = cookieHeader(jar);
+    if (cookie) headers.Cookie = cookie;
+    const response = await fetch(url, { method, headers, body, redirect: "manual", signal: AbortSignal.timeout(20000) });
+    const setCookies = typeof response.headers.getSetCookie === "function"
+      ? response.headers.getSetCookie()
+      : (response.headers.get("set-cookie") || "").split(/, (?=[^;]+=)/);
+    for (const item of setCookies) {
+      const pair = item.split(";")[0];
+      const eq = pair.indexOf("=");
+      if (eq > 0) jar.set(pair.slice(0, eq).trim(), pair.slice(eq + 1).trim());
+    }
+    if ([301, 302, 303, 307, 308].includes(response.status)) {
+      const location = response.headers.get("location");
+      if (!location) return response;
+      url = new URL(location, url);
+      if (response.status === 303 || ((response.status === 301 || response.status === 302) && method === "POST")) {
+        method = "GET"; body = undefined; delete headers["Content-Type"];
+      }
+      continue;
+    }
+    return response;
+  }
+  throw new Error("Too many tracker redirects");
+}
+
+async function login() {
+  const username = process.env.DIABLOTORRENT_USERNAME;
+  const password = process.env.DIABLOTORRENT_PASSWORD;
+  if (!username || !password) throw new Error("DiabloTorrent credentials are not configured");
+  const jar = new Map();
+  const formPage = await trackerFetch("login", jar);
+  if (!formPage.ok) throw new Error(`Tracker login page returned HTTP ${formPage.status}`);
+  await formPage.text();
+  const form = new URLSearchParams({
+    referer: "",
+    nev: username,
+    jelszo: password,
+    fsv: "0",
+    login: "1",
+    belepes: "1",
+    rhash: "123"
+  });
+  const result = await trackerFetch("login/run", jar, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: form.toString()
+  });
+  const html = await result.text();
+  const $ = cheerio.load(html);
+  if (result.status >= 400 || html.includes('"hiba":true') || !$('a[href*="logout"]').length) {
+    throw new Error("DiabloTorrent login failed; check credentials or tracker anti-bot response");
+  }
+  return jar;
+}
+
+function safeTrackerPath(value) {
+  if (typeof value !== "string" || !value.startsWith("/") || value.startsWith("//")) {
+    throw new Error("Invalid tracker download path");
+  }
+  const parsed = new URL(value, BASE);
+  if (parsed.origin !== new URL(BASE).origin) throw new Error("Invalid tracker host");
+  return parsed.pathname + parsed.search;
+}
+
+module.exports = async function handler(req, res) {
+  if (req.method !== "GET") return sendJson(res, 405, { error: "Method not allowed" });
+  const expected = process.env.DIABLOTORRENT_API_KEY;
+  const supplied = String(req.headers.authorization || "").replace(/^Bearer\\s+/i, "");
+  if (!expected || supplied.length !== expected.length || supplied !== expected) {
+    return sendJson(res, 401, { error: "Unauthorized" });
+  }
+
+  try {
+    const action = String(req.query.action || "search");
+    const jar = await login();
+
+    if (action === "search") {
+      const q = String(req.query.q || "").trim().slice(0, 160);
+      if (!q) return sendJson(res, 400, { error: "Missing q" });
+      const params = new URLSearchParams();
+      for (const category of CATEGORIES) params.append("category[]", String(category));
+      params.set("search", q);
+      params.set("imdb", "");
+      params.set("s_alapjan", "7");
+      params.set("s_sorrend", "desc");
+      const response = await trackerFetch(`browse?${params.toString()}`, jar);
+      if (!response.ok) throw new Error(`Tracker search returned HTTP ${response.status}`);
+      const html = await response.text();
+      const $ = cheerio.load(html);
+      const results = [];
+      $("div.torrent_row").each((_, element) => {
+        const row = $(element);
+        const title = row.find("a.box_name_a > span").first().text().trim() ||
+          row.find("a.box_name_a").first().text().trim();
+        const downloadHref = row.find("div.box_download > a").attr("href");
+        if (!title || !downloadHref) return;
+        const downloadPath = safeTrackerPath(downloadHref.startsWith("/") ? downloadHref : `/${downloadHref}`);
+        const text = (selector) => row.find(selector).first().text().trim();
+        results.push({
+          title,
+          downloadPath,
+          seeders: Number(text("div.box_seeders")) || 0,
+          leechers: Number(text("div.box_leechers")) || 0,
+          size: text("div.box_size"),
+          category: row.find("div.box_category img").attr("onclick") || ""
+        });
+      });
+      return sendJson(res, 200, { provider: "DiabloTorrent", count: results.length, results });
+    }
+
+    if (action === "download") {
+      const path = safeTrackerPath(String(req.query.path || ""));
+      const response = await trackerFetch(path, jar);
+      if (!response.ok) throw new Error(`Torrent download returned HTTP ${response.status}`);
+      const bytes = Buffer.from(await response.arrayBuffer());
+      if (bytes.length < 20 || bytes.length > 20 * 1024 * 1024) {
+        throw new Error("Invalid torrent payload size");
+      }
+      res.statusCode = 200;
+      res.setHeader("Content-Type", "application/x-bittorrent");
+      res.setHeader("Content-Length", String(bytes.length));
+      res.setHeader("Cache-Control", "no-store");
+      return res.end(bytes);
+    }
+
+    return sendJson(res, 400, { error: "Unknown action" });
+  } catch (error) {
+    console.error("[DiabloTorrent API]", error.message);
+    return sendJson(res, 502, { error: "DiabloTorrent request failed", detail: error.message });
+  }
+};
