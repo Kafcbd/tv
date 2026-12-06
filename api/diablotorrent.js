@@ -68,10 +68,15 @@ async function login() {
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: form.toString()
   });
-  const html = await result.text();
-  const $ = cheerio.load(html);
-  if (result.status >= 400 || html.includes('"hiba":true') || !$('a[href*="logout"]').length) {
+  const loginBody = await result.text();
+  if (result.status >= 400 || loginBody.includes('"hiba":true')) {
     throw new Error("DiabloTorrent login failed; check credentials or tracker anti-bot response");
+  }
+  const check = await trackerFetch("browse", jar);
+  const checkHtml = await check.text();
+  const $ = cheerio.load(checkHtml);
+  if (check.status >= 400 || !$('a[href*="logout"]').length) {
+    throw new Error("DiabloTorrent session was not authenticated");
   }
   return jar;
 }
@@ -113,12 +118,13 @@ module.exports = async function handler(req, res) {
       const results = [];
       $("div.torrent_row").each((_, element) => {
         const row = $(element);
-        const title = row.find("a.box_name_a > span").first().text().trim() ||
-          row.find("a.box_name_a").first().text().trim();
-        const downloadHref = row.find("div.box_download > a").attr("href");
+        const combined = row.add(row.next("div.torrent_details"));
+        const title = combined.find("a.box_name_a > span").first().text().trim() ||
+          combined.find("a.box_name_a").first().text().trim();
+        const downloadHref = combined.find("div.box_download > a").attr("href");
         if (!title || !downloadHref) return;
         const downloadPath = safeTrackerPath(downloadHref.startsWith("/") ? downloadHref : `/${downloadHref}`);
-        const text = (selector) => row.find(selector).first().text().trim();
+        const text = (selector) => combined.find(selector).first().text().trim();
         results.push({
           title,
           downloadPath,
