@@ -154,16 +154,28 @@ async function inspectTorrentDetails(path, jar) {
 module.exports = async function handler(req, res) {
   if (req.method !== "GET") return sendJson(res, 405, { error: "Method not allowed" });
   if (!allowRequest(req)) return sendJson(res, 429, { error: "Rate limit exceeded" });
+  const action = String(req.query.action || "search");
   const expected = process.env.DIABLOTORRENT_API_KEY;
-  const supplied = String(req.headers.authorization || "").replace(/^Bearer\s+/i, "");
+  const supplied = String(req.headers.authorization || "").replace(/^Bearer\\s+/i, "");
   const providedBytes = Buffer.from(supplied);
   const expectedBytes = Buffer.from(expected || "");
-  if (!expected || providedBytes.length !== expectedBytes.length || !timingSafeEqual(providedBytes, expectedBytes)) {
+  const apiAuthorized = !!expected && providedBytes.length === expectedBytes.length &&
+    timingSafeEqual(providedBytes, expectedBytes);
+
+  // The temporary browser tester can search and inspect NFO only. It cannot
+  // download torrent metadata and never receives tracker/API credentials.
+  const testExpected = process.env.DIABLOTORRENT_TEST_TOKEN;
+  const testSupplied = String(req.headers["x-diablotorrent-test-token"] || "");
+  const testBytes = Buffer.from(testSupplied);
+  const testExpectedBytes = Buffer.from(testExpected || "");
+  const testAuthorized = !!testExpected && testBytes.length === testExpectedBytes.length &&
+    timingSafeEqual(testBytes, testExpectedBytes) && ["search", "inspect"].includes(action);
+
+  if (!apiAuthorized && !testAuthorized) {
     return sendJson(res, 401, { error: "Unauthorized" });
   }
 
   try {
-    const action = String(req.query.action || "search");
     const jar = await login();
 
     if (action === "search") {
