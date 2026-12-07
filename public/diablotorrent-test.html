@@ -42,26 +42,30 @@ const $=id=>document.getElementById(id);
 let busy=false;
 function nfoInfo(nfo){
  if(!nfo)return {};
- // Some DiabloTorrent NFOs draw ASCII/ANSI-style artwork on the left of every
- // MediaInfo line (for example "██     RESOLUTiON....: 3840x2160").
- // Strip leading decoration before section and field matching, preserving values.
  const lines=nfo.replace(/\r/g,"").split("\n").map(x=>x.replace(/^[^\p{L}\p{N}]*/u,""));
+ const normalizedNfo=lines.join("\n");
  const vi=lines.findIndex(x=>/^Video(?:\s*#\d+)?\s*$/i.test(x));
  const gi=lines.findIndex(x=>/^General\s*$/i.test(x));
  const section=(start,next)=>{if(start<0)return "";let end=lines.length;for(let i=start+1;i<lines.length;i++)if(next.test(lines[i])){end=i;break}return lines.slice(start+1,end).join("\n")};
  const video=section(vi,/^\s*(?:Audio|Text|Menu|Chapters|General)\s*$/i);
  const general=section(gi,/^\s*(?:Video|Audio|Text|Menu|Chapters)\s*$/i);
  const value=(txt,key)=>{const m=txt.match(new RegExp("(?:^|\\n)\\s*"+key+"\\s*:\\s*([^\\n]+)","i"));return m?m[1].trim():""};
- const number=(s)=>{if(!s)return null;const m=s.replace(/[ ,]/g,"").match(/[0-9]+(?:\\.[0-9]+)?/);return m?Number(m[0]):null};
- const normalizedNfo=lines.join("\n");
+ const number=s=>{if(!s)return null;let v=String(s).trim().replace(/\s/g,"");if(v.includes(",")&&!v.includes("."))v=v.replace(",",".");else v=v.replace(/,/g,"");const m=v.match(/[0-9]+(?:\.[0-9]+)?/);return m?Number(m[0]):null};
  const customValue=key=>{const escaped=key.replace(/[.*+?^\x24{}()|[\]\\]/g,"\\$&");const m=normalizedNfo.match(new RegExp("^\\s*"+escaped+"[.\\s]*:\\s*([^\\n]+)","im"));return m?m[1].trim():""};
  let width=number(value(video,"Width")),height=number(value(video,"Height"));
- const resolution=customValue("Resolution");
- if((!width||!height)&&resolution){const dims=resolution.match(/(\d{3,5})\s*[x*×]\s*(\d{3,5})/i);if(dims){width=Number(dims[1]);height=Number(dims[2]);}}
- const rate=value(video,"Bit rate")||value(video,"Bitrate")||customValue("Bitrate")||customValue("Video bitrate");
+ let rate=value(video,"Bit rate")||value(video,"Bitrate")||customValue("Bitrate")||customValue("Video bitrate");
  const overall=value(general,"Overall bit rate")||value(general,"Bit rate")||customValue("Total Bitrate")||customValue("Overall bitrate");
- const mbps=s=>{const n=number(s);if(n==null)return null;return /kb\/s|kbit\/s|kbps/i.test(s)?n/1000:/mb\/s|mbit\/s|mbps/i.test(s)?n:/bit\/s/i.test(s)?n/1000000:null};
- return {width,height,videoMbps:mbps(rate),overallMbps:mbps(overall),codec:value(video,"Format")||value(video,"Codec")||customValue("Video codec")};
+ let codec=value(video,"Format")||value(video,"Codec")||customValue("Video codec");
+ const resolution=customValue("Resolution");
+ if((!width||!height)&&resolution){const dims=resolution.match(/([0-9]{3,5})\s*[x*×]\s*([0-9]{3,5})/i);if(dims){width=Number(dims[1]);height=Number(dims[2]);}}
+ const bdLines=lines.filter(x=>/^\s*Video\s*:/i.test(x));
+ for(const line of bdLines){
+  if(!width||!height){const d=line.match(/([0-9]{3,5})\s*[x×]\s*([0-9]{3,5})/i);if(d){width=Number(d[1]);height=Number(d[2]);}}
+  if(!rate){const r=line.match(/([0-9]+(?:[.,][0-9]+)?)\s*(Kbps|Kb\/s|Mbps|Mb\/s|Mbit\/s)/i);if(r)rate=r[0];}
+  if(!codec){const c=line.match(/\b(AVC|HEVC|H\.?265|H\.?264|x265|x264|VC-?1|MPEG[- ]?[24]|AV1)\b/i);if(c)codec=c[0];}
+ }
+ const mbps=s=>{if(!s)return null;const n=number(s);if(n==null)return null;return /kb\/s|kbit\/s|kbps/i.test(s)?n/1000:/mb\/s|mbit\/s|mbps/i.test(s)?n:/bit\/s/i.test(s)?n/1000000:null};
+ return {width,height,videoMbps:mbps(rate),overallMbps:mbps(overall),codec};
 }
 function pill(text,cls=""){return '<span class="pill '+cls+'">'+escapeHtml(text)+'</span>'}
 function escapeHtml(s){return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
@@ -115,11 +119,21 @@ $("search").addEventListener("click",async()=>{
   render(rows,inspected);
   const found=inspected.filter(x=>x.nfo).length;
   const samples=rows.map(r=>({row:r,detail:inspected.find(x=>x.detailsPath===r.detailsPath)}))
-   .filter(x=>x.detail?.nfo).slice(0,3).map(x=>({
-    detailsPath:x.row.detailsPath,nfoSource:x.detail.nfoSource,parsed:nfoInfo(x.detail.nfo),
-    nfoLength:String(x.detail.nfo||"").length,nfoPreview:String(x.detail.nfo).slice(0,1800),nfoTail:String(x.detail.nfo).slice(-1800),fieldLineCandidates:String(x.detail.nfo||"").split(/\r?\n/).filter(line=>/(?:video\s*codec|resolution|framerate|frame\s*rate|bitrate|bit\s*rate|width|height|overall\s*bit\s*rate)/i.test(line)).slice(0,30)
-   }));
-  const parsedCount=samples.filter(x=>x.parsed.width||x.parsed.height||x.parsed.videoMbps!=null||x.parsed.overallMbps!=null).length;
+   .filter(x=>x.detail?.nfo).map(x=>{
+    const nfo=String(x.detail.nfo||"");
+    const cleaned=nfo.split(/\r?\n/).map(line=>line.replace(/[█▓▒░]/g,"").trimEnd());
+    const parsed=nfoInfo(nfo);
+    const relevant=cleaned.map((line,index)=>({line,index})).filter(x=>/(?:resolution|bitrate|bit\s*rate|video\s*:|codec|avc|hevc|x26[45]|h.?26[45]|vc-?1|mpeg)/i.test(x.line));
+    const keep=new Set();
+    for(const x of relevant){if(/resolution|bitrate|bit\s*rate/i.test(x.line))for(let j=Math.max(0,x.index-6);j<=Math.min(cleaned.length-1,x.index+6);j++)keep.add(j);else keep.add(x.index);}
+    return {
+     detailsPath:x.row.detailsPath,nfoSource:x.detail.nfoSource,parsed,
+     nfoLength:nfo.length,nfoPreview:nfo.slice(0,1200),nfoTail:nfo.slice(-1200),
+     fieldLineCandidates:relevant.slice(0,60).map(x=>x.line),
+     diagnosticContext:[...keep].sort((a,b)=>a-b).map(i=>({line:i+1,text:cleaned[i]})).slice(0,100)
+    };
+   });
+  const parsedCount=samples.filter(x=>x.parsed.width||x.parsed.height||x.parsed.videoMbps!=null||x.parsed.overallMbps!=null||x.parsed.codec).length;
   $("diagnostics").textContent=JSON.stringify({
    summary:{nfoDownloaded:found,mediaInfoParsed:parsedCount},
    firstNfoSamples:samples,
@@ -128,7 +142,7 @@ $("search").addEventListener("click",async()=>{
     nfoScriptHints:x.nfoScriptHints,scriptDiagnostics:x.scriptDiagnostics,scriptSourcePaths:x.scriptSourcePaths,inspectedScriptPaths:x.inspectedScriptPaths,nfoPostDebug:x.nfoPostDebug,nfoEndpointDebug:x.nfoEndpointDebug,pageDebug:x.pageDebug,nfoMarkupContexts:x.nfoMarkupContexts,nfoElements:x.nfoElements,nfoCssDebug:x.nfoCssDebug,error:x.error
    }))
   },null,2);
-  $("status").textContent="Kész. NFO letöltve: "+found+" / "+rows.length+"; MediaInfo mezők kinyerve: "+parsedCount+" (az első 3 mintából).";
+  $("status").textContent="Kész. NFO letöltve: "+found+" / "+rows.length+"; MediaInfo mezők kinyerve: "+parsedCount+" (mind az 5 vizsgált mintából).";
  }catch(e){$("status").textContent="Hiba: "+e.message;$("results").innerHTML='<div class="empty">A teszt nem sikerült. Ellenőrizd a kulcsot, vagy próbáld később.</div>';$("count").textContent="–"}
  finally{busy=false;$("search").disabled=false}
 });
