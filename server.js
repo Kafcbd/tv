@@ -25,6 +25,7 @@ const { searchCatalog, getMeta, HUNGARIAN_CLASSIC_SERIES_IDS } = require('./src/
 const { getWeeklyRotationSeed } = require('./src/catalogs');
 const { getMediaMeta, generateSearchQueries, getSeriesEpisodes } = require('./src/utils/meta');
 const { getLiveHlsStream, getRewrittenMasterPlaylist } = require('./src/scrapers/mediaklikk');
+const { extractByseStreams } = require('./src/scrapers/dmdamedia');
 const {
   recordRequestMetric,
   isAuthorizedStatsRequest,
@@ -617,6 +618,19 @@ async function handleStream(req, res) {
     });
 
     const isLive = type === 'tv' || type === 'channel' || cleanId.startsWith('onlinestream-live-') || cleanId.startsWith('mediaklikk-live-');
+    const hasEphemeralDMDAMediaStream = cleanStreams.some(stream => {
+      if (stream?.source !== 'dmdamedia' || !stream.url) return false;
+      try {
+        const url = new URL(stream.url);
+        const upstreamUrl = url.pathname === '/proxy/byse'
+          ? new URL(url.searchParams.get('url') || '')
+          : url;
+        return /(?:^|\.)r66nv9ed\.com$/i.test(upstreamUrl.hostname) &&
+          ['t', 's', 'e'].every(key => upstreamUrl.searchParams.has(key));
+      } catch {
+        return false;
+      }
+    });
     res.locals.statStreamType = isLive ? 'stream_live' : 'stream_vod';
     if (isLive) {
       const tvMeta = getOnlineStreamMeta(cleanId, config.hostUrl);
@@ -629,8 +643,8 @@ async function handleStream(req, res) {
     }
 
     const hasSignedSorozatCcStreams = cleanStreams.some(stream => stream.source === 'sorozatcc');
-    if (config.previewMigration || hasSignedSorozatCcStreams) {
-      // Signed hoster URLs must never be retained by browser or CDN caches.
+    if (config.previewMigration || hasSignedSorozatCcStreams || hasEphemeralDMDAMediaStream) {
+      // Signed Sorozat.cc and DMDAMedia Byse URLs must never be retained by browser or CDN caches.
       res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
     } else if (cleanStreams.length === 0) {
       res.setHeader('Cache-Control', 'public, max-age=30, s-maxage=120, stale-while-revalidate=300');
@@ -899,6 +913,139 @@ app.all(['/proxy/hls.m3u8', '/proxy/hls'], (req, res) => {
   }
 
   return res.redirect(302, targetUrl);
+});
+
+// 7b1. Byse HLS proxy with automatic signed-URL renewal.
+// Android requests only this addon; the addon supplies Byse browser headers,
+// rewrites every playlist URI, and refreshes expired CDN signatures on demand.
+app.all('/proxy/byse', async (req, res) => {
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', '*');
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
+  if (req.method === 'OPTIONS') return res.status(200).end();
+  if (req.method !== 'GET' && req.method !== 'HEAD') return res.status(405).send('Method Not Allowed');
+
+  const parseAllowedCdnUrl = (value) => {
+    try {
+      const parsed = new URL(String(value || ''));
+      const allowedHost = /(?:^|\.)r66nv9ed\.com$/i.test(parsed.hostname);
+      return /^https?:$/.test(parsed.protocol) && allowedHost ? parsed : null;
+    } catch {
+      return null;
+    }
+  };
+
+  let target = parseAllowedCdnUrl(req.query.url);
+  let baseUrl = parseAllowedCdnUrl(req.query.base || req.query.url);
+  const videoCode = String(req.query.code || '');
+  const requestedHeight = Number(req.query.quality) || 720;
+  if (!target || !baseUrl) return res.status(403).send('Invalid Byse CDN URL');
+  if (videoCode && !/^[a-z0-9_-]{4,80}$/i.test(videoCode)) {
+    return res.status(400).send('Invalid Byse video code');
+  }
+
+  const browserUA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0.0.0 Safari/537.36';
+  const fetchUpstream = async (url) => {
+    const headers = {
+      'User-Agent': browserUA,
+      'Accept': '*/*',
+      'Referer': 'https://bysefujedu.com/',
+      'Origin': 'https://bysefujedu.com'
+    };
+    if (req.headers.range) headers.Range = req.headers.range;
+    return fetch(url.href, {
+      method: req.method,
+      headers,
+      redirect: 'follow',
+      signal: AbortSignal.timeout(25000)
+    });
+  };
+
+  try {
+    let upstream = await fetchUpstream(target);
+
+    // CDN signatures expire. On 401/403/404, re-resolve the same Byse video
+    // and quality, then replay this exact playlist/segment path with fresh auth.
+    if ([401, 403, 404, 410].includes(upstream.status) && videoCode) {
+      try {
+        const refreshed = await extractByseStreams('https://bysefujedu.com/e/' + encodeURIComponent(videoCode));
+        const freshSource = refreshed?.sources?.find(item => Number(item.height) === requestedHeight) ||
+          refreshed?.sources?.[0];
+        console.warn('[Byse HLS Proxy] renewal lookup', { videoCode, sourceCount: refreshed?.sources?.length || 0, selectedHeight: freshSource?.height || null });
+        if (freshSource?.url) {
+          const freshBase = parseAllowedCdnUrl(freshSource.url);
+          if (freshBase) {
+            const oldDirectory = baseUrl.pathname.slice(0, baseUrl.pathname.lastIndexOf('/') + 1);
+            const relativePath = target.pathname.startsWith(oldDirectory)
+              ? target.pathname.slice(oldDirectory.length)
+              : '';
+            const refreshedTarget = relativePath ? new URL(relativePath, freshBase) : new URL(freshBase.href);
+            // Relative URL resolution drops the signed query; preserve the fresh token on every segment.
+            if (relativePath) refreshedTarget.search = freshBase.search;
+            const retry = await fetchUpstream(refreshedTarget);
+            console.warn('[Byse HLS Proxy] renewal retry', { videoCode, status: retry.status, path: refreshedTarget.pathname });
+            if (retry.ok) {
+              upstream = retry;
+              target = refreshedTarget;
+              baseUrl = freshBase;
+              console.warn('[Byse HLS Proxy] refreshed expired CDN signature', { videoCode, quality: requestedHeight });
+            }
+          }
+        }
+      } catch (refreshError) {
+        console.warn('[Byse HLS Proxy] signature refresh failed:', refreshError?.message || String(refreshError));
+      }
+    }
+
+    res.status(upstream.status);
+    for (const key of ['content-type', 'content-range', 'accept-ranges', 'last-modified']) {
+      const value = upstream.headers.get(key);
+      if (value) res.setHeader(key, value);
+    }
+
+    const contentType = String(upstream.headers.get('content-type') || '').toLowerCase();
+    const isPlaylist = /mpegurl|\.m3u8/i.test(contentType) || /\.m3u8(?:$|[?#])/i.test(upstream.url || target.href);
+    if (isPlaylist && upstream.ok && req.method !== 'HEAD') {
+      const body = await upstream.text();
+      const playlistBase = upstream.url || target.href;
+      const hostUrl = getHostUrl(req).replace(/\/+$/, '');
+      const makeProxyUrl = (raw) => {
+        try {
+          const absolute = new URL(raw, playlistBase);
+          if (!/^https?:$/.test(absolute.protocol)) return raw;
+          const params = new URLSearchParams({
+            code: videoCode,
+            quality: String(requestedHeight),
+            base: baseUrl.href,
+            url: absolute.href
+          });
+          return hostUrl + '/proxy/byse?' + params.toString();
+        } catch {
+          return raw;
+        }
+      };
+      const rewritten = body.split(/\r?\n/).map(line => {
+        const trimmed = line.trim();
+        if (!trimmed) return line;
+        if (trimmed.startsWith('#')) {
+          return line.replace(/URI="([^"]+)"/g, (_match, uri) => 'URI="' + makeProxyUrl(uri) + '"');
+        }
+        return makeProxyUrl(trimmed);
+      }).join('\n');
+      res.setHeader('Content-Type', 'application/vnd.apple.mpegurl; charset=utf-8');
+      res.setHeader('Content-Length', Buffer.byteLength(rewritten));
+      return res.send(rewritten);
+    }
+
+    if (req.method === 'HEAD' || !upstream.body) return res.end();
+    const { Readable } = require('node:stream');
+    return Readable.fromWeb(upstream.body).pipe(res);
+  } catch (error) {
+    console.warn('[Byse HLS Proxy] upstream request failed:', error?.message || String(error));
+    if (!res.headersSent) return res.status(502).send('Byse upstream request failed');
+    return res.destroy(error);
+  }
 });
 
 // 7b2. XSPF Playlist Endpoint for VLC Media Player and Kodi
@@ -1617,6 +1764,71 @@ app.get('/api/test', async (req, res) => {
   }
 });
 
+// Videa first-page search probe.
+app.get('/api/videa-search-diagnostic', async (req, res) => {
+  const term = String(req.query.q || 'RenivideoA siló 1. évad 1. rész');
+  try {
+    const url = 'https://videa.hu/kereses/' + encodeURIComponent(term);
+    const r = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0', 'Accept-Language': 'hu-HU,hu;q=0.9' }, signal: AbortSignal.timeout(7000) });
+    const html = await r.text();
+    const ids = [...html.matchAll(/data-item-id=["']([^"']+)["']/gi)].map(m => m[1]);
+    const cards = html.split('<h2 class="title">').slice(1);
+    const titles = cards.map(card => card.split('</h2>')[0].split('>').slice(1).join('>').split('<')[0].trim()).filter(Boolean);
+    const hrefs = cards.map(card => (card.match(/href="([^"]+)"/) || [])[1] || '').filter(Boolean);
+    const cacheId = (html.match(/data-cache-id=["']([^"']*)["']/i) || [])[1] || term;
+    const sort = (html.match(/data-sort=["']([^"']*)["']/i) || [])[1] || '0';
+    res.setHeader('Cache-Control', 'no-store');
+    return res.json({ status:r.status, url, cacheId, sort, itemCount:ids.length, lastItemId:ids[ids.length-1] || '', ids, titles, hrefs });
+  } catch (e) { return res.status(500).json({error:e.message}); }
+});
+
+// Videa video/profile page inspection.
+app.get('/api/videa-page-diagnostic', async (req, res) => {
+  const path = String(req.query.p || req.query.urlPath || req.query.path || '/videok/film-animacio/renivideoa-csaszarne-2.-evad-1.-d78MO3mcZRZ2nz3K');
+  if (!(path.startsWith('/videok/') || path.startsWith('/tagok/'))) return res.status(400).json({error:'Invalid path', path});
+  try {
+    const url = 'https://videa.hu' + path;
+    const r = await fetch(url, {headers:{'User-Agent':'Mozilla/5.0'},signal:AbortSignal.timeout(7000)});
+    const html = await r.text();
+    const titlePart = (html.split('<title')[1] || '').split('</title>')[0] || '';
+    const title = titlePart.slice(titlePart.indexOf('>') + 1);
+    const allLinks = [...html.matchAll(/href=["']([^"']+)["']/gi)].map(m=>m[1]);
+    const links = allLinks.filter(x=>/tagok|feltolt|channel|profil/i.test(x)).slice(0,40);
+    const videoLinks = [...new Set(allLinks.filter(x=>/\/videok\//i.test(x)))].slice(0,100);
+    const siloMatches = [...html.matchAll(/.{0,100}(?:siló|silo).{0,160}/gi)].map(m=>m[0].replace(/<[^>]+>/g,' ').replace(/\\s+/g,' ').trim()).slice(0,30);
+    const og = [...html.matchAll(/<meta[^>]+(?:property|name)=["'](og:[^"']+|author)["'][^>]+content=["']([^"']+)["']/gi)].map(m=>({key:m[1],value:m[2]}));
+    return res.json({status:r.status,url:r.url,title:title.replace(/<[^>]+>/g,'').trim(),links,videoLinks,siloMatches:siloMatches,og,htmlLength:html.length,preview:html.slice(0,1500)});
+  } catch(e) { return res.status(500).json({error:e.message}); }
+});
+
+// Videa lazy-search request probe (kept separate to fit serverless duration).
+app.get('/api/videa-lazy-diagnostic', async (req, res) => {
+  const term = String(req.query.q || 'RenivideoA siló 1. évad 1. rész');
+  const cacheId = String(req.query.cacheId || term);
+  const lastItemId = String(req.query.lastItemId || '');
+  const itemCount = Number(req.query.itemCount || 12);
+  const sort = String(req.query.sort || '0');
+  const url = 'https://videa.hu/lazy/kereses/' + encodeURIComponent(term)
+    + '?cacheId=' + encodeURIComponent(cacheId)
+    + '&lastItemId=' + encodeURIComponent(lastItemId)
+    + '&itemCount=' + itemCount
+    + '&sort=' + encodeURIComponent(sort);
+  try {
+    const r = await fetch(url, { headers: {
+      'User-Agent': 'Mozilla/5.0',
+      'X-Requested-With': 'XMLHttpRequest',
+      'Referer': 'https://videa.hu/kereses/' + encodeURIComponent(term),
+      'Accept': 'text/html, */*; q=0.01'
+    }, signal: AbortSignal.timeout(8000) });
+    const body = await r.text();
+    const ids = [...body.matchAll(/data-item-id=["']([^"']+)["']/gi)].map(m => m[1]);
+    const cards = body.split('<h2 class="title">').slice(1);
+    const titles = cards.map(card => card.split('</h2>')[0].split('>').slice(1).join('>').split('<')[0].trim()).filter(Boolean);
+    const hrefs = cards.map(card => (card.match(/href="([^"]+)"/) || [])[1] || '').filter(Boolean);
+    return res.json({ status:r.status, url, length:body.length, ids, titles, hrefs, preview:body.slice(0,1200) });
+  } catch (e) { return res.status(500).json({error:e.message}); }
+});
+
 // 11. Provider Diagnostic / Tester Endpoint
 app.get('/api/provider-test', async (req, res) => {
   const providerId = (req.query.provider || '').toLowerCase().trim();
@@ -1651,6 +1863,7 @@ app.get('/api/provider-test', async (req, res) => {
     if (!meta) throw new Error('A metaadat nem oldható fel.');
     meta.hostUrl = getHostUrl(req);
     meta.clientIp = clientIp;
+    meta.diagnostics = req.query.debug === '1' ? [] : null;
 
     const streams = await Promise.race([
       scraper.fn(meta),
@@ -1674,7 +1887,8 @@ app.get('/api/provider-test', async (req, res) => {
       } : null,
       count: (streams || []).length,
       durationMs,
-      streams: streams || []
+      streams: streams || [],
+      ...(Array.isArray(meta.diagnostics) ? { diagnostics: meta.diagnostics } : {})
     });
   } catch (err) {
     const durationMs = Date.now() - t0;

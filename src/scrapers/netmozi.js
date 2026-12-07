@@ -739,14 +739,15 @@ function getHostPriority(host) {
   // Tier 0: Direct open CDNs (zero proxy overhead)
   if (/rubystm\.|streamruby\.|nuvorel\.|vtbe\.to|luluvid\.|luluvdo\.|lulustream\.|mxdrop\.|mixdrop\./.test(h)) return 0;
   // Tier 1: Primary reliable extractors (HLS/MP4, proxied only when IP/ASN-locked)
-  if (/voe\.|vidmoly\.|vidara\.to|bysesayeveum\.|byselapuix\.|bysetayico\.|byse\.|filemoon\.|ok\.ru|videa\.|indavideo\./.test(h)) return 1;
+  if (/voe\.|vidmoly\.|vidara\.to|bysesayeveum\.|byselapuix\.|bysetayico\.|bysejikuar\.com|byse\.|filemoon\.|ok\.ru|videa\.|indavideo\./.test(h)) return 1;
   return 2;
 }
 
 function getHosterFamily(host) {
   const h = String(host || '').toLowerCase();
   if (/rubystm\.|streamruby\.|nuvorel\./.test(h)) return 'streamruby';
-  if (/bysesayeveum\.|byselapuix\.|bysetayico\.|byse\.|filemoon\./.test(h)) return 'filemoon';
+  if (/bysesayeveum\.|byselapuix\.|bysetayico\.|bysejikuar\.com|byse\./.test(h)) return 'byse';
+  if (/filemoon\./.test(h)) return 'filemoon';
   if (/mxdrop\.|mixdrop\./.test(h)) return 'mixdrop';
   if (/luluvid\.|luluvdo\.|lulustream\./.test(h)) return 'luluvid';
   if (/vidmoly\./.test(h)) return 'vidmoly';
@@ -959,9 +960,11 @@ async function resolveMindjartHtml(html, mindjartUrl, cleanTitle, opts = {}, coo
       try {
         const fullUrl = item.route.startsWith('http') ? item.route : ('https://mindjart.megnezed.com' + item.route);
         let loc = '';
+        let responseBody = '';
         if (useTlsRedirect) {
           const r = await netmoziTlsRequest(fullUrl, { referer: mindjartUrl, clientIp: opts.clientIp }, cookieJar);
           loc = r.headers?.location || '';
+          responseBody = r.body || '';
         } else {
           const r = await fetch(fullUrl, {
             redirect: 'manual',
@@ -972,7 +975,21 @@ async function resolveMindjartHtml(html, mindjartUrl, cleanTitle, opts = {}, coo
             signal: AbortSignal.timeout(4500)
           });
           loc = r.headers.get('location') || '';
+          if (!loc && r.status === 200) responseBody = await r.text();
         }
+
+        // Mindjart sometimes serves an iframe page (HTTP 200) instead of a 302 Location.
+        // Extract that embed URL so hosters such as MixDrop are not silently discarded.
+        if (!loc && responseBody) {
+          const iframeMatch = responseBody.match(/<iframe\b[^>]*\bsrc\s*=\s*["']([^"']+)["']/i);
+          const dataSrcMatch = responseBody.match(/\bdata-src\s*=\s*["']([^"']+)["']/i);
+          loc = iframeMatch?.[1] || dataSrcMatch?.[1] || '';
+        }
+        if (loc) {
+          loc = loc.replace(/&amp;/g, '&');
+          try { loc = new URL(loc, fullUrl).toString(); } catch {}
+        }
+
         if (loc && !seenEmbeds.has(loc) && !isDownloadOnlyHost(loc)) {
           seenEmbeds.add(loc);
           return { embedUrl: loc, rowMeta: item };

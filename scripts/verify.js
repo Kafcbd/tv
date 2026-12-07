@@ -1,7 +1,53 @@
+const assert = require('node:assert/strict');
+const { isTitleMatch } = require('../src/scrapers/videa');
+const { extractDMDAMediaVideaCode, extractDMDAMediaIframeUrls, inspectDMDAMediaVideoTitle, formatDMDAMediaHosterStream, isSupportedDMDAMediaHosterUrl, isByseHosterUrl } = require('../src/scrapers/dmdamedia');
 const http = require('node:http');
 const app = require('../server');
 
 async function runVerification() {
+  // DMDAMedia Videa iframe parsing: query parameter order must not matter.
+  assert.equal(extractDMDAMediaVideaCode('https://videa.hu/player?v=oicZMWQOshjLqyAY'), 'oicZMWQOshjLqyAY');
+  assert.equal(extractDMDAMediaVideaCode('https://videa.hu/player?autoplay=1&v=oicZMWQOshjLqyAY'), 'oicZMWQOshjLqyAY');
+  assert.equal(extractDMDAMediaVideaCode('//videa.hu/player?autoplay=1&v=oicZMWQOshjLqyAY'), 'oicZMWQOshjLqyAY');
+  assert.equal(extractDMDAMediaVideaCode('https://example.com/player?autoplay=1&v=oicZMWQOshjLqyAY'), null);
+  assert.equal(extractDMDAMediaVideaCode('https://videa.hu/player?autoplay=1&v=short'), null);
+
+  assert.equal(isSupportedDMDAMediaHosterUrl('https://bysefujedu.com/e/knfzw5nq0mau'), true);
+  assert.equal(isByseHosterUrl('https://bysefujedu.com/e/knfzw5nq0mau'), true);
+  assert.equal(isSupportedDMDAMediaHosterUrl('https://unknown.example/embed/abc'), false);
+  assert.equal(isSupportedDMDAMediaHosterUrl('https://notbyse.example/e/abc'), false);
+  assert.equal(formatDMDAMediaHosterStream('https://bysefujedu.com/e/knfzw5nq0mau', 'A siló').name.includes('(Byse)'), true);
+
+  // DMDAMedia may lazy-load its selected hoster iframe.
+  assert.deepEqual(
+    extractDMDAMediaIframeUrls('<iframe data-src="https://videa.hu/player?autoplay=1&amp;v=oicZMWQOshjLqyAY"></iframe>'),
+    ['https://videa.hu/player?autoplay=1&v=oicZMWQOshjLqyAY']
+  );
+  assert.deepEqual(
+    extractDMDAMediaIframeUrls('<iframe data-lazy-src="//videa.hu/player?v=oicZMWQOshjLqyAY"></iframe>'),
+    ['//videa.hu/player?v=oicZMWQOshjLqyAY']
+  );
+
+  // DMDAMedia episode iframe provenance is authoritative; reject only explicit contradictions.
+  const paktumMeta = { hungarianTitle: 'Paktum', englishTitle: 'The Pact', season: 1, episode: 1 };
+  assert.equal(inspectDMDAMediaVideoTitle('PKT0101', paktumMeta).accepted, true);
+  assert.equal(inspectDMDAMediaVideoTitle('Silo S03E01s - 4887', { hungarianTitle: 'A siló', englishTitle: 'Silo', season: 3, episode: 1 }).accepted, true);
+  assert.equal(inspectDMDAMediaVideoTitle('RenivideoA siló 1. évad 1. rész', { hungarianTitle: 'A siló', englishTitle: 'Silo', season: 1, episode: 1 }).accepted, true);
+  assert.equal(inspectDMDAMediaVideoTitle('renivideoa silo 1.evad 1.resz', { hungarianTitle: 'A siló', englishTitle: 'Silo', season: 1, episode: 1 }).accepted, true);
+  assert.equal(inspectDMDAMediaVideoTitle('Paktum S01E02', paktumMeta).accepted, false);
+  assert.equal(inspectDMDAMediaVideoTitle('Paktum 2. évad 1. rész', paktumMeta).accepted, false);
+  assert.equal(inspectDMDAMediaVideoTitle('Naruto S01E01', { hungarianTitle: 'The Boys', englishTitle: 'The Boys', season: 1, episode: 1 }).accepted, false);
+  assert.equal(inspectDMDAMediaVideoTitle('Naruto', { hungarianTitle: 'The Boys', englishTitle: 'The Boys', season: 1, episode: 1 }).accepted, false);
+  assert.equal(inspectDMDAMediaVideoTitle('PKT0199', { ...paktumMeta, episode: 99 }).accepted, true);
+  assert.equal(inspectDMDAMediaVideoTitle('PKT0199', { ...paktumMeta, episode: 1 }).accepted, false);
+
+  // Search relevance regressions: unrelated titles must never pass on one shared word.
+  assert.equal(isTitleMatch('The Blue Road', 'Road to Ninja Naruto the Movie', '', true), false);
+  assert.equal(isTitleMatch('Az ördög órája', 'A paraszt meg az ördög', '', false), false);
+  assert.equal(isTitleMatch('Az ördög órája', 'Szellemirtók: Ne fesd az ördögöt a falra', '', false), false);
+  assert.equal(isTitleMatch('The Blue Road', 'The Blue Road S01E01', '', true), true);
+  assert.equal(isTitleMatch('Az ördög órája', 'Az ördög órája 1. évad 1. rész', '', true), true);
+  assert.equal(isTitleMatch('A siló', 'RenivideoA siló 1. évad 1. rész', '', true), true);
   const server = http.createServer(app);
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const port = server.address().port;

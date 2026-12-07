@@ -214,6 +214,25 @@ function getVodCacheKey(type, id, activeScrapers, config) {
   return `${type}|${id}|${srcKey}|${qualKey}|${stageKey}|${hostScope}`;
 }
 
+function hasEphemeralDMDAMediaStream(streams) {
+  if (!Array.isArray(streams)) return false;
+  return streams.some(stream => {
+    if (stream?.source !== 'dmdamedia' || !stream.url) return false;
+    try {
+      const url = new URL(stream.url);
+      // Byse links are proxied for playback, but the nested upstream URL is still signed/ephemeral.
+      const upstreamUrl = url.pathname === '/proxy/byse'
+        ? new URL(url.searchParams.get('url') || '')
+        : url;
+      const signedByseCdn = /(?:^|\.)r66nv9ed\.com$/i.test(upstreamUrl.hostname) &&
+        ['t', 's', 'e'].every(key => upstreamUrl.searchParams.has(key));
+      return signedByseCdn;
+    } catch {
+      return false;
+    }
+  });
+}
+
 function setVodCacheEntry(key, value) {
   if (VOD_STREAM_CACHE.size >= MAX_VOD_CACHE) {
     const oldestKey = VOD_STREAM_CACHE.keys().next().value;
@@ -473,7 +492,7 @@ async function getStreams(type, rawId, config = {}) {
   let timeoutMs = config.timeoutMs || 6500;
 
   if (isRemoteCloudRuntime()) {
-    candidateScrapers = candidateScrapers.filter(s => s.id !== 'hdmozi' && s.id !== 'dmdamedia');
+    candidateScrapers = candidateScrapers.filter(s => s.id !== 'hdmozi');
     timeoutMs = Math.min(timeoutMs, isVercelRuntime() ? 5200 : 6500);
   }
 
@@ -492,12 +511,13 @@ async function getStreams(type, rawId, config = {}) {
   }
 
   const vodCacheKey = getVodCacheKey(type, id, activeScrapers, config);
-  // Sorozat.cc stream URLs are signed and short-lived. Never reuse a cached
-  // resolved URL for this source; resolve a fresh hoster URL on each request.
+  // Sorozat.cc and DMDAMedia Byse stream URLs are signed and short-lived; never reuse cached URLs.
   const bypassVodCache = activeScrapers.some(scraper => scraper.id === 'sorozatcc');
-  if (!bypassVodCache) {
-    const cachedEntry = VOD_STREAM_CACHE.get(vodCacheKey);
-    if (cachedEntry) {
+  const cachedEntry = VOD_STREAM_CACHE.get(vodCacheKey);
+  if (cachedEntry) {
+    if (bypassVodCache || hasEphemeralDMDAMediaStream(cachedEntry.data?.streams)) {
+      VOD_STREAM_CACHE.delete(vodCacheKey);
+    } else {
       const ttl = (cachedEntry.data?.streams?.length || 0) > 0 ? VOD_CACHE_TTL_MS : VOD_EMPTY_CACHE_TTL_MS;
       if (Date.now() - cachedEntry.ts < ttl) {
         return {
@@ -526,10 +546,21 @@ async function getStreams(type, rawId, config = {}) {
     meta.clientIp = config.clientIp || null;
     meta.hostUrl = config.hostUrl || null;
 
+    const dmdamediaScraper = activeScrapers.find(s => s.id === 'dmdamedia');
     const fastScrapers = activeScrapers.filter(s => s.fast);
-    const otherScrapers = activeScrapers.filter(s => !s.fast);
+    const otherScrapers = activeScrapers.filter(s => !s.fast && s.id !== 'dmdamedia');
     const allStreams = [];
     const fastTimeoutMs = Math.min(timeoutMs, isVercelRuntime() ? 5200 : 6000);
+
+    // DMDAMedia must not depend on other providers returning zero results.
+    // Run it alongside the fast providers so its source can appear even when
+    // Videa/NetMozi/etc. already found playable streams.
+    const dmdamediaPromise = dmdamediaScraper && config.stage !== 'fast'
+      ? Promise.race([
+          dmdamediaScraper.fn(meta),
+          new Promise(resolve => setTimeout(() => resolve([]), Math.max(timeoutMs, 24000)))
+        ]).catch(() => [])
+      : Promise.resolve([]);
 
     const fastPromises = fastScrapers.map(scraper =>
       Promise.race([
@@ -544,6 +575,9 @@ async function getStreams(type, rawId, config = {}) {
         allStreams.push(...res.value);
       }
     });
+
+    const dmdamediaResult = await dmdamediaPromise;
+    if (Array.isArray(dmdamediaResult)) allStreams.push(...dmdamediaResult);
 
     const hasGoodStreams =
       allStreams.some(s => s.height >= 720 && s.yearVerified !== false) ||
@@ -667,7 +701,12 @@ async function getStreams(type, rawId, config = {}) {
         year: meta.year
       }
     };
-    if (!bypassVodCache) setVodCacheEntry(vodCacheKey, cleanResult);
+    // Do not cache short-lived signed Sorozat.cc or DMDAMedia Byse URLs.
+    if (bypassVodCache || hasEphemeralDMDAMediaStream(uniqueStreams)) {
+      VOD_STREAM_CACHE.delete(vodCacheKey);
+    } else {
+      setVodCacheEntry(vodCacheKey, cleanResult);
+    }
     return cleanResult;
   })();
 
