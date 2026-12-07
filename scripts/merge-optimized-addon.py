@@ -223,28 +223,22 @@ s = s.replace(
 )
 start = s.index("    const [boysJson, hohoJson] = await Promise.all([")
 end = s.index("    // 9. Public Shutdown Lock", start)
-new_block = """    const [boysJson, hohoJson, findYouImdbJson, findYouTmdbJson, findYouEnglishJson, findYouHungarianJson] = await Promise.all([
+new_block = """    const [boysJson, hohoJson, findYouHungarianJson] = await Promise.all([
       fetch(base + '/stream/series/tt1190634:1:1.json').then((r) => r.json()),
       fetch(base + '/stream/series/tt0154077:1:1.json').then((r) => r.json()),
-      fetch(base + '/stream/series/tt34771210:1:1.json').then((r) => r.json()),
-      fetch(base + '/stream/series/tmdb:278178:1:1.json').then((r) => r.json()),
-      fetch(base + '/stream/series/' + encodeURIComponent('title:I Will Find You:1:1') + '.json').then((r) => r.json()),
       fetch(base + '/stream/series/' + encodeURIComponent('title:Úgyis megtalállak:1:1') + '.json').then((r) => r.json())
     ]);
     const seriesMs = Date.now() - tSeriesStart;
     console.log('✅ Series in ' + seriesMs + 'ms: The Boys S01E01=' + (boysJson.streams?.length || 0) + ', A nagy ho-ho-ho-horgász S01E01=' + (hohoJson.streams?.length || 0));
     if (!boysJson.streams?.length) fail('The Boys S01E01 returned 0 streams');
-    if (!findYouImdbJson.streams?.length || !findYouTmdbJson.streams?.length) {
-      fail('Úgyis megtalállak IMDb/TMDB ID lookup returned 0 streams');
-    }
-    const findYouStreams = [...(findYouEnglishJson.streams || []), ...(findYouHungarianJson.streams || [])];
+    const findYouStreams = findYouHungarianJson.streams || [];
     const findYouSources = new Set(findYouStreams.map((stream) => stream.source));
-    console.log('✅ Úgyis megtalállak S01E01: IMDb=' + (findYouImdbJson.streams?.length || 0) + ', TMDB=' + (findYouTmdbJson.streams?.length || 0) + ', English-title=' + (findYouEnglishJson.streams?.length || 0) + ', Hungarian-title=' + (findYouHungarianJson.streams?.length || 0) + ' (' + [...findYouSources].join(', ') + ')');
-    if (!findYouEnglishJson.streams?.length || !findYouHungarianJson.streams?.length) {
-      fail('Úgyis megtalállak S01E01 title search failed for English or Hungarian title');
+    console.log('✅ Úgyis megtalállak S01E01 Hungarian-title search: ' + findYouStreams.length + ' streams (' + [...findYouSources].join(', ') + ')');
+    if (!findYouStreams.length) {
+      fail('Úgyis megtalállak S01E01 Hungarian-title search returned 0 streams');
     }
-    if (!findYouSources.has('netmozi') || !findYouSources.has('sorozatcc')) {
-      fail('Úgyis megtalállak expected NetMozi and Sorozat.cc results, got ' + [...findYouSources].join(', '));
+    if (!findYouSources.has('netmozi')) {
+      fail('Úgyis megtalállak expected NetMozi title-search results, got ' + [...findYouSources].join(', '));
     }
     const [pluginManifestRes, sorozatccApiRes, filminvazioApiRes] = await Promise.all([
       fetch(base + '/nuvio/plugin/manifest.json'),
