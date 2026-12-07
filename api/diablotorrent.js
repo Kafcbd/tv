@@ -208,7 +208,7 @@ async function inspectTorrentDetails(path, jar) {
     if (nfoResponse.ok) {
       const contentType = nfoResponse.headers.get("content-type") || "";
       const body = await nfoResponse.text();
-      const directText = /text\\/html/i.test(contentType)
+      const directText = contentType.toLowerCase().includes("text/html")
         ? extractNfoFromHtml(body)
         : normalizeNfoText(body);
       if (looksLikeMediaInfo(directText)) {
