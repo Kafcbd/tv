@@ -110,45 +110,103 @@ function safeTrackerPath(value) {
   return parsed.pathname + parsed.search;
 }
 
+function looksLikeMediaInfo(value) {
+  return value.length > 60 && /(?:MediaInfo|\bGeneral\b|\bVideo\b|Width\s*:|Height\s*:|Bit ?rate\s*:|Format\s*:)/i.test(value);
+}
+
+function normalizeNfoText(value) {
+  return String(value || "")
+    .replace(/\u00a0/g, " ")
+    .replace(/\r/g, "")
+    .replace(/\0/g, "")
+    .replace(/[ \t]+\n/g, "\n")
+    .trim()
+    .slice(0, 100000);
+}
+
 function extractNfoFromHtml(html) {
   const $ = cheerio.load(html);
-  const blocks = $("pre, textarea, code, .nfo, #nfo").map((_, el) => $(el).text().trim()).get();
-  const candidates = blocks.filter((value) =>
-    value.length > 80 && /(?:MediaInfo|General\s*:|Video\s*:|Format\s*:|Bit rate|Bitrate)/i.test(value)
-  );
-  if (candidates.length) return candidates.sort((a, b) => b.length - a.length)[0].slice(0, 100000);
-  const bodyText = $("body").text().replace(/\r/g, "").trim();
-  if (bodyText.length > 80 && /(?:MediaInfo|General\s*:|Video\s*:|Bit rate|Bitrate)/i.test(bodyText)) {
-    return bodyText.slice(0, 100000);
-  }
-  return "";
+  const selectors = [
+    "pre", "textarea", "code", ".nfo", "#nfo",
+    '[id*="nfo" i]', '[class*="nfo" i]', "[data-nfo]"
+  ];
+  const blocks = $(selectors.join(",")).map((_, el) => {
+    const node = $(el).clone();
+    node.find("button, a, script, style").remove();
+    return normalizeNfoText(node.text());
+  }).get();
+  const candidates = blocks.filter(looksLikeMediaInfo);
+  if (candidates.length) return candidates.sort((a, b) => b.length - a.length)[0];
+
+  const bodyText = normalizeNfoText($("body").text());
+  return looksLikeMediaInfo(bodyText) ? bodyText : "";
+}
+
+function nfoCandidatesFromPage($) {
+  const candidates = new Set();
+  const addUrl = (value) => {
+    if (!value) return;
+    const matches = String(value).match(/(?:https?:\/\/[^"'\s<>]+|\/(?:[A-Za-z0-9_.~!$&'()*+,;=:@%/?#-]+))/g) || [];
+    for (const match of matches) {
+      try {
+        const url = new URL(match, BASE);
+        if (url.origin === new URL(BASE).origin && /nfo|media.?info/i.test(match)) {
+          candidates.add(url.pathname + url.search);
+        }
+      } catch (_) {}
+    }
+  };
+
+  $("[href], [onclick], [data-url], [data-href], [data-target], [id], [class]").each((_, el) => {
+    const node = $(el);
+    const attrs = ["href", "onclick", "data-url", "data-href", "data-target", "id", "class"]
+      .map((key) => node.attr(key) || "").join(" ");
+    const label = node.text().trim();
+    if (!/nfo|media.?info/i.test(attrs + " " + label)) return;
+    for (const key of ["href", "onclick", "data-url", "data-href", "data-target"]) addUrl(node.attr(key));
+  });
+
+  // Some tracker versions render the NFO tab as a JavaScript button instead of a link.
+  $("script:not([src])").each((_, el) => {
+    const script = $(el).html() || "";
+    if (/nfo|media.?info/i.test(script)) addUrl(script);
+  });
+  return [...candidates].slice(0, 5);
 }
 
 async function inspectTorrentDetails(path, jar) {
   const safePath = safeTrackerPath(path);
   const page = await trackerFetch(safePath, jar);
-  if (!page.ok) throw new Error(`Torrent details returned HTTP ${page.status}`);
+  if (!page.ok) throw new Error(\`Torrent details returned HTTP \${page.status}\`);
   const html = await page.text();
   let nfo = extractNfoFromHtml(html);
-  if (nfo) return { detailsPath: safePath, nfo };
+  if (nfo) return { detailsPath: safePath, nfo, nfoSource: "detail-page" };
 
   const $ = cheerio.load(html);
-  const nfoLinks = $("a[href]").map((_, el) => $(el).attr("href")).get()
-    .filter((href) => href && /(?:\.nfo(?:$|[?#])|nfo|mediainfo)/i.test(href))
-    .slice(0, 3);
-  for (const href of nfoLinks) {
+  const nfoPaths = nfoCandidatesFromPage($);
+  for (const nfoPath of nfoPaths) {
     try {
-      const nfoPath = safeTrackerPath(new URL(href, BASE).pathname + new URL(href, BASE).search);
       const response = await trackerFetch(nfoPath, jar);
       if (!response.ok) continue;
-      const text = (await response.text()).replace(/\0/g, "").trim();
-      if (text.length > 80 && /(?:MediaInfo|General\s*:|Video\s*:|Bit rate|Bitrate)/i.test(text)) {
-        nfo = text.slice(0, 100000);
+      const contentType = response.headers.get("content-type") || "";
+      const body = await response.text();
+      const candidate = normalizeNfoText(body);
+      if (looksLikeMediaInfo(candidate)) {
+        nfo = candidate;
         break;
+      }
+      if (/text\/html/i.test(contentType)) {
+        nfo = extractNfoFromHtml(body);
+        if (nfo) break;
       }
     } catch (_) {}
   }
-  return { detailsPath: safePath, nfo };
+  return {
+    detailsPath: safePath,
+    nfo,
+    nfoSource: nfo ? "nfo-tab" : "not-found",
+    nfoCandidates: nfoPaths.length
+  };
 }
 
 module.exports = async function handler(req, res) {
