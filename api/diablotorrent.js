@@ -249,10 +249,10 @@ async function inspectTorrentDetails(path, jar) {
     title: $("title").text().trim().slice(0, 100),
     hasNfoWord: /nfo|media.?info/i.test(html),
     nfoTextContexts: (html.match(/.{0,100}(?:nfo|media.?info).{0,180}/gi) || [])
-      .map(value => value.replace(/([?&][^=\\s"'<>]+)=([^&\\s"'<>]*)/g, "$1=[redacted]"))
+      .map(value => value.replace(/([?&][^=\s"'<>]+)=([^&\s"'<>]*)/g, "$1=[redacted]"))
       .slice(0, 8),
     anchors: $("a").map((_, el) => ({
-      text: $(el).text().trim().replace(/\\s+/g, " ").slice(0, 70),
+      text: $(el).text().trim().replace(/\s+/g, " ").slice(0, 70),
       href: safeDebugUrl($(el).attr("href") || ""),
       id: $(el).attr("id") || "",
       classes: $(el).attr("class") || "",
@@ -274,7 +274,7 @@ async function inspectTorrentDetails(path, jar) {
     scripts: $("script[src]").map((_, el) => safeDebugUrl($(el).attr("src"))).get().slice(0, 15),
     tabs: $("[role='tab'], [class*='tab' i], [id*='tab' i]").map((_, el) => ({
       tag: el.tagName,
-      text: $(el).text().trim().replace(/\\s+/g, " ").slice(0, 70),
+      text: $(el).text().trim().replace(/\s+/g, " ").slice(0, 70),
       href: safeDebugUrl($(el).attr("href") || ""),
       id: $(el).attr("id") || "",
       classes: $(el).attr("class") || "",
