@@ -34,7 +34,7 @@ small{color:#9ba9bd}.empty{padding:18px;color:#aeb9ca;text-align:center}
 <div class="panel">
 <div class="row" style="justify-content:space-between"><strong>Találatok</strong><small id="count">–</small></div>
 <div id="results"><div class="empty">Indíts keresést a találatok és a MediaInfo megjelenítéséhez.</div></div>
-<details class="card"><summary>NFO technikai diagnosztika</summary><pre id="diagnostics" style="white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;color:#c5cfdd">Még nincs diagnosztika.</pre></details>
+<details class="card"><summary>NFO technikai diagnosztika</summary><div class="row"><button id="copyDiagnostics" type="button">Diagnosztika másolása</button><small id="copyStatus" aria-live="polite"></small></div><pre id="diagnostics" style="white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;color:#c5cfdd">Még nincs diagnosztika.</pre></details>
 </div>
 </main>
 <script>
@@ -119,5 +119,19 @@ $("search").addEventListener("click",async()=>{
  }catch(e){$("status").textContent="Hiba: "+e.message;$("results").innerHTML='<div class="empty">A teszt nem sikerült. Ellenőrizd a kulcsot, vagy próbáld később.</div>';$("count").textContent="–"}
  finally{busy=false;$("search").disabled=false}
 });
+$("copyDiagnostics").addEventListener("click",async()=>{
+ const value=$("diagnostics").textContent||"";
+ if(!value||value==="Még nincs diagnosztika."){$("copyStatus").textContent="Még nincs másolható diagnosztika.";return}
+ try{
+  if(navigator.clipboard&&window.isSecureContext) await navigator.clipboard.writeText(value);
+  else{
+   const area=document.createElement("textarea");area.value=value;area.style.position="fixed";area.style.opacity="0";
+   document.body.appendChild(area);area.select();
+   if(!document.execCommand("copy"))throw new Error("A másolás nem sikerült");
+   area.remove();
+  }
+  $("copyStatus").textContent="Másolva ✓";
+ }catch(e){$("copyStatus").textContent="Nem sikerült másolni; jelöld ki kézzel a szöveget."}
+}); 
 $("query").addEventListener("keydown",e=>{if(e.key==="Enter")$("search").click()});
 </script></body></html>
