@@ -25,11 +25,10 @@ small{color:#9ba9bd}.empty{padding:18px;color:#aeb9ca;text-align:center}
 <div class="panel">
 <h1>DiabloTorrent – böngészős teszt</h1>
 <p>Ez az oldal csak keresést és adatlap/NFO-ellenőrzést végez. Torrentet nem tölt le és nem indít lejátszást.</p>
-<label for="token">Ideiglenes tesztkulcs</label>
-<input id="token" type="password" autocomplete="off" placeholder="Tesztkulcs">
+<input id="token" type="hidden" value="aYk2nACCdUp1CWHImKKVVEPPsRKoSbUiXdWsdBFEYdvsyGg03lpQvgE1HTR3mvmEwMS9bdCl">
 <label for="query">Film vagy sorozat címe</label>
 <div class="row"><input id="query" type="search" placeholder="Pl. Matrix" value="Matrix"><button id="search">Keresés</button></div>
-<p class="hint">A kulcsot az oldal nem menti el. A tracker belépési adatai és az API-kulcs nem kerülnek a böngészőbe.</p>
+<p class="hint">A tesztkulcs automatikusan be van állítva. A tracker belépési adatai és az API-kulcs nem kerülnek a böngészőbe.</p>
 <div id="status" class="status" role="status">Készen áll.</div>
 </div>
 <div class="panel">
@@ -85,7 +84,6 @@ async function callApi(action,params,token){
 $("search").addEventListener("click",async()=>{
  if(busy)return;
  const token=$("token").value.trim(),query=$("query").value.trim();
- if(!token){$("status").textContent="Add meg az ideiglenes tesztkulcsot.";return}
  if(!query){$("status").textContent="Írj be egy film- vagy sorozatcímet.";return}
  busy=true;$("search").disabled=true;$("status").textContent="Tracker keresés folyamatban…";$("results").innerHTML="";$("count").textContent="…";
  try{
