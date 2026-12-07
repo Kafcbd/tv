@@ -1,5 +1,5 @@
 // Nuvio local scraper: resolve StreamRuby HLS URLs on the playback device.
-var API_BASE = 'https://tv-git-fix-episode-title-search-kafcbd.vercel.app';
+var API_BASE = 'https://tv-git-merge-optimized-magyar-addon-kafcbd.vercel.app';
 var UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131 Safari/537.36';
 
 function decodeHls(value) {
