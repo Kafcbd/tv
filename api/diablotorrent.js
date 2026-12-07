@@ -408,7 +408,7 @@ module.exports = async function handler(req, res) {
   if (!allowRequest(req)) return sendJson(res, 429, { error: "Rate limit exceeded" });
   const action = String(query.action || "search");
   const expected = process.env.DIABLOTORRENT_API_KEY;
-  const supplied = String(req.headers.authorization || "").replace(/^Bearer\\s+/i, "");
+  const supplied = String(req.headers.authorization || "").replace(/^Bearer\s+/i, "");
   const providedBytes = Buffer.from(supplied);
   const expectedBytes = Buffer.from(expected || "");
   const apiAuthorized = !!expected && providedBytes.length === expectedBytes.length &&
