@@ -113,7 +113,7 @@ $("search").addEventListener("click",async()=>{
   const samples=rows.map(r=>({row:r,detail:inspected.find(x=>x.detailsPath===r.detailsPath)}))
    .filter(x=>x.detail?.nfo).slice(0,3).map(x=>({
     detailsPath:x.row.detailsPath,nfoSource:x.detail.nfoSource,parsed:nfoInfo(x.detail.nfo),
-    nfoPreview:String(x.detail.nfo).slice(0,3500)
+    nfoLength:String(x.detail.nfo||"").length,nfoPreview:String(x.detail.nfo).slice(0,1800),nfoTail:String(x.detail.nfo).slice(-1800),fieldLineCandidates:String(x.detail.nfo||"").split(/\r?\n/).filter(line=>/(?:video\s*codec|resolution|framerate|frame\s*rate|bitrate|bit\s*rate|width|height|overall\s*bit\s*rate)/i.test(line)).slice(0,30)
    }));
   const parsedCount=samples.filter(x=>x.parsed.width||x.parsed.height||x.parsed.videoMbps!=null||x.parsed.overallMbps!=null).length;
   $("diagnostics").textContent=JSON.stringify({
