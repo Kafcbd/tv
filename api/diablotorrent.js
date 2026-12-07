@@ -153,9 +153,10 @@ function extractNfoFromHtml(html) {
   const candidates = blocks.filter(looksLikeMediaInfo);
   if (candidates.length) return candidates.sort((a, b) => b.length - a.length)[0];
 
-  const bodyText = normalizeNfoText($("body").text());
-  // Only accept page-level text when it contains multiple real MediaInfo fields.
-  return looksLikeMediaInfo(bodyText) ? bodyText : "";
+  // Never treat the whole torrent detail page as an NFO. It contains synopsis,
+  // tracker labels and unrelated text that can trigger false MediaInfo matches.
+  // NFO must come from an explicit NFO/MediaInfo container or its tab endpoint.
+  return "";
 }
 
 function nfoCandidatesFromPage($, extraScripts = []) {
@@ -175,7 +176,8 @@ function nfoCandidatesFromPage($, extraScripts = []) {
 
   $("[href], [onclick], [data-url], [data-href], [data-target], [id], [class]").each((_, el) => {
     const node = $(el);
-    const attrs = ["href", "onclick", "data-url", "data-href", "data-target", "id", "class"]
+    const attrs = ["href", "onclick", "data-url", "data-href", "data-target",
+      "data-bs-target", "data-toggle", "aria-controls", "aria-labelledby", "id", "class"]
       .map((key) => node.attr(key) || "").join(" ");
     const label = node.text().trim();
     if (!/nfo|media.?info/i.test(attrs + " " + label)) return;
@@ -204,7 +206,8 @@ async function inspectTorrentDetails(path, jar) {
   let nfoPaths = nfoCandidatesFromPage($);
   const nfoControls = $("[onclick], a, button, [role='tab']").filter((_, el) => {
     const node = $(el);
-    const attrs = ["href", "onclick", "id", "class", "data-url", "data-href"]
+    const attrs = ["href", "onclick", "id", "class", "data-url", "data-href",
+      "data-target", "data-bs-target", "data-toggle", "aria-controls", "aria-labelledby"]
       .map((key) => node.attr(key) || "").join(" ");
     return /nfo|media.?info/i.test(attrs + " " + node.text());
   }).map((_, el) => {
@@ -214,7 +217,10 @@ async function inspectTorrentDetails(path, jar) {
       text: node.text().trim().slice(0, 80),
       href: node.attr("href") || "",
       onclick: (node.attr("onclick") || "").slice(0, 240),
-      dataUrl: node.attr("data-url") || node.attr("data-href") || ""
+      dataUrl: node.attr("data-url") || node.attr("data-href") || "",
+      target: node.attr("data-target") || node.attr("data-bs-target") || "",
+      ariaControls: node.attr("aria-controls") || "",
+      classes: node.attr("class") || ""
     };
   }).get().slice(0, 8);
 
