@@ -540,7 +540,11 @@ function isTitleMatch(targetTitle, candidateTitle, targetYear, isSeries = false)
   const normCandidate = normalizeTitle(candidateTitle);
   if (!normTarget || !normCandidate) return false;
 
-  // Preserve the sequel guard for movies: do not match an unnumbered title to a numbered sequel.
+  // Preserve sequel protection and distinctive numeric title tokens.
+  const targetNumericTokens = normTarget.match(/\b\d{2,4}\b/g) || [];
+  if (targetNumericTokens.some(token => !new RegExp('(?:^|\\s)' + token + '(?:\\s|$)').test(normCandidate))) {
+    return false;
+  }
   if (!isSeries) {
     const targetHasNumber = /\b([2-9]|ii|iii|iv|v|vi)\b/i.test(normTarget);
     const candidateHasNumber = /\b([2-9]|ii|iii|iv|v|vi)\b/i.test(normCandidate);

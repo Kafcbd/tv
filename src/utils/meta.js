@@ -97,6 +97,32 @@ async function resolveHungarianTitle(englishTitle, imdbId) {
   return '';
 }
 
+
+// Resolve the requested episode title from TMDB's Hungarian localization.
+async function resolveHungarianEpisodeTitle(imdbId, season, episode) {
+  if (!imdbId || !imdbId.startsWith('tt') || !season || !episode) return '';
+
+  try {
+    const findUrl = `https://api.themoviedb.org/3/find/${imdbId}?api_key=${TMDB_API_KEY}&external_source=imdb_id&language=hu-HU`;
+    const findRes = await fetch(findUrl, { signal: AbortSignal.timeout(3500) });
+    if (!findRes.ok) return '';
+    const findData = await findRes.json();
+    const tvId = findData.tv_results?.[0]?.id;
+    if (!tvId) return '';
+
+    const seasonUrl = `https://api.themoviedb.org/3/tv/${tvId}/season/${season}?api_key=${TMDB_API_KEY}&language=hu-HU`;
+    const seasonRes = await fetch(seasonUrl, { signal: AbortSignal.timeout(3500) });
+    if (!seasonRes.ok) return '';
+    const seasonData = await seasonRes.json();
+    const matchedEpisode = (seasonData.episodes || []).find(item =>
+      Number(item.episode_number) === Number(episode)
+    );
+    return String(matchedEpisode?.name || '').trim();
+  } catch (err) {
+    return '';
+  }
+}
+
 const TENKES_KAPITANYA_EPISODES = {
   1: 'A vérdíj',
   2: 'Az embervadászat',
@@ -617,6 +643,7 @@ async function getMediaMeta(type, rawId) {
     return result;
   }
 
+  let episodeTitle = '';
   let englishTitle = '';
   let year = '';
   let runtimeMinutes = null;
@@ -640,6 +667,9 @@ async function getMediaMeta(type, rawId) {
             const rMatch = data.meta.runtime.toString().match(/(\d+)/);
             if (rMatch) runtimeMinutes = parseInt(rMatch[1], 10);
           }
+
+          // Cinemeta supplies the series metadata; the episode title is resolved
+          // separately from TMDB in Hungarian (hu-HU) below.
         }
       }
     } catch (err) {
@@ -650,13 +680,22 @@ async function getMediaMeta(type, rawId) {
   const tmdbHuPromise = (!initialHuTitle && imdbId && imdbId.startsWith('tt')) ? (async () => {
     tmdbDirectHuTitle = await resolveHungarianTitle('', imdbId);
   })() : Promise.resolve();
+  const tmdbEpisodeTitlePromise = resolveHungarianEpisodeTitle(imdbId, season, episode);
 
-  await Promise.all([cinemetaPromise, tmdbHuPromise]);
+  // Run all metadata lookups concurrently so episode localization does not add serial delay.
+  const [, , tmdbEpisodeTitle] = await Promise.all([
+    cinemetaPromise,
+    tmdbHuPromise,
+    tmdbEpisodeTitlePromise
+  ]);
+
+  // Prefer TMDB's Hungarian episode localization; Cinemeta's episode names are commonly English.
+  if (tmdbEpisodeTitle) {
+    episodeTitle = tmdbEpisodeTitle;
+  }
 
   // Fallback Hungarian resolution only if neither initialHuTitle nor direct TMDB-by-IMDb succeeded
   const huTitle = initialHuTitle || tmdbDirectHuTitle || (await resolveHungarianTitle(englishTitle, imdbId));
-
-  let episodeTitle = '';
   if (imdbId === 'tt0861751' && season && episode && magyarNepmesekData) {
     const sEpisodes = magyarNepmesekData[season] || [];
     const matched = sEpisodes.find(item => item.ep === episode);
