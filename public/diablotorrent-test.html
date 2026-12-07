@@ -115,7 +115,7 @@ $("search").addEventListener("click",async()=>{
    firstNfoSamples:samples,
    missingNfo:inspected.filter(x=>!x.nfo).slice(0,5).map(x=>({
     detailsPath:x.detailsPath,nfoCandidates:x.nfoCandidates,nfoControls:x.nfoControls,
-    nfoScriptHints:x.nfoScriptHints,scriptDiagnostics:x.scriptDiagnostics,nfoEndpointDebug:x.nfoEndpointDebug,pageDebug:x.pageDebug,error:x.error
+    nfoScriptHints:x.nfoScriptHints,scriptDiagnostics:x.scriptDiagnostics,scriptSourcePaths:x.scriptSourcePaths,inspectedScriptPaths:x.inspectedScriptPaths,nfoEndpointDebug:x.nfoEndpointDebug,pageDebug:x.pageDebug,error:x.error
    }))
   },null,2);
   $("status").textContent="Kész. NFO letöltve: "+found+" / "+rows.length+"; MediaInfo mezők kinyerve: "+parsedCount+" (az első 3 mintából).";
