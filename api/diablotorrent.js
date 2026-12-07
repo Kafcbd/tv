@@ -114,11 +114,11 @@ function extractNfoFromHtml(html) {
   const $ = cheerio.load(html);
   const blocks = $("pre, textarea, code, .nfo, #nfo").map((_, el) => $(el).text().trim()).get();
   const candidates = blocks.filter((value) =>
-    value.length > 80 && /(?:MediaInfo|General\\s*:|Video\\s*:|Format\\s*:|Bit rate|Bitrate)/i.test(value)
+    value.length > 80 && /(?:MediaInfo|General\s*:|Video\s*:|Format\s*:|Bit rate|Bitrate)/i.test(value)
   );
   if (candidates.length) return candidates.sort((a, b) => b.length - a.length)[0].slice(0, 100000);
   const bodyText = $("body").text().replace(/\r/g, "").trim();
-  if (bodyText.length > 80 && /(?:MediaInfo|General\\s*:|Video\\s*:|Bit rate|Bitrate)/i.test(bodyText)) {
+  if (bodyText.length > 80 && /(?:MediaInfo|General\s*:|Video\s*:|Bit rate|Bitrate)/i.test(bodyText)) {
     return bodyText.slice(0, 100000);
   }
   return "";
@@ -142,7 +142,7 @@ async function inspectTorrentDetails(path, jar) {
       const response = await trackerFetch(nfoPath, jar);
       if (!response.ok) continue;
       const text = (await response.text()).replace(/\0/g, "").trim();
-      if (text.length > 80 && /(?:MediaInfo|General\\s*:|Video\\s*:|Bit rate|Bitrate)/i.test(text)) {
+      if (text.length > 80 && /(?:MediaInfo|General\s*:|Video\s*:|Bit rate|Bitrate)/i.test(text)) {
         nfo = text.slice(0, 100000);
         break;
       }
