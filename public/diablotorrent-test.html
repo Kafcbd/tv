@@ -50,11 +50,14 @@ function nfoInfo(nfo){
  const general=section(gi,/^\s*(?:Video|Audio|Text|Menu|Chapters)\s*$/i);
  const value=(txt,key)=>{const m=txt.match(new RegExp("(?:^|\\n)\\s*"+key+"\\s*:\\s*([^\\n]+)","i"));return m?m[1].trim():""};
  const number=(s)=>{if(!s)return null;const m=s.replace(/[ ,]/g,"").match(/[0-9]+(?:\\.[0-9]+)?/);return m?Number(m[0]):null};
- const width=number(value(video,"Width")),height=number(value(video,"Height"));
- const rate=value(video,"Bit rate")||value(video,"Bitrate");
+ const customValue=key=>{const m=nfo.match(new RegExp("^\\s*"+key+"\\s*:\\s*([^\\n]+)","im"));return m?m[1].trim():""};
+ let width=number(value(video,"Width")),height=number(value(video,"Height"));
+ const resolution=customValue("Resolution");
+ if((!width||!height)&&resolution){const dims=resolution.match(/(\\d{3,5})\\s*[x*×]\\s*(\\d{3,5})/i);if(dims){width=Number(dims[1]);height=Number(dims[2]);}}
+ const rate=value(video,"Bit rate")||value(video,"Bitrate")||customValue("Bitrate");
  const overall=value(general,"Overall bit rate")||value(general,"Bit rate");
- const mbps=s=>{const n=number(s);if(n==null)return null;return /kb\/s|kbit\/s/i.test(s)?n/1000:/mb\/s|mbit\/s/i.test(s)?n:/bit\/s/i.test(s)?n/1000000:null};
- return {width,height,videoMbps:mbps(rate),overallMbps:mbps(overall),codec:value(video,"Format")||value(video,"Codec")};
+ const mbps=s=>{const n=number(s);if(n==null)return null;return /kb\\/s|kbit\\/s|kbps/i.test(s)?n/1000:/mb\\/s|mbit\\/s|mbps/i.test(s)?n:/bit\\/s/i.test(s)?n/1000000:null};
+ return {width,height,videoMbps:mbps(rate),overallMbps:mbps(overall),codec:value(video,"Format")||value(video,"Codec")||customValue("Video codec")};
 }
 function pill(text,cls=""){return '<span class="pill '+cls+'">'+escapeHtml(text)+'</span>'}
 function escapeHtml(s){return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
