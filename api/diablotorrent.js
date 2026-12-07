@@ -530,12 +530,14 @@ module.exports = async function handler(req, res) {
     const jar = await login();
 
     if (action === "search") {
-      const q = String(req.query.q || "").trim().slice(0, 160);
-      if (!q) return sendJson(res, 400, { error: "Missing q" });
+      const q = String(query.q || "").trim().slice(0, 160);
+      const imdb = String(query.imdb || "").trim().match(/^tt\\d{5,12}$/i)?.[0] || "";
+      if (!q && !imdb) return sendJson(res, 400, { error: "Missing q or valid IMDb ID" });
       const params = new URLSearchParams();
       for (const category of CATEGORIES) params.append("category[]", String(category));
-      params.set("search", q);
-      params.set("imdb", "");
+      if (q) params.set("search", q);
+      if (imdb) params.set("imdb", imdb);
+      else params.set("imdb", "");
       params.set("s_alapjan", "7");
       params.set("s_sorrend", "desc");
       const response = await trackerFetch(`browse?${params.toString()}`, jar);
