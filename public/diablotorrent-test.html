@@ -58,11 +58,28 @@ function nfoInfo(nfo){
  let codec=value(video,"Format")||value(video,"Codec")||customValue("Video codec");
  const resolution=customValue("Resolution");
  if((!width||!height)&&resolution){const dims=resolution.match(/([0-9]{3,5})\s*[x*×]\s*([0-9]{3,5})/i);if(dims){width=Number(dims[1]);height=Number(dims[2]);}}
- const bdLines=lines.filter(x=>/^\s*Video\s*:/i.test(x));
- for(const line of bdLines){
-  if(!width||!height){const d=line.match(/([0-9]{3,5})\s*[x×]\s*([0-9]{3,5})/i);if(d){width=Number(d[1]);height=Number(d[2]);}}
-  if(!rate){const r=line.match(/([0-9]+(?:[.,][0-9]+)?)\s*(Kbps|Kb\/s|Mbps|Mb\/s|Mbit\/s)/i);if(r)rate=r[0];}
-  if(!codec){const c=line.match(/\b(AVC|HEVC|H\.?265|H\.?264|x265|x264|VC-?1|MPEG[- ]?[24]|AV1)\b/i);if(c)codec=c[0];}
+ const videoHeader=lines.findIndex(x=>/^\s*VIDEO\s*:\s*$/i.test(x));
+ if(videoHeader>=0){
+  let videoEnd=lines.length;
+  for(let i=videoHeader+1;i<lines.length;i++)if(/^\s*(?:AUDIO|SUBTITLES|TEXT|CHAPTERS|PLAYLIST REPORT)\s*:\s*$/i.test(lines[i])){videoEnd=i;break;}
+  const bdVideoLines=lines.slice(videoHeader+1,videoEnd).filter(x=>x.trim()&&!/^\s*[-*\s]+$/.test(x)&&!/\bCodec\b.*\bBitrate\b/i.test(x));
+  for(const line of bdVideoLines){
+   if(!width||!height){
+    const d=line.match(/([0-9]{3,5})\s*[x×]\s*([0-9]{3,5})/i);
+    if(d){width=Number(d[1]);height=Number(d[2]);}
+    else{
+     const p=line.match(/\b(2160|1440|1080|720|576|480)p\b/i);
+     if(p){
+      height=Number(p[1]);
+      const ratio=line.match(/\b(\d{1,2})\s*:\s*(\d{1,2})\b/);
+      width=ratio?Math.round(height*Number(ratio[1])/Number(ratio[2])):({2160:3840,1440:2560,1080:1920,720:1280,576:1024,480:854}[height]||null);
+     }
+    }
+   }
+   if(!rate){const r=line.match(/([0-9]+(?:[.,][0-9]+)?)\s*(Kbps|Kb\/s|Mbps|Mb\/s|Mbit\/s)/i);if(r)rate=r[0];}
+   if(!codec){const c=line.match(/\b(AVC|HEVC|H\.?265|H\.?264|x265|x264|VC-?1|MPEG[- ]?[24]|AV1)\b/i);if(c)codec=c[0];}
+   if(width&&height&&rate&&codec)break;
+  }
  }
  const mbps=s=>{if(!s)return null;const n=number(s);if(n==null)return null;return /kb\/s|kbit\/s|kbps/i.test(s)?n/1000:/mb\/s|mbit\/s|mbps/i.test(s)?n:/bit\/s/i.test(s)?n/1000000:null};
  return {width,height,videoMbps:mbps(rate),overallMbps:mbps(overall),codec};
