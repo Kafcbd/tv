@@ -94,6 +94,14 @@ function nfoInfo(nfo){
   const fallback=normalizedNfo.match(/\b(hevc|h\.?265|x265|h\.?264|x264|avc|vc-?1|mpeg-?2|xvid)\b/i);
   if(fallback)codec=/^(?:h\.?264|x264|avc)$/i.test(fallback[1])?"H.264":/^hevc|h\.?265|x265$/i.test(fallback[1])?"HEVC":fallback[1].toUpperCase();
  }
+ codec=String(codec||"")
+  .replace(/\\s*\\[[^\\]]*\\]/g,"")
+  .replace(/\\s*[█▓▒░▀▄].*$/u,"")
+  .replace(/\\s*\\+\\s*$/,"")
+  .trim();
+ if(/^h\\.?264$|^x264$|^avc$/i.test(codec))codec="H.264";
+ else if(/^h\\.?265$|^x265$|^hevc$/i.test(codec))codec="HEVC";
+ else if(/^vc-?1$/i.test(codec))codec="VC-1";
  const mbps=s=>{if(!s)return null;const n=number(s);if(n==null)return null;return /kb\/s|kbit\/s|kbps/i.test(s)?n/1000:/mb\/s|mbit\/s|mbps/i.test(s)?n:/bit\/s/i.test(s)?n/1000000:null};
  return {width,height,videoMbps:mbps(rate),overallMbps:mbps(overall),codec};
 }
