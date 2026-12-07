@@ -208,6 +208,50 @@ async function inspectTorrentDetails(path, jar) {
   const safePath = safeTrackerPath(path);
   // The /nfo path currently resolves to the normal detail-page template.
   // Keep checking it for compatibility, but do not assume it is a raw NFO file.
+  // DiabloTorrent loads NFO content through an XHR POST, not /details/{id}/nfo.
+  const detailMatch = safePath.match(/^\\/details\\/(\\d+)(?:\\/|$)/);
+  let nfoPostDebug = { path: "", status: 0, contentType: "", responseLength: 0, responsePreview: "", error: "" };
+  if (detailMatch) {
+    const torrentId = detailMatch[1];
+    const referer = new URL(safePath, BASE).toString();
+    const redactNfoPreview = (value) => String(value || "")
+      .replace(/(cookie\\s*[:=]\\s*)[^\\r\\n<]+/gi, "$1[redacted]")
+      .replace(/((?:passkey|pass_key|pass)\\s*[:=]\\s*)[^\\s"'<>]+/gi, "$1[redacted]")
+      .replace(/([?&](?:passkey|pass_key|pass|cookie|auth|token)=)[^&\\s"'<>]*/gi, "$1[redacted]");
+    try {
+      nfoPostDebug.path = "/details/nfo/" + torrentId;
+      const response = await trackerFetch(nfoPostDebug.path, jar, {
+        method: "POST",
+        headers: {
+          "X-Requested-With": "XMLHttpRequest",
+          "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
+          "Referer": referer
+        },
+        body: ""
+      });
+      nfoPostDebug.status = response.status;
+      nfoPostDebug.contentType = (response.headers.get("content-type") || "").slice(0, 160);
+      const responseText = await response.text();
+      nfoPostDebug.responseLength = Buffer.byteLength(responseText, "utf8");
+      nfoPostDebug.responsePreview = redactNfoPreview(responseText).slice(0, 600);
+      const $nfo = cheerio.load(responseText);
+      const preText = normalizeNfoText($nfo("pre.dt-nfo").text());
+      const postNfo = preText || extractNfoFromHtml(responseText);
+      if (response.ok && looksLikeMediaInfo(postNfo)) {
+        return {
+          detailsPath: safePath,
+          nfo: postNfo,
+          nfoSource: "nfo-post",
+          nfoCandidates: 1,
+          nfoPostDebug
+        };
+      }
+    } catch (error) {
+      nfoPostDebug.error = String(error.message || error).slice(0, 180);
+    }
+  } else {
+    nfoPostDebug.error = "Unsupported details path; expected /details/{id}";
+  }
   const nfoPath = (safePath.endsWith("/") ? safePath.slice(0, -1) : safePath) + "/nfo";
   let nfoEndpointDebug = { path: nfoPath, status: 0, contentType: "", bodyKind: "request-failed", title: "" };
   try {
@@ -441,6 +485,7 @@ async function inspectTorrentDetails(path, jar) {
     scriptSourcePaths: allScriptSources,
     inspectedScriptPaths: scriptPaths,
     nfoEndpointDebug,
+    nfoPostDebug,
     pageDebug,
     nfoMarkupContexts,
     nfoElements,
