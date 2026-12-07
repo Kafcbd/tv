@@ -248,9 +248,21 @@ async function inspectTorrentDetails(path, jar) {
     htmlLength: html.length,
     title: $("title").text().trim().slice(0, 100),
     hasNfoWord: /nfo|media.?info/i.test(html),
-    nfoTextContexts: (html.match(/.{0,100}(?:nfo|media.?info).{0,180}/gi) || [])
-      .map(value => value.replace(/([?&][^=\s"'<>]+)=([^&\s"'<>]*)/g, "$1=[redacted]"))
-      .slice(0, 8),
+    nfoTextContexts: (html.match(/.{0,100}(?:\\bnfo\\b|nfo[_-][A-Za-z0-9_-]+|dt-nfo|torrent_po|data-action=["']nfo["']).{0,220}/gi) || [])
+      .map(value => value.replace(/([?&][^=\\s"'<>]+)=([^&\\s"'<>]*)/g, "$1=[redacted]")),
+    nfoPayloadContexts: [...html.matchAll(/Video codec|Framerate/gi)].map(match => {
+      const start = Math.max(0, match.index - 300);
+      const end = Math.min(html.length, match.index + 300);
+      return html.slice(start, end).replace(/([?&][^=\\s"'<>]+)=([^&\\s"'<>]*)/g, "$1=[redacted]");
+    }),
+    nfoDomTargets: $("[id^='nfo_'], [id*='torrent_po'], [class*='torrent_po']").map((_, el) => ({
+      tag: el.tagName,
+      id: $(el).attr("id") || "",
+      classes: $(el).attr("class") || "",
+      textLength: $(el).text().length,
+      textPreview: normalizeNfoText($(el).text()).slice(0, 1800),
+      htmlPreview: ($.html(el) || "").slice(0, 3500)
+    })).get(),
     anchors: $("a").map((_, el) => ({
       text: $(el).text().trim().replace(/\s+/g, " ").slice(0, 70),
       href: safeDebugUrl($(el).attr("href") || ""),
@@ -284,7 +296,7 @@ async function inspectTorrentDetails(path, jar) {
   const nfoMarkupContexts = (html.match(/.{0,220}(?:nfo[_-][A-Za-z0-9_-]+|data-action=["']nfo["']).{0,900}/gi) || [])
     .slice(0, 12)
     .map(value => value.replace(/([?&][^=\s"'<>]+)=([^&\s"'<>]*)/g, "$1=[redacted]"));
-  const nfoElements = $("[id*='nfo_' i], [class~='nfo' i], [data-nfo]").map((_, el) => {
+  const nfoElements = $("[id^='nfo_'], [class~='nfo' i], [data-nfo], .dt-nfo-frame, pre.dt-nfo").map((_, el) => {
     const node = $(el);
     const outer = $.html(el) || "";
     return {
@@ -361,7 +373,8 @@ async function inspectTorrentDetails(path, jar) {
           : /(?:main|common|app|ajax)/i.test(value) ? 20 : 0;
     return score(b) - score(a);
   });
-  const scriptPaths = prioritizedScriptPaths.slice(0, 2);
+  const customJsPath = allScriptSources.find(value => /\\/public\\/js\\/custom\\.js(?:\\?|$)/i.test(value));
+  const scriptPaths = [...new Set([...prioritizedScriptPaths.slice(0, 2), ...(customJsPath ? [customJsPath] : [])])];
   // Inspect the detail-page JavaScript even when the NFO control is a generic
   // data-action element (not an anchor/button). The NFO viewer is initialized
   // by the page script and may request its payload dynamically.
