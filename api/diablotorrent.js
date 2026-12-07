@@ -231,6 +231,44 @@ module.exports = async function handler(req, res) {
       return sendJson(res, 200, { provider: "DiabloTorrent", count: inspected.length, results: inspected });
     }
 
+    if (action === "downloadBatch") {
+      let paths;
+      try {
+        paths = JSON.parse(String(req.query.paths || "[]"));
+      } catch (_) {
+        return sendJson(res, 400, { error: "Invalid paths JSON" });
+      }
+      if (!Array.isArray(paths) || paths.length === 0 || paths.length > 25) {
+        return sendJson(res, 400, { error: "paths must contain between 1 and 25 torrent paths" });
+      }
+      const uniquePaths = [...new Set(paths.map(safeTrackerPath))];
+      const output = [];
+      let totalBytes = 0;
+      for (let i = 0; i < uniquePaths.length; i += 4) {
+        const batch = uniquePaths.slice(i, i + 4);
+        const results = await Promise.all(batch.map(async (path) => {
+          try {
+            const response = await trackerFetch(path, jar);
+            if (!response.ok) throw new Error(`Torrent download returned HTTP ${response.status}`);
+            const bytes = Buffer.from(await response.arrayBuffer());
+            if (bytes.length < 20 || bytes.length > 1024 * 1024) throw new Error("Torrent exceeds batch item limit");
+            return { path, bytes };
+          } catch (error) {
+            return { path, error: error.message };
+          }
+        }));
+        for (const item of results) {
+          if (!item.bytes || totalBytes + item.bytes.length > 2.8 * 1024 * 1024) {
+            output.push({ path: item.path, error: item.error || "Batch response size limit reached" });
+            continue;
+          }
+          totalBytes += item.bytes.length;
+          output.push({ path: item.path, base64: item.bytes.toString("base64") });
+        }
+      }
+      return sendJson(res, 200, { provider: "DiabloTorrent", count: output.length, results: output });
+    }
+
     if (action === "download") {
       const path = safeTrackerPath(String(req.query.path || ""));
       const response = await trackerFetch(path, jar);
