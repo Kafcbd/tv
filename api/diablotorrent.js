@@ -206,8 +206,8 @@ function nfoCandidatesFromPage($, extraScripts = []) {
 
 async function inspectTorrentDetails(path, jar) {
   const safePath = safeTrackerPath(path);
-  // DiabloTorrent exposes the NFO as a dedicated /nfo page (confirmed from
-  // the tracker UI). Fetch this endpoint first instead of guessing tab scripts.
+  // The /nfo path currently resolves to the normal detail-page template.
+  // Keep checking it for compatibility, but do not assume it is a raw NFO file.
   const nfoPath = (safePath.endsWith("/") ? safePath.slice(0, -1) : safePath) + "/nfo";
   let nfoEndpointDebug = { path: nfoPath, status: 0, contentType: "", bodyKind: "request-failed", title: "" };
   try {
@@ -217,6 +217,7 @@ async function inspectTorrentDetails(path, jar) {
     const body = await nfoResponse.text();
     nfoEndpointDebug.bodyKind = body.trim().startsWith("<") ? "html" : "text";
     nfoEndpointDebug.title = cheerio.load(body)("title").text().trim().slice(0, 100);
+    try { nfoEndpointDebug.finalPath = new URL(nfoResponse.url).pathname; } catch (_) {}
     const directText = nfoEndpointDebug.bodyKind === "html"
       ? extractNfoFromHtml(body)
       : normalizeNfoText(body);
@@ -230,10 +231,45 @@ async function inspectTorrentDetails(path, jar) {
   const page = await trackerFetch(safePath, jar);
   if (!page.ok) throw new Error("Torrent details returned HTTP " + page.status);
   const html = await page.text();
+  const $ = cheerio.load(html);
+  const pageDebug = {
+    htmlLength: html.length,
+    title: $("title").text().trim().slice(0, 100),
+    hasNfoWord: /nfo|media.?info/i.test(html),
+    nfoTextContexts: (html.match(/.{0,100}(?:nfo|media.?info).{0,180}/gi) || []).slice(0, 8),
+    anchors: $("a").map((_, el) => ({
+      text: $(el).text().trim().replace(/\\s+/g, " ").slice(0, 70),
+      href: $(el).attr("href") || "",
+      id: $(el).attr("id") || "",
+      classes: $(el).attr("class") || "",
+      title: $(el).attr("title") || ""
+    })).get().filter(x => x.text || x.href).slice(0, 30),
+    iframes: $("iframe, frame").map((_, el) => ({
+      src: $(el).attr("src") || "",
+      id: $(el).attr("id") || "",
+      title: $(el).attr("title") || "",
+      classes: $(el).attr("class") || ""
+    })).get().slice(0, 12),
+    embeddedMedia: $("img, object, embed").map((_, el) => ({
+      tag: el.tagName,
+      src: $(el).attr("src") || $(el).attr("data") || $(el).attr("data-src") || "",
+      alt: $(el).attr("alt") || "",
+      id: $(el).attr("id") || "",
+      classes: $(el).attr("class") || ""
+    })).get().slice(0, 20),
+    scripts: $("script[src]").map((_, el) => $(el).attr("src")).get().slice(0, 15),
+    tabs: $("[role='tab'], [class*='tab' i], [id*='tab' i]").map((_, el) => ({
+      tag: el.tagName,
+      text: $(el).text().trim().replace(/\\s+/g, " ").slice(0, 70),
+      href: $(el).attr("href") || "",
+      id: $(el).attr("id") || "",
+      classes: $(el).attr("class") || "",
+      target: $(el).attr("data-target") || $(el).attr("aria-controls") || ""
+    })).get().slice(0, 20)
+  };
   let nfo = extractNfoFromHtml(html);
   if (nfo) return { detailsPath: safePath, nfo, nfoSource: "detail-page" };
 
-  const $ = cheerio.load(html);
   let nfoPaths = nfoCandidatesFromPage($);
   const nfoControls = $("[onclick], a, button, [role='tab']").filter((_, el) => {
     const node = $(el);
@@ -305,7 +341,8 @@ async function inspectTorrentDetails(path, jar) {
     nfoCandidates: nfoPaths.length,
     nfoControls,
     nfoScriptHints: nfoScriptHints.slice(0, 6),
-    nfoEndpointDebug
+    nfoEndpointDebug,
+    pageDebug
   };
 }
 
