@@ -399,9 +399,14 @@ async function inspectTorrentDetails(path, jar) {
 }
 
 module.exports = async function handler(req, res) {
+  // Vercel normally supplies req.query, but rewritten framework routes can
+  // reach this function without it. Parse the URL as a safe fallback.
+  const query = req.query || Object.fromEntries(
+    new URL(req.url || "/", "http://localhost").searchParams.entries()
+  );
   if (req.method !== "GET") return sendJson(res, 405, { error: "Method not allowed" });
   if (!allowRequest(req)) return sendJson(res, 429, { error: "Rate limit exceeded" });
-  const action = String(req.query.action || "search");
+  const action = String(query.action || "search");
   const expected = process.env.DIABLOTORRENT_API_KEY;
   const supplied = String(req.headers.authorization || "").replace(/^Bearer\\s+/i, "");
   const providedBytes = Buffer.from(supplied);
