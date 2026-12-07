@@ -210,8 +210,7 @@ async function inspectTorrentDetails(path, jar) {
     nfoEndpointDebug.contentType = (nfoResponse.headers.get("content-type") || "").slice(0, 100);
     const body = await nfoResponse.text();
     nfoEndpointDebug.bodyKind = body.trim().startsWith("<") ? "html" : "text";
-    const titleMatch = body.match(/<title[^>]*>([\\s\\S]*?)<\\/title>/i);
-    nfoEndpointDebug.title = titleMatch ? titleMatch[1].replace(/<[^>]+>/g, "").trim().slice(0, 100) : "";
+    nfoEndpointDebug.title = cheerio.load(body)("title").text().trim().slice(0, 100);
     const directText = nfoEndpointDebug.bodyKind === "html"
       ? extractNfoFromHtml(body)
       : normalizeNfoText(body);
