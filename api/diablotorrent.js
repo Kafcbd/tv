@@ -177,7 +177,7 @@ function nfoCandidatesFromPage($) {
 async function inspectTorrentDetails(path, jar) {
   const safePath = safeTrackerPath(path);
   const page = await trackerFetch(safePath, jar);
-  if (!page.ok) throw new Error(\`Torrent details returned HTTP \${page.status}\`);
+  if (!page.ok) throw new Error("Torrent details returned HTTP " + page.status);
   const html = await page.text();
   let nfo = extractNfoFromHtml(html);
   if (nfo) return { detailsPath: safePath, nfo, nfoSource: "detail-page" };
