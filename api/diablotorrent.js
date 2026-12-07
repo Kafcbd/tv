@@ -285,7 +285,7 @@ async function inspectTorrentDetails(path, jar) {
   if (nfo) return { detailsPath: safePath, nfo, nfoSource: "detail-page" };
 
   let nfoPaths = nfoCandidatesFromPage($);
-  const nfoControls = $("[onclick], a, button, [role='tab']").filter((_, el) => {
+  const nfoControls = $("[data-action], [onclick], a, button, [role='tab']").filter((_, el) => {
     const node = $(el);
     const attrs = ["href", "onclick", "id", "class", "data-url", "data-href",
       "data-target", "data-bs-target", "data-toggle", "aria-controls", "aria-labelledby"]
@@ -310,19 +310,35 @@ async function inspectTorrentDetails(path, jar) {
   const scriptPaths = $("script[src]").map((_, el) => $(el).attr("src")).get()
     .filter((src) => src && /(?:detail|torrent|main|common|app|ajax)/i.test(src))
     .slice(0, 3);
-  if (nfoControls.length && nfoPaths.length === 0) {
-    const externalScripts = await Promise.all(scriptPaths.map(async (src) => {
-      try {
-        const scriptPath = safeTrackerPath(src);
-        const response = await trackerFetch(scriptPath, jar);
-        if (!response.ok) return "";
-        const script = await response.text();
-        return script.length <= 512 * 1024 && /nfo|media.?info/i.test(script) ? script : "";
-      } catch (_) {
-        return "";
-      }
-    }));
-    nfoPaths = [...new Set(nfoCandidatesFromPage($, externalScripts.filter(Boolean)))].slice(0, 8);
+  // Inspect the detail-page JavaScript even when the NFO control is a generic
+  // data-action element (not an anchor/button). The NFO viewer is initialized
+  // by the page script and may request its payload dynamically.
+  const externalScriptResults = await Promise.all(scriptPaths.map(async (src) => {
+    try {
+      const scriptPath = safeTrackerPath(src);
+      const response = await trackerFetch(scriptPath, jar);
+      if (!response.ok) return { path: scriptPath, status: response.status, script: "" };
+      const script = await response.text();
+      return {
+        path: scriptPath,
+        status: response.status,
+        script: script.length <= 512 * 1024 ? script : ""
+      };
+    } catch (error) {
+      return { path: String(src).split("?")[0], status: 0, script: "" };
+    }
+  }));
+  const externalScripts = externalScriptResults.map(x => x.script).filter(Boolean);
+  const scriptDiagnostics = externalScriptResults.map(({ path, status, script }) => ({
+    path,
+    status,
+    length: script.length,
+    matches: (script.match(/.{0,220}(?:nfo|media.?info|ajax|fetch|XMLHttpRequest|data-action|\.load\s*\().{0,300}/gi) || [])
+      .slice(0, 8)
+      .map(value => value.replace(/([?&][^=\\s"'<>]+)=([^&\\s"'<>]*)/g, "$1=[redacted]"))
+  }));
+  if (nfoPaths.length === 0 && externalScripts.length) {
+    nfoPaths = [...new Set(nfoCandidatesFromPage($, externalScripts))].slice(0, 8);
   }
 
   const nfoScriptHints = [];
@@ -355,6 +371,7 @@ async function inspectTorrentDetails(path, jar) {
     nfoCandidates: nfoPaths.length,
     nfoControls,
     nfoScriptHints: nfoScriptHints.slice(0, 6),
+    scriptDiagnostics,
     nfoEndpointDebug,
     pageDebug
   };
