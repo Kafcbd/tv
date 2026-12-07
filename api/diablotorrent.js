@@ -207,19 +207,20 @@ async function inspectTorrentDetails(path, jar) {
   // Fetch only a few same-origin detail-related scripts and mine their NFO URL references.
   const scriptPaths = $("script[src]").map((_, el) => $(el).attr("src")).get()
     .filter((src) => src && /(?:detail|torrent|main|common|app|ajax)/i.test(src))
-    .slice(0, 4);
-  const externalScripts = [];
-  if (nfoControls.length) {
-    for (const src of scriptPaths) {
+    .slice(0, 3);
+  if (nfoControls.length && nfoPaths.length === 0) {
+    const externalScripts = await Promise.all(scriptPaths.map(async (src) => {
       try {
         const scriptPath = safeTrackerPath(src);
         const response = await trackerFetch(scriptPath, jar);
-        if (!response.ok) continue;
+        if (!response.ok) return "";
         const script = await response.text();
-        if (script.length <= 512 * 1024 && /nfo|media.?info/i.test(script)) externalScripts.push(script);
-      } catch (_) {}
-    }
-    nfoPaths = [...new Set([...nfoPaths, ...nfoCandidatesFromPage($, externalScripts)])].slice(0, 8);
+        return script.length <= 512 * 1024 && /nfo|media.?info/i.test(script) ? script : "";
+      } catch (_) {
+        return "";
+      }
+    }));
+    nfoPaths = [...new Set(nfoCandidatesFromPage($, externalScripts.filter(Boolean)))].slice(0, 8);
   }
 
   const nfoScriptHints = [];
