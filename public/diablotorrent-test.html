@@ -53,10 +53,10 @@ function nfoInfo(nfo){
  const value=(txt,key)=>{const m=txt.match(new RegExp("(?:^|\\n)\\s*"+key+"\\s*:\\s*([^\\n]+)","i"));return m?m[1].trim():""};
  const number=s=>{if(!s)return null;let v=String(s).trim().replace(/\s/g,"");if(v.includes(",")&&!v.includes("."))v=v.replace(",",".");else v=v.replace(/,/g,"");const m=v.match(/[0-9]+(?:\.[0-9]+)?/);return m?Number(m[0]):null};
  const customValue=key=>{
-  const labels={"Video codec":"video[\\s._-]*codec","Bitrate":"(?:video[\\s._-]*)?bitrate","Video bitrate":"video[\\s._-]*bitrate","Resolution":"resolution","Total Bitrate":"total[\\s._-]*bitrate","Overall bitrate":"overall[\\s._-]*bitrate"};
-  const label=labels[key]||key.replace(/[.*+?^\x24{}()|[\]\\]/g,"\\ const customValue=key=>{const escaped=key.replace(/[.*+?^\x24{}()|[\]\\]/g,"\\$&");const m=normalizedNfo.match(new RegExp("^\\s*"+escaped+"[.\\s]*:\\s*([^\\n]+)","im"));return m?m[1].trim():""};");
+  const labels={"Video codec":"video[\s._-]*codec","Bitrate":"(?:video[\s._-]*)?bitrate","Video bitrate":"video[\s._-]*bitrate","Resolution":"resolution","Total Bitrate":"total[\s._-]*bitrate","Overall bitrate":"overall[\s._-]*bitrate"};
+  const label=labels[key]||key;
   const m=normalizedNfo.match(new RegExp("^\\s*"+label+"[.\\s_-]*:\\s*([^\\n]+)","im"));
-  return m?m[1].trim().replace(/\\s*\\[[^\\]]*\\]/g,"").trim():"";
+  return m?m[1].trim().replace(/\s*\[[^\]]*\]/g,"").trim():"";
  };
  let width=number(value(video,"Width")),height=number(value(video,"Height"));
  let rate=value(video,"Bit rate")||value(video,"Bitrate")||customValue("Bitrate")||customValue("Video bitrate");
@@ -91,7 +91,7 @@ function nfoInfo(nfo){
   }
  }
  if(!codec){
-  const fallback=normalizedNfo.match(/\\b(hevc|h\\.?265|x265|h\\.?264|x264|avc|vc-?1|mpeg-?2|xvid)\\b/i);
+  const fallback=normalizedNfo.match(/\b(hevc|h\.?265|x265|h\.?264|x264|avc|vc-?1|mpeg-?2|xvid)\b/i);
   if(fallback)codec=/^(?:h\\.?264|x264|avc)$/i.test(fallback[1])?"H.264":/^hevc|h\\.?265|x265$/i.test(fallback[1])?"HEVC":fallback[1].toUpperCase();
  }
  const mbps=s=>{if(!s)return null;const n=number(s);if(n==null)return null;return /kb\/s|kbit\/s|kbps/i.test(s)?n/1000:/mb\/s|mbit\/s|mbps/i.test(s)?n:/bit\/s/i.test(s)?n/1000000:null};
@@ -163,8 +163,8 @@ $("search").addEventListener("click",async()=>{
     return {
      detailsPath:x.row.detailsPath,nfoSource:x.detail.nfoSource,parsed,
      nfoLength:nfo.length,nfoPreview:nfo.slice(0,1200),nfoTail:nfo.slice(-1200),
-     fieldLineCandidates:relevant.slice(0,60).map(x=>x.line),
-     diagnosticContext:[...keep].sort((a,b)=>a-b).map(i=>({line:i+1,text:cleaned[i]})).slice(0,100)
+     fieldLineCandidates:relevant.slice(0,40).map(x=>x.line),
+     diagnosticContext:relevant.slice(0,40).map(x=>({line:x.index+1,text:x.line}))
     };
    });
   const parsedCount=samples.filter(x=>!!x.parsed.codec&&!!x.parsed.width&&!!x.parsed.height&&x.parsed.videoMbps!=null).length;
