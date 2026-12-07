@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="hu">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow,noarchive">
+<title>DiabloTorrent – böngészős teszt</title>
+<style>
+:root{color-scheme:dark;font-family:system-ui,-apple-system,Segoe UI,sans-serif;background:#101319;color:#edf1f7}
+*{box-sizing:border-box}body{margin:0;padding:24px 14px 48px;background:radial-gradient(ellipse at top,#202a3a,#101319 58%);min-height:100vh}
+main{max-width:900px;margin:auto}.panel{background:#1a202b;border:1px solid #303b4d;border-radius:16px;padding:18px;margin:14px 0}
+h1{font-size:25px;margin:0 0 6px}p{color:#aeb9ca;line-height:1.5}.hint{font-size:13px}
+label{display:block;font-size:13px;color:#c5cfdd;margin:12px 0 6px}
+input{width:100%;padding:13px;border-radius:10px;border:1px solid #46546a;background:#0f141c;color:#fff;font-size:16px}
+button{border:0;border-radius:10px;background:#74a7ff;color:#08111f;padding:12px 18px;font-size:15px;font-weight:700;margin-top:12px;cursor:pointer}
+button:disabled{opacity:.5;cursor:wait}.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.row input{flex:1;min-width:220px}
+.status{font-size:14px;color:#c6d3e6;white-space:pre-wrap}.card{background:#171d27;border:1px solid #354154;border-radius:13px;padding:14px;margin:10px 0}
+.card h3{font-size:15px;line-height:1.45;margin:0 0 10px}.meta{display:flex;gap:7px;flex-wrap:wrap}
+.pill{font-size:12px;border-radius:999px;background:#2b3749;padding:5px 9px;color:#dce7f8}
+.good{background:#173c31;color:#9be2c5}.warn{background:#49351e;color:#ffd69a}.bad{background:#49272c;color:#ffb5bd}
+small{color:#9ba9bd}.empty{padding:18px;color:#aeb9ca;text-align:center}
+</style>
+</head>
+<body><main>
+<div class="panel">
+<h1>DiabloTorrent – böngészős teszt</h1>
+<p>Ez az oldal csak keresést és adatlap/NFO-ellenőrzést végez. Torrentet nem tölt le és nem indít lejátszást.</p>
+<label for="token">Ideiglenes tesztkulcs</label>
+<input id="token" type="password" autocomplete="off" placeholder="Tesztkulcs">
+<label for="query">Film vagy sorozat címe</label>
+<div class="row"><input id="query" type="search" placeholder="Pl. Matrix" value="Matrix"><button id="search">Keresés</button></div>
+<p class="hint">A kulcsot az oldal nem menti el. A tracker belépési adatai és az API-kulcs nem kerülnek a böngészőbe.</p>
+<div id="status" class="status" role="status">Készen áll.</div>
+</div>
+<div class="panel">
+<div class="row" style="justify-content:space-between"><strong>Találatok</strong><small id="count">–</small></div>
+<div id="results"><div class="empty">Indíts keresést a találatok és a MediaInfo megjelenítéséhez.</div></div>
+</div>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+let busy=false;
+function nfoInfo(nfo){
+ if(!nfo)return {};
+ const lines=nfo.replace(/\r/g,"").split("\n");
+ const vi=lines.findIndex(x=>/^\s*Video(?:\s*#\d+)?\s*$/i.test(x));
+ const gi=lines.findIndex(x=>/^\s*General\s*$/i.test(x));
+ const section=(start,next)=>{if(start<0)return "";let end=lines.length;for(let i=start+1;i<lines.length;i++)if(next.test(lines[i])){end=i;break}return lines.slice(start+1,end).join("\n")};
+ const video=section(vi,/^\s*(?:Audio|Text|Menu|Chapters|General)\s*$/i);
+ const general=section(gi,/^\s*(?:Video|Audio|Text|Menu|Chapters)\s*$/i);
+ const value=(txt,key)=>{const m=txt.match(new RegExp("(?:^|\\n)\\s*"+key+"\\s*:\\s*([^\\n]+)","i"));return m?m[1].trim():""};
+ const number=(s)=>{if(!s)return null;const m=s.replace(/[ ,]/g,"").match(/[0-9]+(?:\\.[0-9]+)?/);return m?Number(m[0]):null};
+ const width=number(value(video,"Width")),height=number(value(video,"Height"));
+ const rate=value(video,"Bit rate")||value(video,"Bitrate");
+ const overall=value(general,"Overall bit rate")||value(general,"Bit rate");
+ const mbps=s=>{const n=number(s);if(n==null)return null;return /kb\/s|kbit\/s/i.test(s)?n/1000:/mb\/s|mbit\/s/i.test(s)?n:/bit\/s/i.test(s)?n/1000000:null};
+ return {width,height,videoMbps:mbps(rate),overallMbps:mbps(overall),codec:value(video,"Format")||value(video,"Codec")};
+}
+function pill(text,cls=""){return '<span class="pill '+cls+'">'+escapeHtml(text)+'</span>'}
+function escapeHtml(s){return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
+function render(rows,inspected){
+ const byPath=new Map((inspected||[]).map(x=>[x.detailsPath,x]));
+ const filtered=rows.map(r=>({...r,info:nfoInfo(byPath.get(r.detailsPath)?.nfo||"")})).filter(r=>!(r.info.height&&r.info.height>1080));
+ $("count").textContent=filtered.length+" / "+rows.length+" megjelenített (1080p felett kiszűrve)";
+ if(!filtered.length){$("results").innerHTML='<div class="empty">Nincs megjeleníthető találat. Lehet, hogy a keresés nem adott eredményt, vagy minden találat 1080p feletti.</div>';return}
+ $("results").innerHTML=filtered.map(r=>{
+  const i=r.info||{},bits=[];
+  if(i.width&&i.height)bits.push(i.width+"×"+i.height);else bits.push("Felbontás: NFO nélkül");
+  if(i.videoMbps!=null)bits.push(i.videoMbps.toFixed(2)+" Mbps videó");else if(i.overallMbps!=null)bits.push(i.overallMbps.toFixed(2)+" Mbps összesen");else bits.push("Bitráta: ismeretlen");
+  if(i.codec)bits.push(i.codec);
+  const target=i.videoMbps??i.overallMbps;
+  const rateClass=target==null?"":target<=5?"good":"warn";
+  const nfo=byPath.get(r.detailsPath)?.nfo;
+  return '<article class="card"><h3>'+escapeHtml(r.title)+'</h3><div class="meta">'+pill(bits[0],i.height?"good":"") +pill(bits[1],rateClass)+ (bits[2]?pill(bits[2]):"")+pill("Méret: "+(r.size||"ismeretlen"))+pill("Seed: "+r.seeders)+pill("Leech: "+r.leechers)+(nfo?pill("NFO megtalálva","good"):pill("NFO nem elérhető","warn"))+'</div></article>'
+ }).join("");
+}
+async function callApi(action,params,token){
+ const url="/api/diablotorrent?"+new URLSearchParams({action,...params});
+ const response=await fetch(url,{headers:{"X-DiabloTorrent-Test-Token":token},cache:"no-store"});
+ const data=await response.json().catch(()=>({error:"Érvénytelen API válasz"}));
+ if(!response.ok)throw new Error(data.detail||data.error||("HTTP "+response.status));
+ return data;
+}
+$("search").addEventListener("click",async()=>{
+ if(busy)return;
+ const token=$("token").value.trim(),query=$("query").value.trim();
+ if(!token){$("status").textContent="Add meg az ideiglenes tesztkulcsot.";return}
+ if(!query){$("status").textContent="Írj be egy film- vagy sorozatcímet.";return}
+ busy=true;$("search").disabled=true;$("status").textContent="Tracker keresés folyamatban…";$("results").innerHTML="";$("count").textContent="…";
+ try{
+  const data=await callApi("search",{q:query},token);
+  const rows=(data.results||[]).slice(0,25);
+  $("status").textContent="Keresés kész: "+rows.length+" találat. NFO-adatok ellenőrzése…";
+  const paths=[...new Set(rows.map(x=>x.detailsPath).filter(Boolean))].slice(0,25);
+  let inspected=[];
+  if(paths.length) {
+   const payload=encodeURIComponent(JSON.stringify(paths));
+   const res=await fetch("/api/diablotorrent?action=inspect&paths="+payload,{headers:{"X-DiabloTorrent-Test-Token":token},cache:"no-store"});
+   const body=await res.json().catch(()=>({error:"NFO-ellenőrzési válasz hibás"}));
+   if(!res.ok)throw new Error(body.detail||body.error||("HTTP "+res.status));
+   inspected=body.results||[];
+  }
+  render(rows,inspected);
+  const found=inspected.filter(x=>x.nfo).length;
+  $("status").textContent="Kész. "+rows.length+" torrenttalálatból "+found+" adatlapnál találtam NFO/MediaInfo szöveget. A bitráta célértéke 5 Mbps; ez csak jelzés, nem automatikus választás.";
+ }catch(e){$("status").textContent="Hiba: "+e.message;$("results").innerHTML='<div class="empty">A teszt nem sikerült. Ellenőrizd a kulcsot, vagy próbáld később.</div>';$("count").textContent="–"}
+ finally{busy=false;$("search").disabled=false}
+});
+$("query").addEventListener("keydown",e=>{if(e.key==="Enter")$("search").click()});
+</script></body></html>
