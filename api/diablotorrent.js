@@ -281,6 +281,33 @@ async function inspectTorrentDetails(path, jar) {
       target: $(el).attr("data-target") || $(el).attr("aria-controls") || ""
     })).get().slice(0, 20)
   };
+  const nfoElements = $("[id*='nfo' i], [class*='nfo' i], [data-nfo]").map((_, el) => {
+    const node = $(el);
+    const outer = $.html(el) || "";
+    return {
+      tag: el.tagName,
+      id: node.attr("id") || "",
+      classes: node.attr("class") || "",
+      style: (node.attr("style") || "").slice(0, 240),
+      hidden: node.is(":hidden") || /display\\s*:\\s*none/i.test(node.attr("style") || ""),
+      textLength: node.text().length,
+      textPreview: normalizeNfoText(node.text()).slice(0, 2400),
+      htmlPreview: outer.slice(0, 3600)
+    };
+  }).get().slice(0, 12);
+  let nfoCssDebug = { status: 0, length: 0, selectors: [] };
+  try {
+    const cssResponse = await trackerFetch("/views/details/css/nfo-viewer.css", jar);
+    nfoCssDebug.status = cssResponse.status;
+    const css = await cssResponse.text();
+    nfoCssDebug.length = css.length;
+    nfoCssDebug.selectors = (css.match(/[^{}]+\\{[^{}]{0,500}\\}/g) || [])
+      .filter(rule => /nfo|pre|iframe|textarea/i.test(rule))
+      .slice(0, 20)
+      .map(rule => rule.replace(/\\s+/g, " ").slice(0, 700));
+  } catch (error) {
+    nfoCssDebug.error = String(error.message || error).slice(0, 160);
+  }
   let nfo = extractNfoFromHtml(html);
   if (nfo) return { detailsPath: safePath, nfo, nfoSource: "detail-page" };
 
@@ -394,7 +421,9 @@ async function inspectTorrentDetails(path, jar) {
     scriptSourcePaths: allScriptSources,
     inspectedScriptPaths: scriptPaths,
     nfoEndpointDebug,
-    pageDebug
+    pageDebug,
+    nfoElements,
+    nfoCssDebug
   };
 }
 
