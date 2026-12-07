@@ -184,6 +184,27 @@ async function inspectTorrentDetails(path, jar) {
 
   const $ = cheerio.load(html);
   const nfoPaths = nfoCandidatesFromPage($);
+  const nfoControls = $("[onclick], a, button, [role='tab']").filter((_, el) => {
+    const node = $(el);
+    const attrs = ["href", "onclick", "id", "class", "data-url", "data-href"]
+      .map((key) => node.attr(key) || "").join(" ");
+    return /nfo|media.?info/i.test(attrs + " " + node.text());
+  }).map((_, el) => {
+    const node = $(el);
+    return {
+      tag: el.tagName,
+      text: node.text().trim().slice(0, 80),
+      href: node.attr("href") || "",
+      onclick: (node.attr("onclick") || "").slice(0, 240),
+      dataUrl: node.attr("data-url") || node.attr("data-href") || ""
+    };
+  }).get().slice(0, 8);
+  const nfoScriptHints = [];
+  $("script:not([src])").each((_, el) => {
+    const script = $(el).html() || "";
+    const matches = script.match(/.{0,100}(?:nfo|media.?info).{0,160}/gi) || [];
+    nfoScriptHints.push(...matches.slice(0, 3));
+  });
   for (const nfoPath of nfoPaths) {
     try {
       const response = await trackerFetch(nfoPath, jar);
@@ -205,7 +226,9 @@ async function inspectTorrentDetails(path, jar) {
     detailsPath: safePath,
     nfo,
     nfoSource: nfo ? "nfo-tab" : "not-found",
-    nfoCandidates: nfoPaths.length
+    nfoCandidates: nfoPaths.length,
+    nfoControls,
+    nfoScriptHints: nfoScriptHints.slice(0, 6)
   };
 }
 
