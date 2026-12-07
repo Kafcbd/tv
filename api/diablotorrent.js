@@ -232,36 +232,50 @@ async function inspectTorrentDetails(path, jar) {
   if (!page.ok) throw new Error("Torrent details returned HTTP " + page.status);
   const html = await page.text();
   const $ = cheerio.load(html);
+  const safeDebugUrl = (value) => {
+    const raw = String(value || "");
+    if (raw.startsWith("#")) return raw;
+    try {
+      const url = new URL(raw, BASE);
+      return url.origin === new URL(BASE).origin
+        ? url.pathname + url.hash
+        : url.origin + url.pathname + url.hash;
+    } catch (_) {
+      return raw.split("?")[0].split("#")[0];
+    }
+  };
   const pageDebug = {
     htmlLength: html.length,
     title: $("title").text().trim().slice(0, 100),
     hasNfoWord: /nfo|media.?info/i.test(html),
-    nfoTextContexts: (html.match(/.{0,100}(?:nfo|media.?info).{0,180}/gi) || []).slice(0, 8),
+    nfoTextContexts: (html.match(/.{0,100}(?:nfo|media.?info).{0,180}/gi) || [])
+      .map(value => value.replace(/([?&][^=\\s"'<>]+)=([^&\\s"'<>]*)/g, "$1=[redacted]"))
+      .slice(0, 8),
     anchors: $("a").map((_, el) => ({
       text: $(el).text().trim().replace(/\\s+/g, " ").slice(0, 70),
-      href: $(el).attr("href") || "",
+      href: safeDebugUrl($(el).attr("href") || ""),
       id: $(el).attr("id") || "",
       classes: $(el).attr("class") || "",
       title: $(el).attr("title") || ""
     })).get().filter(x => x.text || x.href).slice(0, 30),
     iframes: $("iframe, frame").map((_, el) => ({
-      src: $(el).attr("src") || "",
+      src: safeDebugUrl($(el).attr("src") || ""),
       id: $(el).attr("id") || "",
       title: $(el).attr("title") || "",
       classes: $(el).attr("class") || ""
     })).get().slice(0, 12),
     embeddedMedia: $("img, object, embed").map((_, el) => ({
       tag: el.tagName,
-      src: $(el).attr("src") || $(el).attr("data") || $(el).attr("data-src") || "",
+      src: safeDebugUrl($(el).attr("src") || $(el).attr("data") || $(el).attr("data-src") || ""),
       alt: $(el).attr("alt") || "",
       id: $(el).attr("id") || "",
       classes: $(el).attr("class") || ""
     })).get().slice(0, 20),
-    scripts: $("script[src]").map((_, el) => $(el).attr("src")).get().slice(0, 15),
+    scripts: $("script[src]").map((_, el) => safeDebugUrl($(el).attr("src"))).get().slice(0, 15),
     tabs: $("[role='tab'], [class*='tab' i], [id*='tab' i]").map((_, el) => ({
       tag: el.tagName,
       text: $(el).text().trim().replace(/\\s+/g, " ").slice(0, 70),
-      href: $(el).attr("href") || "",
+      href: safeDebugUrl($(el).attr("href") || ""),
       id: $(el).attr("id") || "",
       classes: $(el).attr("class") || "",
       target: $(el).attr("data-target") || $(el).attr("aria-controls") || ""
