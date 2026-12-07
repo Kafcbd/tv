@@ -43,7 +43,7 @@ let busy=false;
 function nfoInfo(nfo){
  if(!nfo)return {};
  nfo=String(nfo).replace(/^\s*(?:\u02D9\u0163|\uFEFF)+/,"");
- const lines=nfo.replace(/^\uFEFF/,"").replace(/\r/g,"").split("\n").map(x=>x.replace(/^[^\p{L}\p{N}]*/u,""));
+ const lines=nfo.replace(/^\uFEFF/,"").replace(/\r/g,"").split("\n").map(x=>x.replace(/^(?!\s*\*)[^\p{L}\p{N}]*/u,""));
  const normalizedNfo=lines.join("\n");
  const vi=lines.findIndex(x=>/^Video(?:\s*#\d+)?\s*$/i.test(x));
  const gi=lines.findIndex(x=>/^General\s*$/i.test(x));
