@@ -113,20 +113,21 @@ function safeTrackerPath(value) {
 function looksLikeMediaInfo(value) {
   const text = normalizeNfoText(value);
   if (text.length < 80) return false;
+  // MediaInfo labels are standalone text lines. Anchor them so CSS declarations
+  // such as "width:100%" and "height:100%" can never masquerade as NFO fields.
   const signals = [
-    /\bWidth\s*:/i,
-    /\bHeight\s*:/i,
-    /\b(?:Overall )?Bit ?rate\s*:/i,
-    /\bFormat\s*:/i,
-    /\bCodec ID\s*:/i,
-    /\bFrame rate\s*:/i,
-    /\bDuration\s*:/i,
-    /\bStream size\s*:/i
+    /^\s*Width\s*:/im,
+    /^\s*Height\s*:/im,
+    /^\s*(?:Overall )?Bit ?rate\s*:/im,
+    /^\s*Format\s*:/im,
+    /^\s*Codec ID\s*:/im,
+    /^\s*Frame rate\s*:/im,
+    /^\s*Duration\s*:/im,
+    /^\s*Stream size\s*:/im
   ];
   const matches = signals.filter((pattern) => pattern.test(text)).length;
-  // "General" or "Video" headings alone are common on detail pages and
-  // must never be treated as proof that an NFO/MediaInfo block was extracted.
-  return matches >= 2 && /(?:\bWidth\s*:|\bHeight\s*:|\b(?:Overall )?Bit ?rate\s*:)/i.test(text);
+  return matches >= 2 &&
+    /(?:^\s*Width\s*:|^\s*Height\s*:|^\s*(?:Overall )?Bit ?rate\s*:)/im.test(text);
 }
 
 function normalizeNfoText(value) {
@@ -142,12 +143,15 @@ function normalizeNfoText(value) {
 function extractNfoFromHtml(html) {
   const $ = cheerio.load(html);
   const selectors = [
-    "pre", "textarea", "code", ".nfo", "#nfo",
-    '[id*="nfo" i]', '[class*="nfo" i]', "[data-nfo]"
+    "pre.dt-nfo", ".dt-nfo-frame pre", "pre", "textarea", "code",
+    ".nfo:not(style):not(script)", "#nfo:not(style):not(script)",
+    '[id*="nfo" i]:not(style):not(script)',
+    '[class*="nfo" i]:not(style):not(script)', "[data-nfo]"
   ];
   const blocks = $(selectors.join(",")).map((_, el) => {
+    if (/^(style|script|link)$/i.test(el.tagName || "")) return "";
     const node = $(el).clone();
-    node.find("button, a, script, style").remove();
+    node.find("button, a, script, style, link").remove();
     return normalizeNfoText(node.text());
   }).get();
   const candidates = blocks.filter(looksLikeMediaInfo);
