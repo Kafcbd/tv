@@ -53,7 +53,7 @@ function nfoInfo(nfo){
  const value=(txt,key)=>{const m=txt.match(new RegExp("(?:^|\\n)\\s*"+key+"\\s*:\\s*([^\\n]+)","i"));return m?m[1].trim():""};
  const number=s=>{if(!s)return null;let v=String(s).trim().replace(/\s/g,"");if(v.includes(",")&&!v.includes("."))v=v.replace(",",".");else v=v.replace(/,/g,"");const m=v.match(/[0-9]+(?:\.[0-9]+)?/);return m?Number(m[0]):null};
  const customValue=key=>{
-  const labels={"Video codec":"video[\s._-]*codec","Bitrate":"(?:video[\s._-]*)?bitrate","Video bitrate":"video[\s._-]*bitrate","Resolution":"resolution","Total Bitrate":"total[\s._-]*bitrate","Overall bitrate":"overall[\s._-]*bitrate"};
+  const labels={"Video codec":"video[\\s._-]*codec","Bitrate":"(?:video[\\s._-]*)?bitrate","Video bitrate":"video[\s._-]*bitrate","Resolution":"resolution","Total Bitrate":"total[\\s._-]*bitrate","Overall bitrate":"overall[\\s._-]*bitrate"};
   const label=labels[key]||key;
   const m=normalizedNfo.match(new RegExp("^\\s*"+label+"[.\\s_-]*:\\s*([^\\n]+)","im"));
   return m?m[1].trim().replace(/\s*\[[^\]]*\]/g,"").trim():"";
@@ -92,7 +92,7 @@ function nfoInfo(nfo){
  }
  if(!codec){
   const fallback=normalizedNfo.match(/\b(hevc|h\.?265|x265|h\.?264|x264|avc|vc-?1|mpeg-?2|xvid)\b/i);
-  if(fallback)codec=/^(?:h\\.?264|x264|avc)$/i.test(fallback[1])?"H.264":/^hevc|h\\.?265|x265$/i.test(fallback[1])?"HEVC":fallback[1].toUpperCase();
+  if(fallback)codec=/^(?:h\.?264|x264|avc)$/i.test(fallback[1])?"H.264":/^hevc|h\.?265|x265$/i.test(fallback[1])?"HEVC":fallback[1].toUpperCase();
  }
  const mbps=s=>{if(!s)return null;const n=number(s);if(n==null)return null;return /kb\/s|kbit\/s|kbps/i.test(s)?n/1000:/mb\/s|mbit\/s|mbps/i.test(s)?n:/bit\/s/i.test(s)?n/1000000:null};
  return {width,height,videoMbps:mbps(rate),overallMbps:mbps(overall),codec};
