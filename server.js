@@ -22,7 +22,6 @@ const { extractVideaStreams, extractVideaFCodeStreams } = require('./src/scraper
 const { cfRequest } = require('./src/utils/http');
 const { generateTvPosterSvg, generateTvBackgroundSvg, generateTvLogoSvg } = require('./src/tv_graphics');
 const { searchCatalog, getMeta, HUNGARIAN_CLASSIC_SERIES_IDS } = require('./src/catalog');
-const { getCatalogDiagnostics } = require('./src/scrapers/onianime');
 const { getWeeklyRotationSeed } = require('./src/catalogs');
 const { getMediaMeta, generateSearchQueries, getSeriesEpisodes } = require('./src/utils/meta');
 const { getLiveHlsStream, getRewrittenMasterPlaylist } = require('./src/scrapers/mediaklikk');
@@ -323,12 +322,6 @@ app.get('/manifest.json', (req, res) => {
   const config = parseConfig(null, req.query);
   config.hostUrl = getHostUrl(req);
   res.json(getManifest(config));
-});
-
-// Temporary safe diagnostic for the public OniAnime catalog connection.
-app.get('/api/onianime-debug', async (req, res) => {
-  res.setHeader('Cache-Control', 'no-store');
-  res.json(await getCatalogDiagnostics());
 });
 
 // 2. Configured Manifest Route (/:config/manifest.json)
@@ -1415,9 +1408,8 @@ app.get('/api/search', async (req, res) => {
 
 
 
-// Nuvio Filminvázió local-scraper bridge: metadata lookup and Videa code resolution.
-// The Filminvázió pages are fetched by the Nuvio device so Cloudflare sees the
-// user's normal client connection; this server only resolves the Videa code.
+// Nuvio Filminvázió plugin bridge: resolve metadata and return server-side Videa streams.
+// A blocked or unavailable Filminvázió response returns no streams without affecting other providers.
 app.get('/api/nuvio/filminvazio/meta', async (req, res) => {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Cache-Control', 'no-store');
@@ -1457,7 +1449,7 @@ app.get('/api/nuvio/filminvazio/streams', async (req, res) => {
   const type = ['series', 'tv'].includes(String(req.query.type || '').toLowerCase()) ? 'series' : 'movie';
   const season = Math.max(1, parseInt(req.query.season, 10) || 1);
   const episode = Math.max(1, parseInt(req.query.episode, 10) || 1);
-  if (!/^(?:tt\\d+|tmdb:\\d+|tvdb:\\d+)$/.test(rawId)) {
+  if (!/^(?:tt\d+|tmdb:\d+|tvdb:\d+)$/.test(rawId)) {
     return res.status(400).json({ streams: [], error: 'Invalid media id' });
   }
   try {

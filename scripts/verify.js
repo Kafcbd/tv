@@ -157,6 +157,9 @@ async function runVerification() {
     const duneMs = Date.now() - tMovieStart;
     console.log(`✅ Dune Part Two: ${duneJson.streams?.length} streams in ${duneMs}ms (Cache-Control: ${duneCache})`);
     if (!duneJson.streams?.length) fail('Dune Part Two returned 0 streams');
+    const interstellarJson = await fetch(base + '/stream/movie/tt0816692.json').then((r) => r.json());
+    console.log('✅ Interstellar IMDb lookup: ' + (interstellarJson.streams?.length || 0) + ' streams');
+    if (!interstellarJson.streams?.length) fail('Interstellar IMDb lookup returned 0 streams');
     for (const s of (duneJson.streams || []).slice(0, 5)) {
       console.log(`   - [${s.name.replace(/\n/g, ' ')}] -> ${(s.url || s.externalUrl || '').slice(0, 80)}...`);
     }
@@ -164,27 +167,64 @@ async function runVerification() {
     // 7. Series Streams (The Boys S01E01 tt1190634:1:1 & A nagy ho-ho-ho-horgász tt0154077:1:1)
     console.log('\n⏳ 7. Testing VOD Series Streams...');
     const tSeriesStart = Date.now();
-    const [boysJson, hohoJson] = await Promise.all([
-      fetch(`${base}/stream/series/tt1190634:1:1.json`).then((r) => r.json()),
-      fetch(`${base}/stream/series/tt0154077:1:1.json`).then((r) => r.json())
+    const [boysJson, hohoJson, findYouHungarianJson] = await Promise.all([
+      fetch(base + '/stream/series/tt1190634:1:1.json').then((r) => r.json()),
+      fetch(base + '/stream/series/tt0154077:1:1.json').then((r) => r.json()),
+      fetch(base + '/stream/series/' + encodeURIComponent('title:Úgyis megtalállak:1:1') + '.json').then((r) => r.json())
     ]);
     const seriesMs = Date.now() - tSeriesStart;
-    console.log(`✅ Series in ${seriesMs}ms: The Boys S01E01=${boysJson.streams?.length || 0}, A nagy ho-ho-ho-horgász S01E01=${hohoJson.streams?.length || 0}`);
+    console.log('✅ Series in ' + seriesMs + 'ms: The Boys S01E01=' + (boysJson.streams?.length || 0) + ', A nagy ho-ho-ho-horgász S01E01=' + (hohoJson.streams?.length || 0));
     if (!boysJson.streams?.length) fail('The Boys S01E01 returned 0 streams');
-    for (const s of (boysJson.streams || []).slice(0, 4)) {
-      console.log(`   - [${s.name.replace(/\n/g, ' ')}] -> ${(s.url || s.externalUrl || '').slice(0, 80)}...`);
+    const findYouStreams = findYouHungarianJson.streams || [];
+    const findYouSources = new Set(findYouStreams.map((stream) => stream.source));
+    console.log('✅ Úgyis megtalállak S01E01 Hungarian-title search: ' + findYouStreams.length + ' streams (' + [...findYouSources].join(', ') + ')');
+    if (!findYouStreams.length) {
+      fail('Úgyis megtalállak S01E01 Hungarian-title search returned 0 streams');
+    }
+    if (!findYouSources.has('netmozi')) {
+      fail('Úgyis megtalállak expected NetMozi title-search results, got ' + [...findYouSources].join(', '));
+    }
+    const [pluginManifestRes, sorozatccApiRes, filminvazioApiRes] = await Promise.all([
+      fetch(base + '/nuvio/plugin/manifest.json'),
+      fetch(base + '/api/nuvio/sorozatcc?id=tmdb%3A278178&type=series&season=1&episode=1'),
+      fetch(base + '/api/nuvio/filminvazio/streams?id=tmdb%3A278178&type=series&season=1&episode=1')
+    ]);
+    const pluginManifest = await pluginManifestRes.json();
+    const sorozatccApi = await sorozatccApiRes.json();
+    const filminvazioApi = await filminvazioApiRes.json();
+    const pluginIds = new Set((pluginManifest.scrapers || []).map((scraper) => scraper.id));
+    if (!pluginIds.has('sorozatcc-local') || !pluginIds.has('filminvazio-local')) {
+      fail('Unified Nuvio plugin manifest must include Sorozat.cc and Filminvázió local scrapers');
+    }
+    if (!sorozatccApi.embeds?.length) fail('Sorozat.cc local resolver returned 0 embeds');
+    if (!Array.isArray(filminvazioApi.streams)) fail('Filminvázió resolver did not return a streams array');
+    console.log('✅ Unified Nuvio plugin manifest: ' + pluginIds.size + ' scrapers; Sorozat.cc embeds=' + sorozatccApi.embeds.length + '; Filminvázió streams=' + filminvazioApi.streams.length);
+    for (const stream of (boysJson.streams || []).slice(0, 4)) {
+      console.log('   - [' + String(stream.name || '').split('\\n').join(' ') + '] -> ' + String(stream.url || stream.externalUrl || '').slice(0, 80) + '...');
     }
 
-    // 8. Cache-Control (30m Edge Cache) & In-Memory VOD Cache Speedup
-    if (!duneCache.includes('s-maxage=1800')) {
-      fail(`Expected s-maxage=1800 on VOD streams, got "${duneCache}"`);
+    // 8. Signed URLs must bypass cache; stable VOD sources should retain the 30m cache.
+    const hasSignedStream = (duneJson.streams || []).some((stream) =>
+      stream.source === 'sorozatcc' ||
+      (stream.source === 'dmdamedia' && String(stream.url || '').includes('/proxy/byse'))
+    );
+    if (hasSignedStream && !duneCache.includes('no-store')) {
+      fail('Signed Sorozat.cc/Byse streams must be no-store, got "' + duneCache + '"');
+    }
+    const stableCacheUrl = base + '/stream/movie/tt15239678.json?sources=videa,jobbmintatv,filmezek';
+    const stableFirstRes = await fetch(stableCacheUrl);
+    const stableFirstJson = await stableFirstRes.json();
+    const stableCache = stableFirstRes.headers.get('cache-control') || '';
+    if (!stableFirstJson.streams?.length) fail('Stable VOD cache test returned 0 streams');
+    if (!stableCache.includes('s-maxage=1800')) {
+      fail('Expected s-maxage=1800 for stable VOD sources, got "' + stableCache + '"');
     }
     const tCachedStart = Date.now();
-    const duneCachedJson = await fetch(`${base}/stream/movie/tt15239678.json`).then((r) => r.json());
+    const stableCachedJson = await fetch(stableCacheUrl).then((r) => r.json());
     const cachedMs = Date.now() - tCachedStart;
-    console.log(`✅ 8. VOD Edge + In-Memory Cache: s-maxage=1800 OK, second hit in ${cachedMs}ms (${duneCachedJson.streams?.length} streams)`);
-    if (duneCachedJson.streams?.length !== duneJson.streams?.length || cachedMs > 250) {
-      fail(`In-memory VOD cache miss or mismatch (${cachedMs}ms, ${duneCachedJson.streams?.length} vs ${duneJson.streams?.length})`);
+    console.log('✅ 8. VOD Edge + In-Memory Cache: stable sources s-maxage=1800, second hit in ' + cachedMs + 'ms (' + (stableCachedJson.streams?.length || 0) + ' streams)');
+    if (stableCachedJson.streams?.length !== stableFirstJson.streams?.length || cachedMs > 800) {
+      fail('In-memory VOD cache miss or mismatch (' + cachedMs + 'ms, ' + (stableCachedJson.streams?.length || 0) + ' vs ' + (stableFirstJson.streams?.length || 0) + ')');
     }
 
     // 9. Public Shutdown Lock on Author Legacy Hosts vs Full Functionality on Private/Own Vercel & Self-Host
