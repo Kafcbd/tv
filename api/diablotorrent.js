@@ -102,7 +102,7 @@ async function login() {
 }
 
 function safeTrackerPath(value) {
-  if (typeof value !== "string" || !value.startsWith("/") || value.startsWith("//")) {
+  if (typeof value !== "string" || !value.trim() || value.startsWith("//")) {
     throw new Error("Invalid tracker path");
   }
   const parsed = new URL(value, BASE);
@@ -117,7 +117,7 @@ function extractNfoFromHtml(html) {
     value.length > 80 && /(?:MediaInfo|General\\s*:|Video\\s*:|Format\\s*:|Bit rate|Bitrate)/i.test(value)
   );
   if (candidates.length) return candidates.sort((a, b) => b.length - a.length)[0].slice(0, 100000);
-  const bodyText = $("body").text().replace(/\\r/g, "").trim();
+  const bodyText = $("body").text().replace(/\r/g, "").trim();
   if (bodyText.length > 80 && /(?:MediaInfo|General\\s*:|Video\\s*:|Bit rate|Bitrate)/i.test(bodyText)) {
     return bodyText.slice(0, 100000);
   }
@@ -134,14 +134,14 @@ async function inspectTorrentDetails(path, jar) {
 
   const $ = cheerio.load(html);
   const nfoLinks = $("a[href]").map((_, el) => $(el).attr("href")).get()
-    .filter((href) => href && /(?:\\.nfo(?:$|[?#])|nfo|mediainfo)/i.test(href))
+    .filter((href) => href && /(?:\.nfo(?:$|[?#])|nfo|mediainfo)/i.test(href))
     .slice(0, 3);
   for (const href of nfoLinks) {
     try {
       const nfoPath = safeTrackerPath(new URL(href, BASE).pathname + new URL(href, BASE).search);
       const response = await trackerFetch(nfoPath, jar);
       if (!response.ok) continue;
-      const text = (await response.text()).replace(/\\0/g, "").trim();
+      const text = (await response.text()).replace(/\0/g, "").trim();
       if (text.length > 80 && /(?:MediaInfo|General\\s*:|Video\\s*:|Bit rate|Bitrate)/i.test(text)) {
         nfo = text.slice(0, 100000);
         break;
@@ -189,10 +189,8 @@ module.exports = async function handler(req, res) {
         const detailsHref = combined.find("a.box_name_a").first().attr("href") ||
           combined.find('a[href*="details"]').first().attr("href");
         if (!title || !downloadHref) return;
-        const downloadPath = safeTrackerPath(downloadHref.startsWith("/") ? downloadHref : `/${downloadHref}`);
-        const detailsPath = detailsHref
-          ? safeTrackerPath(detailsHref.startsWith("/") ? detailsHref : `/${detailsHref}`)
-          : "";
+        const downloadPath = safeTrackerPath(downloadHref);
+        const detailsPath = detailsHref ? safeTrackerPath(detailsHref) : "";
         const text = (selector) => combined.find(selector).first().text().trim();
         results.push({
           title,
