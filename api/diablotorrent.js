@@ -148,8 +148,12 @@ function normalizeNfoText(value) {
 
 function extractNfoFromHtml(html) {
   const $ = cheerio.load(html);
+  // DiabloTorrent returns the NFO as an HTML fragment. Preserve the actual
+  // preformatted payload even when it is artwork-only and has no MediaInfo fields.
+  const explicitNfo = normalizeNfoText($("pre.dt-nfo").first().text());
+  if (explicitNfo.length >= 80) return explicitNfo;
   const selectors = [
-    "pre.dt-nfo", ".dt-nfo-frame pre", "pre", "textarea", "code",
+    ".dt-nfo-frame pre", "pre", "textarea", "code",
     ".nfo:not(style):not(script)", "#nfo:not(style):not(script)",
     '[id*="nfo" i]:not(style):not(script)',
     '[class*="nfo" i]:not(style):not(script)', "[data-nfo]"
@@ -237,7 +241,7 @@ async function inspectTorrentDetails(path, jar) {
       const $nfo = cheerio.load(responseText);
       const preText = normalizeNfoText($nfo("pre.dt-nfo").text());
       const postNfo = preText || extractNfoFromHtml(responseText);
-      if (response.ok && looksLikeMediaInfo(postNfo)) {
+      if (response.ok && postNfo.length >= 80) {
         return {
           detailsPath: safePath,
           nfo: postNfo,
