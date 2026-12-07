@@ -283,7 +283,7 @@ async function inspectTorrentDetails(path, jar) {
   };
   const nfoMarkupContexts = (html.match(/.{0,220}(?:nfo[_-][A-Za-z0-9_-]+|data-action=["']nfo["']).{0,900}/gi) || [])
     .slice(0, 12)
-    .map(value => value.replace(/([?&][^=\\s"'<>]+)=([^&\\s"'<>]*)/g, "$1=[redacted]"));
+    .map(value => value.replace(/([?&][^=\s"'<>]+)=([^&\s"'<>]*)/g, "$1=[redacted]"));
   const nfoElements = $("[id*='nfo_' i], [class~='nfo' i], [data-nfo]").map((_, el) => {
     const node = $(el);
     const outer = $.html(el) || "";
@@ -306,10 +306,10 @@ async function inspectTorrentDetails(path, jar) {
     const css = await cssResponse.text();
     nfoCssDebug.length = css.length;
     nfoCssDebug.preview = css.slice(0, 5000);
-    nfoCssDebug.selectors = (css.match(/[^{}]+\\{[^{}]{0,500}\\}/g) || [])
+    nfoCssDebug.selectors = (css.match(/[^{}]+\{[^{}]{0,500}\}/g) || [])
       .filter(rule => /nfo|pre|iframe|textarea/i.test(rule))
       .slice(0, 20)
-      .map(rule => rule.replace(/\\s+/g, " ").slice(0, 700));
+      .map(rule => rule.replace(/\s+/g, " ").slice(0, 700));
   } catch (error) {
     nfoCssDebug.error = String(error.message || error).slice(0, 160);
   }
