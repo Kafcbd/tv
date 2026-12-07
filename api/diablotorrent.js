@@ -289,7 +289,7 @@ async function inspectTorrentDetails(path, jar) {
       id: node.attr("id") || "",
       classes: node.attr("class") || "",
       style: (node.attr("style") || "").slice(0, 240),
-      hidden: node.is(":hidden") || /display\\s*:\\s*none/i.test(node.attr("style") || ""),
+      hidden: node.attr("hidden") !== undefined || /display\s*:\s*none/i.test(node.attr("style") || ""),
       textLength: node.text().length,
       textPreview: normalizeNfoText(node.text()).slice(0, 2400),
       htmlPreview: outer.slice(0, 3600)
