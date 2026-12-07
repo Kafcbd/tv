@@ -50,7 +50,7 @@ function nfoInfo(nfo){
  const general=section(gi,/^\s*(?:Video|Audio|Text|Menu|Chapters)\s*$/i);
  const value=(txt,key)=>{const m=txt.match(new RegExp("(?:^|\\n)\\s*"+key+"\\s*:\\s*([^\\n]+)","i"));return m?m[1].trim():""};
  const number=(s)=>{if(!s)return null;const m=s.replace(/[ ,]/g,"").match(/[0-9]+(?:\\.[0-9]+)?/);return m?Number(m[0]):null};
- const customValue=key=>{const m=nfo.match(new RegExp("^\\s*"+key+"\\s*:\\s*([^\\n]+)","im"));return m?m[1].trim():""};
+ const customValue=key=>{const escaped=key.replace(/[.*+?^${}()|[\]\\]/g,"\\$&");const m=nfo.match(new RegExp("^\\s*"+escaped+"[.\\s]*:\\s*([^\\n]+)","im"));return m?m[1].trim():""};
  let width=number(value(video,"Width")),height=number(value(video,"Height"));
  const resolution=customValue("Resolution");
  if((!width||!height)&&resolution){const dims=resolution.match(/(\d{3,5})\s*[x*×]\s*(\d{3,5})/i);if(dims){width=Number(dims[1]);height=Number(dims[2]);}}
