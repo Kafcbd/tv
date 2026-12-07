@@ -142,7 +142,7 @@ function extractNfoFromHtml(html) {
   return looksLikeMediaInfo(bodyText) ? bodyText : "";
 }
 
-function nfoCandidatesFromPage($) {
+function nfoCandidatesFromPage($, extraScripts = []) {
   const candidates = new Set();
   const addUrl = (value) => {
     if (!value) return;
@@ -171,7 +171,10 @@ function nfoCandidatesFromPage($) {
     const script = $(el).html() || "";
     if (/nfo|media.?info/i.test(script)) addUrl(script);
   });
-  return [...candidates].slice(0, 5);
+  for (const script of extraScripts) {
+    if (/nfo|media.?info/i.test(script)) addUrl(script);
+  }
+  return [...candidates].slice(0, 8);
 }
 
 async function inspectTorrentDetails(path, jar) {
@@ -183,7 +186,7 @@ async function inspectTorrentDetails(path, jar) {
   if (nfo) return { detailsPath: safePath, nfo, nfoSource: "detail-page" };
 
   const $ = cheerio.load(html);
-  const nfoPaths = nfoCandidatesFromPage($);
+  let nfoPaths = nfoCandidatesFromPage($);
   const nfoControls = $("[onclick], a, button, [role='tab']").filter((_, el) => {
     const node = $(el);
     const attrs = ["href", "onclick", "id", "class", "data-url", "data-href"]
@@ -199,6 +202,26 @@ async function inspectTorrentDetails(path, jar) {
       dataUrl: node.attr("data-url") || node.attr("data-href") || ""
     };
   }).get().slice(0, 8);
+
+  // The NFO tab may call a helper defined in an external tracker script.
+  // Fetch only a few same-origin detail-related scripts and mine their NFO URL references.
+  const scriptPaths = $("script[src]").map((_, el) => $(el).attr("src")).get()
+    .filter((src) => src && /(?:detail|torrent|main|common|app|ajax)/i.test(src))
+    .slice(0, 4);
+  const externalScripts = [];
+  if (nfoControls.length) {
+    for (const src of scriptPaths) {
+      try {
+        const scriptPath = safeTrackerPath(src);
+        const response = await trackerFetch(scriptPath, jar);
+        if (!response.ok) continue;
+        const script = await response.text();
+        if (script.length <= 512 * 1024 && /nfo|media.?info/i.test(script)) externalScripts.push(script);
+      } catch (_) {}
+    }
+    nfoPaths = [...new Set([...nfoPaths, ...nfoCandidatesFromPage($, externalScripts)])].slice(0, 8);
+  }
+
   const nfoScriptHints = [];
   $("script:not([src])").each((_, el) => {
     const script = $(el).html() || "";
