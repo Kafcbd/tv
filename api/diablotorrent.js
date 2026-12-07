@@ -322,11 +322,12 @@ async function inspectTorrentDetails(path, jar) {
     ...allScriptSources
   ])].sort((a, b) => {
     const score = (value) => /\/views\/details\/js\/default\.js(?:\?|$)/i.test(value) ? 100
-      : /(?:detail|torrent)/i.test(value) ? 50
-      : /(?:main|common|app|ajax)/i.test(value) ? 20 : 0;
+      : /\/views\/details\/js\/custom\.js(?:\?|$)/i.test(value) ? 90
+        : /(?:detail|torrent)/i.test(value) ? 50
+        : /(?:main|common|app|ajax)/i.test(value) ? 20 : 0;
     return score(b) - score(a);
   });
-  const scriptPaths = prioritizedScriptPaths.slice(0, 8);
+  const scriptPaths = prioritizedScriptPaths.slice(0, 2);
   // Inspect the detail-page JavaScript even when the NFO control is a generic
   // data-action element (not an anchor/button). The NFO viewer is initialized
   // by the page script and may request its payload dynamically.
