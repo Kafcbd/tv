@@ -203,19 +203,24 @@ async function inspectTorrentDetails(path, jar) {
   // DiabloTorrent exposes the NFO as a dedicated /nfo page (confirmed from
   // the tracker UI). Fetch this endpoint first instead of guessing tab scripts.
   const nfoPath = (safePath.endsWith("/") ? safePath.slice(0, -1) : safePath) + "/nfo";
+  let nfoEndpointDebug = { path: nfoPath, status: 0, contentType: "", bodyKind: "request-failed", title: "" };
   try {
     const nfoResponse = await trackerFetch(nfoPath, jar);
-    if (nfoResponse.ok) {
-      const contentType = nfoResponse.headers.get("content-type") || "";
-      const body = await nfoResponse.text();
-      const directText = contentType.toLowerCase().includes("text/html")
-        ? extractNfoFromHtml(body)
-        : normalizeNfoText(body);
-      if (looksLikeMediaInfo(directText)) {
-        return { detailsPath: safePath, nfo: directText, nfoSource: "nfo-endpoint", nfoCandidates: 1 };
-      }
+    nfoEndpointDebug.status = nfoResponse.status;
+    nfoEndpointDebug.contentType = (nfoResponse.headers.get("content-type") || "").slice(0, 100);
+    const body = await nfoResponse.text();
+    nfoEndpointDebug.bodyKind = body.trim().startsWith("<") ? "html" : "text";
+    const titleMatch = body.match(/<title[^>]*>([\\s\\S]*?)<\\/title>/i);
+    nfoEndpointDebug.title = titleMatch ? titleMatch[1].replace(/<[^>]+>/g, "").trim().slice(0, 100) : "";
+    const directText = nfoEndpointDebug.bodyKind === "html"
+      ? extractNfoFromHtml(body)
+      : normalizeNfoText(body);
+    if (nfoResponse.ok && looksLikeMediaInfo(directText)) {
+      return { detailsPath: safePath, nfo: directText, nfoSource: "nfo-endpoint", nfoCandidates: 1, nfoEndpointDebug };
     }
-  } catch (_) {}
+  } catch (error) {
+    nfoEndpointDebug.error = String(error.message || error).slice(0, 160);
+  }
 
   const page = await trackerFetch(safePath, jar);
   if (!page.ok) throw new Error("Torrent details returned HTTP " + page.status);
@@ -294,7 +299,8 @@ async function inspectTorrentDetails(path, jar) {
     nfoSource: nfo ? "nfo-tab" : "not-found",
     nfoCandidates: nfoPaths.length,
     nfoControls,
-    nfoScriptHints: nfoScriptHints.slice(0, 6)
+    nfoScriptHints: nfoScriptHints.slice(0, 6),
+    nfoEndpointDebug
   };
 }
 
