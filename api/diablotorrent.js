@@ -200,6 +200,23 @@ function nfoCandidatesFromPage($, extraScripts = []) {
 
 async function inspectTorrentDetails(path, jar) {
   const safePath = safeTrackerPath(path);
+  // DiabloTorrent exposes the NFO as a dedicated /nfo page (confirmed from
+  // the tracker UI). Fetch this endpoint first instead of guessing tab scripts.
+  const nfoPath = safePath.replace(/\\/$/, "") + "/nfo";
+  try {
+    const nfoResponse = await trackerFetch(nfoPath, jar);
+    if (nfoResponse.ok) {
+      const contentType = nfoResponse.headers.get("content-type") || "";
+      const body = await nfoResponse.text();
+      const directText = /text\\/html/i.test(contentType)
+        ? extractNfoFromHtml(body)
+        : normalizeNfoText(body);
+      if (looksLikeMediaInfo(directText)) {
+        return { detailsPath: safePath, nfo: directText, nfoSource: "nfo-endpoint", nfoCandidates: 1 };
+      }
+    }
+  } catch (_) {}
+
   const page = await trackerFetch(safePath, jar);
   if (!page.ok) throw new Error("Torrent details returned HTTP " + page.status);
   const html = await page.text();
