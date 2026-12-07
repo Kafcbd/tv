@@ -307,9 +307,17 @@ async function inspectTorrentDetails(path, jar) {
 
   // The NFO tab may call a helper defined in an external tracker script.
   // Fetch only a few same-origin detail-related scripts and mine their NFO URL references.
-  const scriptPaths = $("script[src]").map((_, el) => $(el).attr("src")).get()
-    .filter((src) => src && /(?:detail|torrent|main|common|app|ajax)/i.test(src))
-    .slice(0, 3);
+  const allScriptSources = $("script[src]").map((_, el) => $(el).attr("src")).get()
+    .filter((src) => src && !/^https?:\\/\\//i.test(src) && !/^\\/\\//.test(src));
+  // Prioritize the exact detail-page controller: generic libraries such as
+  // jQuery otherwise consume the small inspection limit before default.js.
+  const prioritizedScriptPaths = allScriptSources.sort((a, b) => {
+    const score = (value) => /\\/views\\/details\\/js\\/default\\.js(?:\\?|$)/i.test(value) ? 100
+      : /(?:detail|torrent)/i.test(value) ? 50
+      : /(?:main|common|app|ajax)/i.test(value) ? 20 : 0;
+    return score(b) - score(a);
+  });
+  const scriptPaths = [...new Set(prioritizedScriptPaths)].slice(0, 6);
   // Inspect the detail-page JavaScript even when the NFO control is a generic
   // data-action element (not an anchor/button). The NFO viewer is initialized
   // by the page script and may request its payload dynamically.
