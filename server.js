@@ -22,6 +22,7 @@ const { extractVideaStreams, extractVideaFCodeStreams } = require('./src/scraper
 const { cfRequest } = require('./src/utils/http');
 const { generateTvPosterSvg, generateTvBackgroundSvg, generateTvLogoSvg } = require('./src/tv_graphics');
 const { searchCatalog, getMeta, HUNGARIAN_CLASSIC_SERIES_IDS } = require('./src/catalog');
+const { getCatalogDiagnostics } = require('./src/scrapers/onianime');
 const { getWeeklyRotationSeed } = require('./src/catalogs');
 const { getMediaMeta, generateSearchQueries, getSeriesEpisodes } = require('./src/utils/meta');
 const { getLiveHlsStream, getRewrittenMasterPlaylist } = require('./src/scrapers/mediaklikk');
@@ -318,10 +319,16 @@ app.get('/manifest.json', (req, res) => {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Headers', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-  res.setHeader('Cache-Control', 'public, max-age=21600, s-maxage=43200, stale-while-revalidate=86400');
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
   const config = parseConfig(null, req.query);
   config.hostUrl = getHostUrl(req);
   res.json(getManifest(config));
+});
+
+// Temporary safe diagnostic for the public OniAnime catalog connection.
+app.get('/api/onianime-debug', async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.json(await getCatalogDiagnostics());
 });
 
 // 2. Configured Manifest Route (/:config/manifest.json)
@@ -329,7 +336,7 @@ app.get('/:config/manifest.json', (req, res) => {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Headers', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-  res.setHeader('Cache-Control', 'public, max-age=21600, s-maxage=43200, stale-while-revalidate=86400');
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
   const config = parseConfig(req.params.config, req.query);
   config.hostUrl = getHostUrl(req);
   res.json(getManifest(config));

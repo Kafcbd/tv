@@ -107,26 +107,72 @@ async function login(force = false) {
 }
 
 async function apiGet(path, cookie, retried = false) {
-  const res = await fetch(`${BASE}${path}`, {
-    headers: {
-      Accept: 'application/json',
-      'User-Agent': UA,
-      ...(cookie ? { Cookie: cookie } : {})
-    },
-    signal: AbortSignal.timeout(12000)
-  });
-
-  if (res.status === 401 && !retried) {
-    const fresh = await login(true);
-    if (!fresh) return null;
-    return apiGet(path, fresh, true);
-  }
-
-  if (!res.ok) return null;
   try {
+    const res = await fetch(`${BASE}${path}`, {
+      headers: {
+        Accept: 'application/json',
+        'Accept-Language': 'hu-HU,hu;q=0.9,en;q=0.8',
+        'User-Agent': UA,
+        Referer: `${BASE}/`,
+        Origin: BASE,
+        ...(cookie ? { Cookie: cookie } : {})
+      },
+      signal: AbortSignal.timeout(15000)
+    });
+
+    if (res.status === 401 && !retried) {
+      const fresh = await login(true);
+      if (!fresh) return null;
+      return apiGet(path, fresh, true);
+    }
+    if (!res.ok) return null;
     return await res.json();
-  } catch {
+  } catch (error) {
+    console.warn(`[OniAnime] API request failed (${path}):`, error?.message || error);
     return null;
+  }
+}
+
+// Accept the public API's top-level array and common wrapped list responses.
+function extractAnimeList(payload, depth = 0) {
+  if (Array.isArray(payload)) return payload.filter(item => item && typeof item === 'object');
+  if (!payload || typeof payload !== 'object' || depth > 3) return [];
+  for (const key of ['animes', 'items', 'results', 'data', 'catalog']) {
+    if (payload[key] != null) {
+      const list = extractAnimeList(payload[key], depth + 1);
+      if (list.length) return list;
+    }
+  }
+  return [];
+}
+
+async function getCatalogDiagnostics() {
+  try {
+    const res = await fetch(`${BASE}/api/catalog`, {
+      headers: {
+        Accept: 'application/json',
+        'Accept-Language': 'hu-HU,hu;q=0.9,en;q=0.8',
+        'User-Agent': UA,
+        Referer: `${BASE}/`,
+        Origin: BASE
+      },
+      signal: AbortSignal.timeout(15000)
+    });
+    const contentType = res.headers.get('content-type') || '';
+    const body = await res.text();
+    let payload = null;
+    try { payload = JSON.parse(body); } catch {}
+    return {
+      ok: res.ok,
+      status: res.status,
+      contentType,
+      bodyLength: body.length,
+      topLevelKeys: payload && !Array.isArray(payload) && typeof payload === 'object' ? Object.keys(payload).slice(0, 12) : [],
+      animeCount: extractAnimeList(payload).length,
+      bodyPreview: payload ? undefined : body.slice(0, 180)
+    };
+  } catch (error) {
+    return { ok: false, error: String(error?.message || error) };
   }
 }
 
@@ -134,14 +180,16 @@ async function getCatalog() {
   if (catalogCache.data && Date.now() - catalogCache.ts < CATALOG_TTL_MS) {
     return catalogCache.data;
   }
-  // Catalog is public (no login required) — base list is a short "featured" set
+  // Public featured catalog; no account credentials are needed.
   const data = await apiGet('/api/catalog', null);
-  const animes = data?.animes || (Array.isArray(data) ? data : null);
-  if (animes && animes.length) {
+  const animes = extractAnimeList(data);
+  if (animes.length) {
     catalogCache.data = animes;
     catalogCache.ts = Date.now();
+  } else {
+    console.warn('[OniAnime] Public catalog returned no anime entries.');
   }
-  return animes || [];
+  return animes;
 }
 
 /** Server-side catalog search — full library is not in the base /api/catalog list */
@@ -149,7 +197,7 @@ async function searchCatalogApi(query) {
   const q = String(query || '').trim();
   if (!q || q.length < 2) return [];
   const data = await apiGet(`/api/catalog?search=${encodeURIComponent(q)}`, null);
-  return data?.animes || (Array.isArray(data) ? data : []) || [];
+  return extractAnimeList(data);
 }
 
 function scoreAnimeMatch(anime, titles, year, anilistId) {
@@ -520,6 +568,7 @@ module.exports = {
   login,
   findAnime,
   getCatalog,
+  getCatalogDiagnostics,
   fetchParts,
   animeToMeta,
   fetchContinueCatalog,

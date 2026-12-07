@@ -1,4 +1,5 @@
 const { getMediaMeta } = require('./utils/meta');
+const { rankStreams } = require('./matching');
 const { searchCatalog, getMeta, HUNGARIAN_CLASSIC_SERIES_IDS } = require('./catalog');
 const { CATALOG_DEFINITIONS, getEnabledManifestCatalogs } = require('./catalogs');
 const { scrapeVidea } = require('./scrapers/videa');
@@ -346,7 +347,7 @@ function parseConfig(configStr, query = {}) {
 
 function getManifest(config = {}) {
   let name = 'Magyar Streaming Pro (HU)';
-  let desc = 'Magyar szinkronos filmek, sorozatok, mesék és élő TV csatornák 1080p & 720p minőségben (MédiaKlikk 490+ műsor + Élő TV, Videa, Filminvázió, Indavideo, HDMozi, Filmvilág2, JobbMintATV, NetMozi, Filmezek, OnlineFilmek, DMDAMedia, MeseFilm, Videakid, Sorozatok.net).';
+  let desc = 'Magyar szinkronos filmek, sorozatok, mesék és élő TV csatornák 1080p & 720p minőségben (MédiaKlikk 490+ műsor + Élő TV, Videa, Filminvázió, Sorozat.cc, Indavideo, HDMozi, Filmvilág2, JobbMintATV, NetMozi, Filmezek, OnlineFilmek, DMDAMedia, MeseFilm, Videakid, Sorozatok.net, OniAnime).';
 
   const badges = [];
   if (config.sources && Array.isArray(config.sources) && config.sources.length > 0 && config.sources.length < ALL_SCRAPERS.length) {
@@ -391,6 +392,7 @@ function getManifest(config = {}) {
       types: ['movie', 'series', 'tv', 'channel'],
       idPrefixes: [
         'tt',
+        'title:',
         'onlinestream-live-',
         'mediaklikk-live-',
         'mediaklikk:',
@@ -418,11 +420,11 @@ function getManifest(config = {}) {
   });
 
   const cdnBase = getCdnPublicBaseUrl();
-  const logoUrl = rewriteStaticAssetUrl(`${hostUrl}/logo.png?v=2.7.0`, cdnBase);
+  const logoUrl = rewriteStaticAssetUrl(`${hostUrl}/logo.png?v=2.7.2`, cdnBase);
 
   return {
     id: 'org.nuvio.magyar.http',
-    version: '2.7.0',
+    version: '2.7.2',
     name,
     description: desc,
     logo: logoUrl,
@@ -431,7 +433,15 @@ function getManifest(config = {}) {
     resources,
     types: ['movie', 'series', 'tv', 'channel'],
     idPrefixes: supportedIdPrefixes,
-    catalogs: getEnabledManifestCatalogs(config.catalogs),
+    // Keep OniAnime shelves visible for existing saved addon configurations too.
+    catalogs: getEnabledManifestCatalogs([
+      ...new Set([...(config.catalogs || DEFAULT_CONFIG.catalogs),
+        'hu-onianime-continue',
+        'hu-onianime-history',
+        'hu-onianime-favourites',
+        'hu-onianime-popular'
+      ])
+    ]),
     behaviorHints: {
       configurable: true,
       configurationRequired: false
@@ -672,7 +682,16 @@ async function getStreams(type, rawId, config = {}) {
       uniqueStreams.push(s);
     }
 
-    uniqueStreams.sort((a, b) => {
+    // Balanced relevance filtering and scoring: discard weak title matches,
+    // then use match score before the existing source/quality tie-breakers.
+    const rankedStreams = rankStreams(meta, uniqueStreams, {
+      minScore: 65,
+      showScore: true
+    });
+
+    rankedStreams.sort((a, b) => {
+      const scoreDiff = (b.matchScore || 0) - (a.matchScore || 0);
+      if (scoreDiff !== 0) return scoreDiff;
       const isPreferredA = (id.startsWith('netmozi:') && (a.source === 'netmozi' || (a.name && a.name.includes('NetMozi')))) ||
                            (id.startsWith('mediaklikk:') && a.source === 'mediaklikk');
       const isPreferredB = (id.startsWith('netmozi:') && (b.source === 'netmozi' || (b.name && b.name.includes('NetMozi')))) ||
@@ -694,7 +713,7 @@ async function getStreams(type, rawId, config = {}) {
     });
 
     const cleanResult = {
-      streams: uniqueStreams,
+      streams: rankedStreams,
       metaInfo: {
         hungarianTitle: meta.hungarianTitle,
         englishTitle: meta.englishTitle,

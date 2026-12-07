@@ -1,0 +1,125 @@
+
+const assert = require("node:assert/strict");
+
+const { normalizeText, normalizeYear } = require("../src/matching/normalize");
+const { scoreMatch } = require("../src/matching/score");
+const { rankStreams } = require("../src/matching");
+
+let passed = 0;
+
+function test(name, callback) {
+  try {
+    callback();
+    console.log("OK:", name);
+    passed++;
+  } catch (error) {
+    console.error("HIBA:", name);
+    console.error(error.message);
+    process.exitCode = 1;
+  }
+}
+
+test("Ékezetek normalizálása", () => {
+  assert.equal(normalizeText("Árnyék"), "arnyek");
+});
+
+test("Érvényes évszám", () => {
+  assert.equal(normalizeYear(2024), 2024);
+});
+
+test("Érvénytelen évszám", () => {
+  assert.equal(normalizeYear(1500), null);
+});
+
+test("Pontos magyar cím", () => {
+  const result = scoreMatch(
+    { hungarianTitle: "A sötét lovag", year: 2008 },
+    { title: "A sötét lovag", yearVerified: true }
+  );
+
+  assert.ok(result.score >= 90);
+});
+
+test("Angol cím egyezése", () => {
+  const result = scoreMatch(
+    { englishTitle: "The Dark Knight" },
+    { title: "The Dark Knight" }
+  );
+
+  assert.equal(result.score, 100);
+});
+
+test("Üres cím nem lehet egyezés", () => {
+  const result = scoreMatch(
+    { hungarianTitle: "A sötét lovag" },
+    { title: "" }
+  );
+
+  assert.equal(result.score, 0);
+});
+
+test("Ellenőrzött évszám előnyt ad", () => {
+  const meta = { hungarianTitle: "A sötét lovag", year: 2008 };
+
+  const verified = scoreMatch(meta, {
+    title: "A sötét lovag (2008)",
+    yearVerified: true
+  });
+
+  const unverified = scoreMatch(meta, {
+    title: "A sötét lovag (2008)"
+  });
+
+  assert.ok(verified.score > unverified.score);
+});
+
+test("Forrásleírás nem rontja le a cím egyezését", () => {
+  const result = scoreMatch(
+    { hungarianTitle: "A sötét lovag" },
+    { title: "A sötét lovag\n🇭🇺 Videa.hu • 1080p • Teljes film" }
+  );
+
+  assert.equal(result.score, 100);
+});
+
+test("A teljesen más cím kiesik balanced szűrésnél", () => {
+  const results = rankStreams(
+    { hungarianTitle: "A sötét lovag" },
+    [
+      { title: "A sötét lovag" },
+      { title: "Másik, teljesen eltérő film" }
+    ],
+    { minScore: 65 }
+  );
+
+  assert.equal(results.length, 1);
+  assert.equal(results[0].matchScore, 100);
+});
+
+test("Hiányzó cél évszámnál nincs évbónusz", () => {
+  const result = scoreMatch(
+    { hungarianTitle: "A sötét lovag" },
+    { title: "A sötét lovag", yearVerified: true }
+  );
+
+  assert.equal(result.score, 100);
+  assert.equal(result.yearScore, null);
+});
+
+test("Rangsorolás pontszám szerint", () => {
+  const results = rankStreams(
+    { hungarianTitle: "A sötét lovag" },
+    [
+      { title: "A sötét lovag", name: "A sötét lovag" },
+      { title: "Teljesen más film", name: "Másik film" }
+    ],
+    { minScore: 0 }
+  );
+
+  assert.ok(
+    results[0].matchScore >= results[1].matchScore
+  );
+  assert.match(results[0].name, /^\[100%\] /);
+});
+
+console.log(`\nSikeres tesztek: ${passed}/11`);
