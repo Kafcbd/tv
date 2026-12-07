@@ -167,13 +167,12 @@ function nfoCandidatesFromPage($, extraScripts = []) {
   });
 
   // Some tracker versions render the NFO tab as a JavaScript button instead of a link.
-  $("script:not([src])").each((_, el) => {
-    const script = $(el).html() || "";
-    if (/nfo|media.?info/i.test(script)) addUrl(script);
-  });
-  for (const script of extraScripts) {
-    if (/nfo|media.?info/i.test(script)) addUrl(script);
-  }
+  const addNfoScriptHints = (script) => {
+    const hints = String(script || "").match(/.{0,300}(?:nfo|media.?info).{0,300}/gi) || [];
+    for (const hint of hints.slice(0, 8)) addUrl(hint, true);
+  };
+  $("script:not([src])").each((_, el) => addNfoScriptHints($(el).html() || ""));
+  for (const script of extraScripts) addNfoScriptHints(script);
   return [...candidates].slice(0, 8);
 }
 
