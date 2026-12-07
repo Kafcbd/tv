@@ -209,15 +209,15 @@ async function inspectTorrentDetails(path, jar) {
   // The /nfo path currently resolves to the normal detail-page template.
   // Keep checking it for compatibility, but do not assume it is a raw NFO file.
   // DiabloTorrent loads NFO content through an XHR POST, not /details/{id}/nfo.
-  const detailMatch = safePath.match(/^\\/details\\/(\\d+)(?:\\/|$)/);
+  const detailMatch = safePath.match(/^\/details\/(\d+)(?:\/|$)/);
   let nfoPostDebug = { path: "", status: 0, contentType: "", responseLength: 0, responsePreview: "", error: "" };
   if (detailMatch) {
     const torrentId = detailMatch[1];
     const referer = new URL(safePath, BASE).toString();
     const redactNfoPreview = (value) => String(value || "")
-      .replace(/(cookie\\s*[:=]\\s*)[^\\r\\n<]+/gi, "$1[redacted]")
-      .replace(/((?:passkey|pass_key|pass)\\s*[:=]\\s*)[^\\s"'<>]+/gi, "$1[redacted]")
-      .replace(/([?&](?:passkey|pass_key|pass|cookie|auth|token)=)[^&\\s"'<>]*/gi, "$1[redacted]");
+      .replace(/(cookie\s*[:=]\s*)[^\r\n<]+/gi, "$1[redacted]")
+      .replace(/((?:passkey|pass_key|pass)\s*[:=]\s*)[^\s"'<>]+/gi, "$1[redacted]")
+      .replace(/([?&](?:passkey|pass_key|pass|cookie|auth|token)=)[^&\s"'<>]*/gi, "$1[redacted]");
     try {
       nfoPostDebug.path = "/details/nfo/" + torrentId;
       const response = await trackerFetch(nfoPostDebug.path, jar, {
