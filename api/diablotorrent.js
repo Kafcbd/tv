@@ -281,7 +281,10 @@ async function inspectTorrentDetails(path, jar) {
       target: $(el).attr("data-target") || $(el).attr("aria-controls") || ""
     })).get().slice(0, 20)
   };
-  const nfoElements = $("[id*='nfo' i], [class*='nfo' i], [data-nfo]").map((_, el) => {
+  const nfoMarkupContexts = (html.match(/.{0,220}(?:nfo[_-][A-Za-z0-9_-]+|data-action=["']nfo["']).{0,900}/gi) || [])
+    .slice(0, 12)
+    .map(value => value.replace(/([?&][^=\\s"'<>]+)=([^&\\s"'<>]*)/g, "$1=[redacted]"));
+  const nfoElements = $("[id*='nfo_' i], [class~='nfo' i], [data-nfo]").map((_, el) => {
     const node = $(el);
     const outer = $.html(el) || "";
     return {
@@ -292,15 +295,17 @@ async function inspectTorrentDetails(path, jar) {
       hidden: node.attr("hidden") !== undefined || /display\s*:\s*none/i.test(node.attr("style") || ""),
       textLength: node.text().length,
       textPreview: normalizeNfoText(node.text()).slice(0, 2400),
-      htmlPreview: outer.slice(0, 3600)
+      htmlPreview: outer.slice(0, 5000),
+      parentPreview: ($(el).parent().length ? $.html($(el).parent().get(0)) : "").slice(0, 5000)
     };
   }).get().slice(0, 12);
-  let nfoCssDebug = { status: 0, length: 0, selectors: [] };
+  let nfoCssDebug = { status: 0, length: 0, selectors: [], preview: "" };
   try {
     const cssResponse = await trackerFetch("/views/details/css/nfo-viewer.css", jar);
     nfoCssDebug.status = cssResponse.status;
     const css = await cssResponse.text();
     nfoCssDebug.length = css.length;
+    nfoCssDebug.preview = css.slice(0, 5000);
     nfoCssDebug.selectors = (css.match(/[^{}]+\\{[^{}]{0,500}\\}/g) || [])
       .filter(rule => /nfo|pre|iframe|textarea/i.test(rule))
       .slice(0, 20)
@@ -346,12 +351,14 @@ async function inspectTorrentDetails(path, jar) {
   // relative-URL variant prevents it from appearing in the discovered list.
   const prioritizedScriptPaths = [...new Set([
     "/views/details/js/default.js",
+    "/public/js/custom.js",
     ...allScriptSources
   ])].sort((a, b) => {
     const score = (value) => /\/views\/details\/js\/default\.js(?:\?|$)/i.test(value) ? 100
       : /\/views\/details\/js\/custom\.js(?:\?|$)/i.test(value) ? 90
+        : /\/public\/js\/custom\.js(?:\?|$)/i.test(value) ? 90
         : /(?:detail|torrent)/i.test(value) ? 50
-        : /(?:main|common|app|ajax)/i.test(value) ? 20 : 0;
+          : /(?:main|common|app|ajax)/i.test(value) ? 20 : 0;
     return score(b) - score(a);
   });
   const scriptPaths = prioritizedScriptPaths.slice(0, 2);
@@ -422,6 +429,7 @@ async function inspectTorrentDetails(path, jar) {
     inspectedScriptPaths: scriptPaths,
     nfoEndpointDebug,
     pageDebug,
+    nfoMarkupContexts,
     nfoElements,
     nfoCssDebug
   };
