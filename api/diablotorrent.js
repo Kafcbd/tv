@@ -248,8 +248,8 @@ async function inspectTorrentDetails(path, jar) {
     htmlLength: html.length,
     title: $("title").text().trim().slice(0, 100),
     hasNfoWord: /nfo|media.?info/i.test(html),
-    nfoTextContexts: (html.match(/.{0,100}(?:\\bnfo\\b|nfo[_-][A-Za-z0-9_-]+|dt-nfo|torrent_po|data-action=["']nfo["']).{0,220}/gi) || [])
-      .map(value => value.replace(/([?&][^=\\s"'<>]+)=([^&\\s"'<>]*)/g, "$1=[redacted]")),
+    nfoTextContexts: (html.match(/.{0,100}(?:\bnfo\b|nfo[_-][A-Za-z0-9_-]+|dt-nfo|torrent_po|data-action=["']nfo["']).{0,220}/gi) || [])
+      .map(value => value.replace(/([?&][^=\s"'<>]+)=([^&\s"'<>]*)/g, "$1=[redacted]")),
     nfoPayloadContexts: [...html.matchAll(/Video codec|Framerate/gi)].map(match => {
       const start = Math.max(0, match.index - 300);
       const end = Math.min(html.length, match.index + 300);
@@ -373,7 +373,7 @@ async function inspectTorrentDetails(path, jar) {
           : /(?:main|common|app|ajax)/i.test(value) ? 20 : 0;
     return score(b) - score(a);
   });
-  const customJsPath = allScriptSources.find(value => /\\/public\\/js\\/custom\\.js(?:\\?|$)/i.test(value));
+  const customJsPath = allScriptSources.find(value => value.split("?")[0].endsWith("/public/js/custom.js"));
   const scriptPaths = [...new Set([...prioritizedScriptPaths.slice(0, 2), ...(customJsPath ? [customJsPath] : [])])];
   // Inspect the detail-page JavaScript even when the NFO control is a generic
   // data-action element (not an anchor/button). The NFO viewer is initialized
