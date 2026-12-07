@@ -111,7 +111,22 @@ function safeTrackerPath(value) {
 }
 
 function looksLikeMediaInfo(value) {
-  return value.length > 60 && /(?:MediaInfo|\bGeneral\b|\bVideo\b|Width\s*:|Height\s*:|Bit ?rate\s*:|Format\s*:)/i.test(value);
+  const text = normalizeNfoText(value);
+  if (text.length < 80) return false;
+  const signals = [
+    /\bWidth\s*:/i,
+    /\bHeight\s*:/i,
+    /\b(?:Overall )?Bit ?rate\s*:/i,
+    /\bFormat\s*:/i,
+    /\bCodec ID\s*:/i,
+    /\bFrame rate\s*:/i,
+    /\bDuration\s*:/i,
+    /\bStream size\s*:/i
+  ];
+  const matches = signals.filter((pattern) => pattern.test(text)).length;
+  // "General" or "Video" headings alone are common on detail pages and
+  // must never be treated as proof that an NFO/MediaInfo block was extracted.
+  return matches >= 2 && /(?:\bWidth\s*:|\bHeight\s*:|\b(?:Overall )?Bit ?rate\s*:)/i.test(text);
 }
 
 function normalizeNfoText(value) {
@@ -139,6 +154,7 @@ function extractNfoFromHtml(html) {
   if (candidates.length) return candidates.sort((a, b) => b.length - a.length)[0];
 
   const bodyText = normalizeNfoText($("body").text());
+  // Only accept page-level text when it contains multiple real MediaInfo fields.
   return looksLikeMediaInfo(bodyText) ? bodyText : "";
 }
 
