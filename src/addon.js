@@ -346,7 +346,7 @@ function parseConfig(configStr, query = {}) {
 }
 
 function getManifest(config = {}) {
-  let name = 'Magyar Streaming Pro (HU)';
+  let name = 'FilmTár HU';
   let desc = 'Magyar szinkronos filmek, sorozatok, mesék és élő TV csatornák 1080p & 720p minőségben (MédiaKlikk 490+ műsor + Élő TV, Videa, Filminvázió, Sorozat.cc, Indavideo, HDMozi, Filmvilág2, JobbMintATV, NetMozi, Filmezek, OnlineFilmek, DMDAMedia, MeseFilm, Videakid, Sorozatok.net, OniAnime).';
 
   const badges = [];
@@ -360,7 +360,7 @@ function getManifest(config = {}) {
     badges.push('felirat KI');
   }
   if (badges.length > 0) {
-    name = `Magyar Streaming Pro [${badges.join(' • ')}]`;
+    name = `FilmTár HU [${badges.join(' • ')}]`;
   }
 
   const hostUrl = config.hostUrl || process.env.HOST_URL || 'http://127.0.0.1:7000';
@@ -420,11 +420,11 @@ function getManifest(config = {}) {
   });
 
   const cdnBase = getCdnPublicBaseUrl();
-  const logoUrl = rewriteStaticAssetUrl(`${hostUrl}/logo.png?v=2.7.2`, cdnBase);
+  const logoUrl = rewriteStaticAssetUrl(`${hostUrl}/logo.png?v=2.7.3`, cdnBase);
 
   return {
     id: 'org.nuvio.magyar.http',
-    version: '2.7.2',
+    version: '2.7.3',
     name,
     description: desc,
     logo: logoUrl,
