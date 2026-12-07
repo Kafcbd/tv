@@ -176,16 +176,24 @@ async function runVerification() {
       console.log(`   - [${s.name.replace(/\n/g, ' ')}] -> ${(s.url || s.externalUrl || '').slice(0, 80)}...`);
     }
 
-    // 8. Cache-Control (30m Edge Cache) & In-Memory VOD Cache Speedup
-    if (!duneCache.includes('s-maxage=1800')) {
-      fail(`Expected s-maxage=1800 on VOD streams, got "${duneCache}"`);
-    }
+    // 8. Cache-Control & In-Memory VOD Cache Speedup
+    const duneHasSignedUrlCacheBypass = (duneJson.streams || []).some(stream => stream.source === 'sorozatcc') || duneCache.includes('no-store');
     const tCachedStart = Date.now();
-    const duneCachedJson = await fetch(`${base}/stream/movie/tt15239678.json`).then((r) => r.json());
+    const duneCachedRes = await fetch(`${base}/stream/movie/tt15239678.json`);
+    const duneCachedJson = await duneCachedRes.json();
     const cachedMs = Date.now() - tCachedStart;
-    console.log(`✅ 8. VOD Edge + In-Memory Cache: s-maxage=1800 OK, second hit in ${cachedMs}ms (${duneCachedJson.streams?.length} streams)`);
-    if (duneCachedJson.streams?.length !== duneJson.streams?.length || cachedMs > 250) {
-      fail(`In-memory VOD cache miss or mismatch (${cachedMs}ms, ${duneCachedJson.streams?.length} vs ${duneJson.streams?.length})`);
+    if (duneHasSignedUrlCacheBypass) {
+      const freshCache = duneCachedRes.headers.get('cache-control') || '';
+      console.log(`✅ 8. Sorozat.cc signed URL cache bypass: ${freshCache}`);
+      if (!freshCache.includes('no-store')) fail(`Expected no-store for signed Sorozat.cc streams, got "${freshCache}"`);
+    } else {
+      if (!duneCache.includes('s-maxage=1800')) {
+        fail(`Expected s-maxage=1800 on VOD streams, got "${duneCache}"`);
+      }
+      console.log(`✅ 8. VOD Edge + In-Memory Cache: s-maxage=1800 OK, second hit in ${cachedMs}ms (${duneCachedJson.streams?.length} streams)`);
+      if (duneCachedJson.streams?.length !== duneJson.streams?.length || cachedMs > 250) {
+        fail(`In-memory VOD cache miss or mismatch (${cachedMs}ms, ${duneCachedJson.streams?.length} vs ${duneJson.streams?.length})`);
+      }
     }
 
     // 9. Public Shutdown Lock on Author Legacy Hosts vs Full Functionality on Private/Own Vercel & Self-Host
