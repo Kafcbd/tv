@@ -202,7 +202,7 @@ async function inspectTorrentDetails(path, jar) {
   const safePath = safeTrackerPath(path);
   // DiabloTorrent exposes the NFO as a dedicated /nfo page (confirmed from
   // the tracker UI). Fetch this endpoint first instead of guessing tab scripts.
-  const nfoPath = safePath.replace(/\\/$/, "") + "/nfo";
+  const nfoPath = (safePath.endsWith("/") ? safePath.slice(0, -1) : safePath) + "/nfo";
   try {
     const nfoResponse = await trackerFetch(nfoPath, jar);
     if (nfoResponse.ok) {
