@@ -103,11 +103,52 @@ async function login() {
 
 function safeTrackerPath(value) {
   if (typeof value !== "string" || !value.startsWith("/") || value.startsWith("//")) {
-    throw new Error("Invalid tracker download path");
+    throw new Error("Invalid tracker path");
   }
   const parsed = new URL(value, BASE);
   if (parsed.origin !== new URL(BASE).origin) throw new Error("Invalid tracker host");
   return parsed.pathname + parsed.search;
+}
+
+function extractNfoFromHtml(html) {
+  const $ = cheerio.load(html);
+  const blocks = $("pre, textarea, code, .nfo, #nfo").map((_, el) => $(el).text().trim()).get();
+  const candidates = blocks.filter((value) =>
+    value.length > 80 && /(?:MediaInfo|General\\s*:|Video\\s*:|Format\\s*:|Bit rate|Bitrate)/i.test(value)
+  );
+  if (candidates.length) return candidates.sort((a, b) => b.length - a.length)[0].slice(0, 100000);
+  const bodyText = $("body").text().replace(/\\r/g, "").trim();
+  if (bodyText.length > 80 && /(?:MediaInfo|General\\s*:|Video\\s*:|Bit rate|Bitrate)/i.test(bodyText)) {
+    return bodyText.slice(0, 100000);
+  }
+  return "";
+}
+
+async function inspectTorrentDetails(path, jar) {
+  const safePath = safeTrackerPath(path);
+  const page = await trackerFetch(safePath, jar);
+  if (!page.ok) throw new Error(`Torrent details returned HTTP ${page.status}`);
+  const html = await page.text();
+  let nfo = extractNfoFromHtml(html);
+  if (nfo) return { detailsPath: safePath, nfo };
+
+  const $ = cheerio.load(html);
+  const nfoLinks = $("a[href]").map((_, el) => $(el).attr("href")).get()
+    .filter((href) => href && /(?:\\.nfo(?:$|[?#])|nfo|mediainfo)/i.test(href))
+    .slice(0, 3);
+  for (const href of nfoLinks) {
+    try {
+      const nfoPath = safeTrackerPath(new URL(href, BASE).pathname + new URL(href, BASE).search);
+      const response = await trackerFetch(nfoPath, jar);
+      if (!response.ok) continue;
+      const text = (await response.text()).replace(/\\0/g, "").trim();
+      if (text.length > 80 && /(?:MediaInfo|General\\s*:|Video\\s*:|Bit rate|Bitrate)/i.test(text)) {
+        nfo = text.slice(0, 100000);
+        break;
+      }
+    } catch (_) {}
+  }
+  return { detailsPath: safePath, nfo };
 }
 
 module.exports = async function handler(req, res) {
@@ -145,12 +186,18 @@ module.exports = async function handler(req, res) {
         const title = combined.find("a.box_name_a > span").first().text().trim() ||
           combined.find("a.box_name_a").first().text().trim();
         const downloadHref = combined.find("div.box_download > a").attr("href");
+        const detailsHref = combined.find("a.box_name_a").first().attr("href") ||
+          combined.find('a[href*="details"]').first().attr("href");
         if (!title || !downloadHref) return;
         const downloadPath = safeTrackerPath(downloadHref.startsWith("/") ? downloadHref : `/${downloadHref}`);
+        const detailsPath = detailsHref
+          ? safeTrackerPath(detailsHref.startsWith("/") ? detailsHref : `/${detailsHref}`)
+          : "";
         const text = (selector) => combined.find(selector).first().text().trim();
         results.push({
           title,
           downloadPath,
+          detailsPath,
           seeders: Number(text("div.box_seeders")) || 0,
           leechers: Number(text("div.box_leechers")) || 0,
           size: text("div.box_size"),
@@ -158,6 +205,32 @@ module.exports = async function handler(req, res) {
         });
       });
       return sendJson(res, 200, { provider: "DiabloTorrent", count: results.length, results });
+    }
+
+    if (action === "inspect") {
+      let paths;
+      try {
+        paths = JSON.parse(String(req.query.paths || "[]"));
+      } catch (_) {
+        return sendJson(res, 400, { error: "Invalid paths JSON" });
+      }
+      if (!Array.isArray(paths) || paths.length === 0 || paths.length > 25) {
+        return sendJson(res, 400, { error: "paths must contain between 1 and 25 detail paths" });
+      }
+      const uniquePaths = [...new Set(paths.map(safeTrackerPath))];
+      const inspected = [];
+      for (let i = 0; i < uniquePaths.length; i += 4) {
+        const batch = uniquePaths.slice(i, i + 4);
+        const results = await Promise.all(batch.map(async (path) => {
+          try {
+            return await inspectTorrentDetails(path, jar);
+          } catch (error) {
+            return { detailsPath: path, nfo: "", error: error.message };
+          }
+        }));
+        inspected.push(...results);
+      }
+      return sendJson(res, 200, { provider: "DiabloTorrent", count: inspected.length, results: inspected });
     }
 
     if (action === "download") {
