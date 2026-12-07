@@ -80,7 +80,12 @@ function render(rows,inspected){
 async function callApi(action,params,token){
  const url="/api/diablotorrent?"+new URLSearchParams({action,...params});
  const response=await fetch(url,{headers:{"X-DiabloTorrent-Test-Token":token},cache:"no-store"});
- const data=await response.json().catch(()=>({error:"Érvénytelen API válasz"}));
+ const raw=await response.text();
+ let data;
+ try{data=JSON.parse(raw)}catch(_){
+  const preview=raw.replace(/\\s+/g," ").slice(0,240);
+  throw new Error("Nem JSON API-válasz (HTTP "+response.status+"): "+(preview||"üres válasz"));
+ }
  if(!response.ok)throw new Error(data.detail||data.error||("HTTP "+response.status));
  return data;
 }
@@ -93,12 +98,13 @@ $("search").addEventListener("click",async()=>{
   const data=await callApi("search",{q:query},token);
   const rows=(data.results||[]).slice(0,25);
   $("status").textContent="Keresés kész: "+rows.length+" találat. NFO-adatok ellenőrzése…";
-  const paths=[...new Set(rows.map(x=>x.detailsPath).filter(Boolean))].slice(0,25);
+  const paths=[...new Set(rows.map(x=>x.detailsPath).filter(Boolean))].slice(0,5);
   let inspected=[];
   if(paths.length) {
    const payload=encodeURIComponent(JSON.stringify(paths));
    const res=await fetch("/api/diablotorrent?action=inspect&paths="+payload,{headers:{"X-DiabloTorrent-Test-Token":token},cache:"no-store"});
-   const body=await res.json().catch(()=>({error:"NFO-ellenőrzési válasz hibás"}));
+   const raw=await res.text();let body;
+   try{body=JSON.parse(raw)}catch(_){throw new Error("NFO API nem JSON-választ adott (HTTP "+res.status+"): "+raw.replace(/\\s+/g," ").slice(0,240))}
    if(!res.ok)throw new Error(body.detail||body.error||("HTTP "+res.status));
    inspected=body.results||[];
   }
