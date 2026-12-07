@@ -1,12 +1,12 @@
 {
   "name": "nuvio-magyar-http",
-  "version": "2.7.2",
-  "description": "Magyar HTTP Streaming Addon Nuvio & Stremio kliensekhez (magyar filmek, sorozatok, feliratok & Élő TV EPG)",
+  "version": "2.7.3",
+  "description": "FilmTár HU – magyar filmek, sorozatok, mesék, élő TV, katalógusok és magyar feliratok Nuviohoz.",
   "main": "server.js",
   "scripts": {
     "start": "node --max-old-space-size=220 --max-semi-space-size=8 server.js",
     "dev": "node --watch server.js",
-    "test": "node scripts/verify.js && node scripts/matching-test.js" 
+    "test": "node scripts/verify.js && node scripts/matching-test.js"
   },
   "dependencies": {
     "cors": "^2.8.5",
