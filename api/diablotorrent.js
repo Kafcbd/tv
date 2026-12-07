@@ -144,13 +144,13 @@ function extractNfoFromHtml(html) {
 
 function nfoCandidatesFromPage($, extraScripts = []) {
   const candidates = new Set();
-  const addUrl = (value) => {
+  const addUrl = (value, force = false) => {
     if (!value) return;
     const matches = String(value).match(/(?:https?:\/\/[^"'\s<>]+|\/(?:[A-Za-z0-9_.~!$&'()*+,;=:@%/?#-]+))/g) || [];
     for (const match of matches) {
       try {
         const url = new URL(match, BASE);
-        if (url.origin === new URL(BASE).origin && /nfo|media.?info/i.test(match)) {
+        if (url.origin === new URL(BASE).origin && (force || /nfo|media.?info/i.test(match))) {
           candidates.add(url.pathname + url.search);
         }
       } catch (_) {}
@@ -163,7 +163,7 @@ function nfoCandidatesFromPage($, extraScripts = []) {
       .map((key) => node.attr(key) || "").join(" ");
     const label = node.text().trim();
     if (!/nfo|media.?info/i.test(attrs + " " + label)) return;
-    for (const key of ["href", "onclick", "data-url", "data-href", "data-target"]) addUrl(node.attr(key));
+    for (const key of ["href", "onclick", "data-url", "data-href", "data-target"]) addUrl(node.attr(key), true);
   });
 
   // Some tracker versions render the NFO tab as a JavaScript button instead of a link.
