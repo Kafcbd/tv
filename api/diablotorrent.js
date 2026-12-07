@@ -352,9 +352,9 @@ async function inspectTorrentDetails(path, jar) {
     status,
     length: script.length,
     error: error || "",
-    matches: (script.match(/.{0,220}(?:nfo|media.?info|ajax|fetch|XMLHttpRequest|data-action|\\.load\\s*\\().{0,300}/gi) || [])
+    matches: (script.match(/.{0,220}(?:nfo|media.?info|ajax|fetch|XMLHttpRequest|data-action|\.load\s*\().{0,300}/gi) || [])
       .slice(0, 8)
-      .map(value => value.replace(/([?&][^=\\s"'<>]+)=([^&\\s"'<>]*)/g, "$1=[redacted]"))
+      .map(value => value.replace(/([?&][^=\s"'<>]+)=([^&\s"'<>]*)/g, "$1=[redacted]"))
   }));
   if (nfoPaths.length === 0 && externalScripts.length) {
     nfoPaths = [...new Set(nfoCandidatesFromPage($, externalScripts))].slice(0, 8);
