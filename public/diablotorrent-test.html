@@ -54,8 +54,8 @@ function nfoInfo(nfo){
  let width=number(value(video,"Width")),height=number(value(video,"Height"));
  const resolution=customValue("Resolution");
  if((!width||!height)&&resolution){const dims=resolution.match(/(\d{3,5})\s*[x*×]\s*(\d{3,5})/i);if(dims){width=Number(dims[1]);height=Number(dims[2]);}}
- const rate=value(video,"Bit rate")||value(video,"Bitrate")||customValue("Bitrate");
- const overall=value(general,"Overall bit rate")||value(general,"Bit rate");
+ const rate=value(video,"Bit rate")||value(video,"Bitrate")||customValue("Bitrate")||customValue("Video bitrate");
+ const overall=value(general,"Overall bit rate")||value(general,"Bit rate")||customValue("Total Bitrate")||customValue("Overall bitrate");
  const mbps=s=>{const n=number(s);if(n==null)return null;return /kb\/s|kbit\/s|kbps/i.test(s)?n/1000:/mb\/s|mbit\/s|mbps/i.test(s)?n:/bit\/s/i.test(s)?n/1000000:null};
  return {width,height,videoMbps:mbps(rate),overallMbps:mbps(overall),codec:value(video,"Format")||value(video,"Codec")||customValue("Video codec")};
 }
