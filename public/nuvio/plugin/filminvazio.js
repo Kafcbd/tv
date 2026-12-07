@@ -1,5 +1,5 @@
 // Nuvio device-side bridge for the Filminvázió server resolver.
-var API_BASE = 'https://tv-git-feature-filminvazio-dooplayer-kafcbd.vercel.app';
+var API_BASE = 'https://tv-git-merge-optimized-magyar-addon-kafcbd.vercel.app';
 
 async function getStreams(tmdbId, mediaType, season, episode) {
   try {
