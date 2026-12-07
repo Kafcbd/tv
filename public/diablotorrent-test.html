@@ -42,9 +42,12 @@ const $=id=>document.getElementById(id);
 let busy=false;
 function nfoInfo(nfo){
  if(!nfo)return {};
- const lines=nfo.replace(/\r/g,"").split("\n");
- const vi=lines.findIndex(x=>/^\s*Video(?:\s*#\d+)?\s*$/i.test(x));
- const gi=lines.findIndex(x=>/^\s*General\s*$/i.test(x));
+ // Some DiabloTorrent NFOs draw ASCII/ANSI-style artwork on the left of every
+ // MediaInfo line (for example "██     RESOLUTiON....: 3840x2160").
+ // Strip leading decoration before section and field matching, preserving values.
+ const lines=nfo.replace(/\r/g,"").split("\n").map(x=>x.replace(/^[^\p{L}\p{N}]*/u,""));
+ const vi=lines.findIndex(x=>/^Video(?:\s*#\d+)?\s*$/i.test(x));
+ const gi=lines.findIndex(x=>/^General\s*$/i.test(x));
  const section=(start,next)=>{if(start<0)return "";let end=lines.length;for(let i=start+1;i<lines.length;i++)if(next.test(lines[i])){end=i;break}return lines.slice(start+1,end).join("\n")};
  const video=section(vi,/^\s*(?:Audio|Text|Menu|Chapters|General)\s*$/i);
  const general=section(gi,/^\s*(?:Video|Audio|Text|Menu|Chapters)\s*$/i);
