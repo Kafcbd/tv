@@ -405,15 +405,13 @@ async function handleCatalog(req, res) {
   const extraStr = (req.params.extra || '').replace(/\.json$/, '');
 
   let searchQuery = req.query.search || '';
+  let genreQuery = req.query.genre || '';
   let skip = parseInt(req.query.skip || '0', 10) || 0;
 
   if (extraStr) {
     const params = new URLSearchParams(extraStr);
-    if (params.has('search')) {
-      searchQuery = params.get('search');
-    } else if (extraStr.startsWith('search=')) {
-      searchQuery = decodeURIComponent(extraStr.slice('search='.length).split('&')[0]);
-    }
+    if (params.has('search')) searchQuery = params.get('search');
+    if (params.has('genre')) genreQuery = params.get('genre');
     if (params.has('skip')) {
       skip = parseInt(params.get('skip'), 10) || 0;
     } else if (extraStr.includes('skip=')) {
@@ -425,15 +423,16 @@ async function handleCatalog(req, res) {
   const cdnBase = getCdnPublicBaseUrl();
   const hostUrl = getHostUrl(req);
   const normSearch = String(searchQuery || '').trim().toLowerCase();
+  const normGenre = String(genreQuery || '').trim().toLowerCase();
   const cacheHostKey = cdnBase ? `cdn:${cdnBase}` : `host:${hostUrl}`;
   const weekSeed = getWeeklyRotationSeed();
-  const respCacheKey = `${type}:${cleanId}:${skip}:${normSearch}:w${weekSeed}:${cacheHostKey}`;
+  const respCacheKey = `${type}:${cleanId}:${skip}:${normSearch}:genre=${normGenre}:w${weekSeed}:${cacheHostKey}`;
 
   try {
     const entry = await CATALOG_RESPONSE_CACHE.getOrLoad(
       respCacheKey,
       async () => {
-        const rawMetas = await searchCatalog(type, searchQuery, cleanId, { skip, search: searchQuery, hostUrl });
+        const rawMetas = await searchCatalog(type, searchQuery, cleanId, { skip, search: searchQuery, genre: genreQuery, hostUrl });
         const metas = (rawMetas || [])
           .map(m => sanitizeMetaPreview(m, type))
           .filter(Boolean)

@@ -6,7 +6,7 @@
   "scripts": {
     "start": "node --max-old-space-size=220 --max-semi-space-size=8 server.js",
     "dev": "node --watch server.js",
-    "test": "node scripts/verify.js && node scripts/matching-test.js"
+    "test": "node scripts/verify.js && node scripts/matching-test.js && node scripts/catalog-test.js"
   },
   "dependencies": {
     "cors": "^2.8.5",

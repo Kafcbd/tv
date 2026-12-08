@@ -285,6 +285,61 @@ function normalize(str) {
     .replace(/\s+/g, ' ')
     .trim();
 }
+const MOVIE_GENRES = {
+  action: 28, akcio: 28, adventure: 12, kaland: 12, animation: 16, animacio: 16,
+  comedy: 35, vigjatek: 35, crime: 80, bunugyi: 80, documentary: 99, dokumentumfilm: 99,
+  drama: 18, family: 10751, csaladi: 10751, fantasy: 14, history: 36, tortenelmi: 36,
+  horror: 27, music: 10402, zenei: 10402, mystery: 9648, rejtely: 9648, misztikus: 9648,
+  romance: 10749, romantikus: 10749, scifi: 878, 'sci fi': 878, 'science fiction': 878,
+  'tudomanyos fantasztikus': 878, 'tv movie': 10770, 'tv film': 10770, thriller: 53,
+  war: 10752, haborus: 10752, western: 37
+};
+const SERIES_GENRES = {
+  action: 10759, akcio: 10759, 'action adventure': 10759, 'akcio kaland': 10759,
+  animation: 16, animacio: 16, comedy: 35, vigjatek: 35, crime: 80, bunugyi: 80,
+  documentary: 99, dokumentumfilm: 99, drama: 18, family: 10751, csaladi: 10751,
+  kids: 10762, gyermek: 10762, mystery: 9648, rejtely: 9648, news: 10763, hirek: 10763,
+  reality: 10764, valosagshow: 10764, scifi: 10765, 'sci fi': 10765,
+  'science fiction': 10765, fantasy: 10765, 'sci fi fantasy': 10765,
+  soap: 10766, szappanopera: 10766, talk: 10767, 'war politics': 10768,
+  'haboru politika': 10768, western: 37, thriller: 80
+};
+
+function getTmdbGenreId(type, genre) {
+  const raw = String(genre || '').trim();
+  if (/^\\d+$/.test(raw)) return Number(raw);
+  const key = normalize(raw).replace(/\\s+/g, ' ');
+  const map = type === 'series' || type === 'tv' ? SERIES_GENRES : MOVIE_GENRES;
+  return map[key] || null;
+}
+
+async function fetchGenreCatalogItems(type, genre, skip = 0) {
+  const genreId = getTmdbGenreId(type, genre);
+  if (!genreId) return [];
+  const isSeries = type === 'series' || type === 'tv';
+  const page = Math.floor(Math.max(0, skip) / 20) + 1;
+  const endpoint = isSeries ? 'discover/tv' : 'discover/movie';
+  const params = new URLSearchParams({
+    api_key: TMDB_API_KEY,
+    language: 'hu-HU',
+    include_adult: 'false',
+    sort_by: 'popularity.desc',
+    with_genres: String(genreId),
+    page: String(page),
+    'vote_count.gte': isSeries ? '10' : '15'
+  });
+  try {
+    const response = await fetch(`${TMDB_BASE_URL}/${endpoint}?${params.toString()}`, {
+      signal: AbortSignal.timeout(3000)
+    });
+    if (!response.ok) return [];
+    const data = await response.json();
+    return await enrichTmdbItems(data.results || [], isSeries, 0);
+  } catch {
+    return [];
+  }
+}
+
 
 // Mafab.hu catalog URL mapping
 const MAFAB_URLS = {
@@ -451,7 +506,8 @@ async function poolFor(shelfId, staticPool, catalogId, minItems = 8) {
 /**
  * Fetches catalog items for a given catalog ID and options
  */
-async function fetchCatalogItems(catalogId, type, { search = '', skip = 0, hostUrl = null } = {}) {
+async function fetchCatalogItems(catalogId, type, { search = '', skip = 0, hostUrl = null, genre = '' } = {}) {
+  if (genre) return fetchGenreCatalogItems(type, genre, skip);
   // OniAnime shelves are served by their dedicated authenticated/public API router.
   if (catalogId && catalogId.startsWith('hu-onianime-')) {
     const items = await fetchOnianimeCatalogItems(catalogId, { search });
@@ -698,20 +754,28 @@ function getEnabledManifestCatalogs(configuredCatalogIds = null) {
     list = CATALOG_DEFINITIONS.filter(def => def.defaultEnabled);
   }
 
-  return list.map(c => ({
+  const catalogs = list.map(c => ({
     type: c.type,
     id: c.id,
     name: c.name,
+    extra: [{ name: 'skip', isRequired: false }]
+  }));
+  catalogs.push({
+    type: 'movie',
+    id: 'hu-unified-search',
+    name: 'Keresés',
     extra: [
-      { name: 'search', isRequired: false },
+      { name: 'search', isRequired: true },
       { name: 'skip', isRequired: false }
     ]
-  }));
+  });
+  return catalogs;
 }
 
 module.exports = {
   CATALOG_DEFINITIONS,
   fetchCatalogItems,
+  getTmdbGenreId,
   getEnabledManifestCatalogs,
   resolveImdbId,
   getWeeklyRotationSeed,
