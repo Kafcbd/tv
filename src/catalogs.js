@@ -676,7 +676,8 @@ async function fetchCatalogItems(catalogId, type, { search = '', skip = 0, hostU
   const page = Math.floor(skip / 20) + 1;
   const weekSeed = getWeeklyRotationSeed();
   const normSearch = String(search || '').trim().toLowerCase();
-  const cacheKey = `${catalogId}:${page}:${weekSeed}:${normSearch}`;
+  const normGenre = String(genre || '').trim().toLowerCase();
+  const cacheKey = `${catalogId}:${page}:${weekSeed}:${normSearch}:genre=${normGenre}`;
 
   return catalogCache.getOrLoad(
     cacheKey,
