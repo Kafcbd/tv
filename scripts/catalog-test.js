@@ -80,6 +80,14 @@ assert.deepEqual(
   normalizeStreamingCatalogIds(['hu-stream-netflix','hu-stream-appletv']),
   ['hu-stream-netflix-popular-movies','hu-stream-appletv-popular-movies']
 );
+assert.equal(normalizeStreamingCatalogIds(['HU-STREAM-NETFLIX']).length,1);
+for (const legacyId of [
+  'hu-stream-netflix','hu-stream-max','hu-stream-disney',
+  'hu-stream-skyshowtime','hu-stream-prime','hu-stream-appletv'
+]) {
+  assert.ok(getStreamingCatalogSpec(legacyId,'movie'), `legacy alias ${legacyId} remains supported`);
+}
+
 
 console.log('Catalog tests passed');
 
