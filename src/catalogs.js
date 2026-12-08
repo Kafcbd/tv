@@ -380,7 +380,11 @@ async function fetchStreamingCatalogItems(catalogId, type, { skip = 0, genre = '
   if (isNew) params.set(`${dateField}.gte`, fromDate);
   if (genreId) params.set('with_genres', String(genreId));
   return fetchTwoTmdbPages(
-    p => `${TMDB_BASE_URL}/${endpoint}?${params.toString().replace(/page=\\d+/, `page=${p}`)}`,
+    p => {
+      const pageParams = new URLSearchParams(params);
+      pageParams.set('page', String(page + p - 1));
+      return `${TMDB_BASE_URL}/${endpoint}?${pageParams.toString()}`;
+    },
     isSeries,
     0,
     isNew ? (isSeries ? 3 : 5) : (isSeries ? 15 : 25)
@@ -496,7 +500,7 @@ async function resolveImdbId(tmdbId, isSeries = false) {
 function filterPlayableTmdbItems(rawResults, isSeries = false, allowRecentDays = 25, minVotes = null) {
   if (!Array.isArray(rawResults)) return [];
 
-  const todayStr = new Date().toISOString().slice(0, 10);
+  const todayStr = getHungarianTodayDate();
   return rawResults.filter(item => {
     if (!item || !item.poster_path) return false;
     const dateStr = item.release_date || item.first_air_date;
