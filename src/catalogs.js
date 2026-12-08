@@ -173,7 +173,7 @@ const STREAMING_PROVIDER_DEFINITIONS = STREAMING_PROVIDERS.flatMap(provider => [
     },
     {
       id: `hu-stream-${provider.slug}-${genre.slug}-series`,
-      name: `${provider.name} – ${genre.name}`,
+      name: genre.name,
       type: 'series',
       category: 'stream',
       description: `${provider.name} magyarországi kínálatának ${genre.name.toLowerCase()} sorozatai.`,
