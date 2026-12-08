@@ -624,7 +624,7 @@ async function getStreams(type, rawId, config = {}) {
         parsedPath = parsed.pathname.toLowerCase();
       } catch {}
 
-      const isInternalProxy = parsedPath.startsWith('/proxy/hls');
+      const isInternalProxy = parsedPath.startsWith('/proxy/hls') || parsedPath.startsWith('/proxy/byse');
       const isDirectMediaFile = parsedPath.endsWith('.m3u8') || parsedPath.endsWith('.mp4');
 
       if (

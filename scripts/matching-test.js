@@ -62,12 +62,12 @@ test("Ellenőrzött évszám előnyt ad", () => {
   const meta = { hungarianTitle: "A sötét lovag", year: 2008 };
 
   const verified = scoreMatch(meta, {
-    title: "A sötét lovag (2008)",
+    title: "A sötét lovag film",
     yearVerified: true
   });
 
   const unverified = scoreMatch(meta, {
-    title: "A sötét lovag (2008)"
+    title: "A sötét lovag film"
   });
 
   assert.ok(verified.score > unverified.score);
@@ -181,4 +181,26 @@ test("A magyar felirat- és angol release-címkék megengedettek", () => {
   assert.equal(result.score, 100);
 });
 
-console.log(`\nSikeres tesztek: ${passed}/17`);
+test("Perjeles magyar és angol címváltozatok egyeznek", () => {
+  for (const target of ["Mátrix", "The Matrix"]) {
+    const result = scoreMatch({ hungarianTitle: target }, { title: "Mátrix/The Matrix/ (4K)" });
+    assert.equal(result.score, 100);
+  }
+});
+
+test("A perjeles folytatáscím nem egyezik az első filmmel", () => {
+  const result = scoreMatch({ hungarianTitle: "Mátrix" }, { title: "Mátrix – Újratöltve/The Matrix Reloaded/ (4K)" });
+  assert.ok(result.score < 65);
+});
+
+test("Az évszám utáni egyjegyű zajszám megengedett", () => {
+  const result = scoreMatch({ hungarianTitle: "Mátrix", year: 1999 }, { title: "Mátrix 1999 4" });
+  assert.equal(result.score, 100);
+});
+
+test("A közvetlen folytatásszám továbbra sem release-metaadat", () => {
+  const result = scoreMatch({ englishTitle: "Toy Story" }, { title: "Toy Story 4" });
+  assert.ok(result.score < 65);
+});
+
+console.log(`\nSikeres tesztek: ${passed}/21`);

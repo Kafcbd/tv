@@ -71,6 +71,16 @@ const RELEASE_SUFFIX_TOKENS = new Set([
   "felirat", "feliratos", "hunsub", "eng", "engsub"
 ]);
 
+function splitTitleVariants(value) {
+  const variants = String(value || "").split("/");
+
+  return [...new Set(
+    variants
+      .map(part => normalizeText(part))
+      .filter(Boolean)
+  )];
+}
+
 function hasReleaseTitleMatch(target, candidate) {
   const targetWords = normalizeText(target).split(" ").filter(Boolean);
   const candidateWords = normalizeText(candidate).split(" ").filter(Boolean);
@@ -86,8 +96,9 @@ function hasReleaseTitleMatch(target, candidate) {
     if (!matches) continue;
 
     const suffix = candidateWords.slice(start + targetWords.length);
-    const suffixIsMetadata = suffix.every(word =>
+    const suffixIsMetadata = suffix.every((word, index) =>
       /^\d{4}$/.test(word) ||
+      (index === 1 && /^\d{4}$/.test(suffix[0]) && /^\d$/.test(word)) ||
       /^\d{3,4}p$/.test(word) ||
       RELEASE_SUFFIX_TOKENS.has(word) ||
       /^\d{1,2}bit$/.test(word)
@@ -99,18 +110,61 @@ function hasReleaseTitleMatch(target, candidate) {
   return false;
 }
 
-function compareTitles(a, b) {
-  const titleA = normalizeText(a);
-  const titleB = normalizeText(b);
+function hasNonMetadataTitleContinuation(target, candidate) {
+  const targetWords = normalizeText(target).split(" ").filter(Boolean);
+  const candidateWords = normalizeText(candidate).split(" ").filter(Boolean);
 
-  if (!titleA || !titleB) return 0;
+  if (
+    candidateWords.length <= targetWords.length ||
+    !targetWords.every((word, index) => candidateWords[index] === word)
+  ) {
+    return false;
+  }
 
-  if (hasReleaseTitleMatch(a, b) || hasReleaseTitleMatch(b, a)) return 1;
+  const nextWord = candidateWords[targetWords.length];
 
-  return Math.max(
-    similarity(titleA, titleB),
-    tokenSimilarity(titleA, titleB)
+  return !(
+    /^\d{4}$/.test(nextWord) ||
+    /^\d{3,4}p$/.test(nextWord) ||
+    RELEASE_SUFFIX_TOKENS.has(nextWord) ||
+    /^\d{1,2}bit$/.test(nextWord)
   );
+}
+
+function compareTitles(a, b) {
+  const variantsA = splitTitleVariants(a);
+  const variantsB = splitTitleVariants(b);
+
+  if (!variantsA.length || !variantsB.length) return 0;
+
+  for (const titleA of variantsA) {
+    for (const titleB of variantsB) {
+      if (
+        hasReleaseTitleMatch(titleA, titleB) ||
+        hasReleaseTitleMatch(titleB, titleA)
+      ) {
+        return 1;
+      }
+    }
+  }
+
+  const scores = variantsA.flatMap(titleA =>
+    variantsB.map(titleB => {
+      if (
+        hasNonMetadataTitleContinuation(titleA, titleB) ||
+        hasNonMetadataTitleContinuation(titleB, titleA)
+      ) {
+        return 0;
+      }
+
+      return Math.max(
+        similarity(titleA, titleB),
+        tokenSimilarity(titleA, titleB)
+      );
+    })
+  );
+
+  return Math.max(...scores);
 }
 
 function scoreMatch(meta, stream) {

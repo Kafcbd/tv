@@ -497,7 +497,7 @@ async function scrapeDMDAMedia(meta) {
             .replace(/\r?\n/g, ' ')
             .replace(/\s+/g, ' ')
             .replace(/^(?:Film|Sorozat)\s+(?:[0-9.]+\s+)?/i, '')
-            .replace(/\s+\d{4}$/, '')
+            .replace(/\s+((?:19|20)\d{2})\s+\d$/, ' $1')
             .trim();
           if (!cleanItemTitle || cleanItemTitle.length < 2) cleanItemTitle = hu;
 
@@ -555,7 +555,7 @@ async function scrapeDMDAMedia(meta) {
                 const qualLabel = vs.height >= 1080 ? '1080p FHD' : vs.height >= 720 ? '720p HD' : `${vs.height}p`;
                 streams.push({
                   name: `[HU] DMDAMedia ${qualLabel}`,
-                  title: `${cleanItemTitle}\\n🇭🇺 DMDAMedia (Videa) • ${qualLabel} • Szinkron`,
+                  title: `${cleanItemTitle}\n🇭🇺 DMDAMedia (Videa) • ${qualLabel} • Szinkron`,
                   url: vs.url,
                   quality: vs.height >= 1080 ? '1080p' : vs.height >= 720 ? '720p' : '480p',
                   height: vs.height,
@@ -590,7 +590,7 @@ async function scrapeDMDAMedia(meta) {
                     const qualLabel = height >= 1080 ? '1080p FHD' : height >= 720 ? '720p HD' : `${height}p`;
                     streams.push({
                       name: `[HU] DMDAMedia (Byse HLS) ${qualLabel}`,
-                      title: `${cleanItemTitle}\\n🇭🇺 DMDAMedia (Byse HLS) • ${qualLabel} • Szinkron`,
+                      title: `${cleanItemTitle}\n🇭🇺 DMDAMedia (Byse HLS) • ${qualLabel} • Szinkron`,
                       // Keep the signed CDN URL behind our server-side HLS proxy.
                       // This avoids Android DNS/CDN quirks and applies the browser headers
                       // required by Byse to both playlists and media segments.
@@ -618,12 +618,7 @@ async function scrapeDMDAMedia(meta) {
               const hosterStream = formatDMDAMediaHosterStream(iframeSrc, cleanItemTitle);
               if (hosterStream) {
                 const hosterLabel = hosterStream.title.split('DMDAMedia / ')[1]?.split(' • ')[0] || 'Hoster';
-                streams.push({
-                  ...hosterStream,
-                  title: `${cleanItemTitle}\\n🇭🇺 DMDAMedia (${hosterLabel}) • 720p • Szinkron`
-                });
-                diag('dmdamedia_hoster_stream', { requestedTitle: hu, foundTitle: cleanItemTitle, hoster: hosterStream.name, url: iframeSrc });
-                if (Array.isArray(diagnostics)) {
+                if (/vidara/i.test(iframeSrc)) {
                   try {
                     const probe = await fetch(iframeSrc, {
                       headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0.0.0 Safari/537.36' },
@@ -631,21 +626,32 @@ async function scrapeDMDAMedia(meta) {
                       signal: AbortSignal.timeout(6000)
                     });
                     const probeHtml = await probe.text();
+                    const challengeDetected = /cloudflare|captcha|just a moment|access denied/i.test(probeHtml);
+                    const hasMediaUrl = /\.(?:mp4|m3u8|mpd)(?:[?#]|$)/i.test(probeHtml);
                     diag('dmdamedia_hoster_probe', {
                       requestedTitle: hu, foundTitle: cleanItemTitle, hoster: hosterStream.name,
-                      status: probe.status, ok: probe.ok, contentType: probe.headers.get('content-type') || '',
-                      finalUrl: probe.url, htmlLength: probeHtml.length,
-                      pageTitle: (probeHtml.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] || '').replace(/<[^>]+>/g, '').trim(),
-                      challengeDetected: /cloudflare|captcha|just a moment|access denied/i.test(probeHtml),
-                      hasIframe: /<iframe\b/i.test(probeHtml),
-                      hasVideoMarkup: /<video\b|jwplayer|player\.setup|sources\s*:/i.test(probeHtml),
-                      hasMediaUrl: /\.(?:mp4|m3u8|mpd)(?:[?#]|$)/i.test(probeHtml),
-                      htmlPreview: probeHtml.replace(/<script[\s\S]*?<\/script>/gi, '').slice(0, 360).replace(/\s+/g, ' ')
+                      status: probe.status, ok: probe.ok, challengeDetected, hasMediaUrl,
+                      finalUrl: probe.url, htmlLength: probeHtml.length
                     });
+                    if (challengeDetected && !hasMediaUrl) {
+                      diag('dmdamedia_hoster_stream_discarded', {
+                        requestedTitle: hu, foundTitle: cleanItemTitle, hoster: hosterStream.name,
+                        reason: 'vidara_challenge_without_media_url'
+                      });
+                      continue;
+                    }
                   } catch (probeError) {
-                    diag('dmdamedia_hoster_probe_error', { requestedTitle: hu, foundTitle: cleanItemTitle, hoster: hosterStream.name, reason: probeError?.message || String(probeError) });
+                    diag('dmdamedia_hoster_probe_error', {
+                      requestedTitle: hu, foundTitle: cleanItemTitle, hoster: hosterStream.name,
+                      reason: probeError?.message || String(probeError)
+                    });
                   }
                 }
+                streams.push({
+                  ...hosterStream,
+                  title: `${cleanItemTitle}\n🇭🇺 DMDAMedia (${hosterLabel}) • 720p • Szinkron`
+                });
+                diag('dmdamedia_hoster_stream', { requestedTitle: hu, foundTitle: cleanItemTitle, hoster: hosterStream.name, url: iframeSrc });
               }
             } else {
               diag('dmdamedia_unsupported_hoster', { requestedTitle: hu, foundTitle: cleanItemTitle, reason: 'Unsupported iframe host.', url: iframeSrc });

@@ -116,7 +116,11 @@ async function resolveHosterStream(rawUrl, epLabel) {
 }
 
 async function scrapeSorozatokNet(meta) {
-  const rawTitles = meta.searchTitles || meta.titles || [meta.hungarianTitle, meta.englishTitle];
+  const rawTitles = [
+    ...(meta.searchTitles || meta.titles || []),
+    meta.hungarianTitle,
+    meta.englishTitle
+  ];
   const titles = [...new Set(rawTitles.filter(Boolean))];
   const { type, season, episode } = meta;
   if (type !== 'series' || !season || !episode) return [];
@@ -148,24 +152,31 @@ async function scrapeSorozatokNet(meta) {
     }
   }
 
-  const slug = matchedSeries?.url || normalizeTitle(meta.hungarianTitle || meta.englishTitle).replace(/\s+/g, '-');
-  if (!slug) return [];
+  const slugCandidates = [
+    matchedSeries?.url,
+    ...titles.map(title => normalizeTitle(title).replace(/\s+/g, '-'))
+  ].filter(Boolean);
+  const uniqueSlugs = [...new Set(slugCandidates)];
+  if (!uniqueSlugs.length) return [];
 
-  const seriesUrl = `https://sorozatok.net/${slug}-online`;
   let seriesHtml = null;
-  const cachedPage = seriesPageCache.get(seriesUrl);
-  if (cachedPage && Date.now() - cachedPage.ts < PAGE_CACHE_TTL_MS) {
-    seriesHtml = cachedPage.html;
-  } else {
-    const seriesRes = await cfRequest(seriesUrl, { timeoutMs: 5500 });
-    seriesHtml = seriesRes?.text || null;
-    if (seriesHtml) {
-      if (seriesPageCache.size >= MAX_PAGE_CACHE) {
-        const oldest = seriesPageCache.keys().next().value;
-        if (oldest !== undefined) seriesPageCache.delete(oldest);
+  for (const slug of uniqueSlugs) {
+    const seriesUrl = `https://sorozatok.net/${slug}-online`;
+    const cachedPage = seriesPageCache.get(seriesUrl);
+    if (cachedPage && Date.now() - cachedPage.ts < PAGE_CACHE_TTL_MS) {
+      seriesHtml = cachedPage.html;
+    } else {
+      const seriesRes = await cfRequest(seriesUrl, { timeoutMs: 5500 });
+      seriesHtml = seriesRes?.text || null;
+      if (seriesHtml) {
+        if (seriesPageCache.size >= MAX_PAGE_CACHE) {
+          const oldest = seriesPageCache.keys().next().value;
+          if (oldest !== undefined) seriesPageCache.delete(oldest);
+        }
+        seriesPageCache.set(seriesUrl, { ts: Date.now(), html: seriesHtml });
       }
-      seriesPageCache.set(seriesUrl, { ts: Date.now(), html: seriesHtml });
     }
+    if (seriesHtml) break;
   }
   if (!seriesHtml) return [];
 
