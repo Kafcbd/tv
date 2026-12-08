@@ -1,7 +1,7 @@
 const { getMediaMeta } = require('./utils/meta');
 const { rankStreams } = require('./matching');
 const { searchCatalog, getMeta, HUNGARIAN_CLASSIC_SERIES_IDS } = require('./catalog');
-const { CATALOG_DEFINITIONS, getEnabledManifestCatalogs } = require('./catalogs');
+const { CATALOG_DEFINITIONS, getEnabledManifestCatalogs, normalizeStreamingCatalogIds } = require('./catalogs');
 const { scrapeVidea } = require('./scrapers/videa');
 const { scrapeFilminvazio } = require('./scrapers/filminvazio');
 const { scrapeIndavideo } = require('./scrapers/indavideo');
@@ -289,7 +289,7 @@ function parseConfig(configStr, query = {}) {
     if (!isNaN(t)) config.timeoutMs = t <= 60 ? t * 1000 : t;
   }
 
-  if (!configStr) return config;
+  if (!configStr) { config.catalogs = normalizeStreamingCatalogIds(config.catalogs); return config; }
   config.configSlug = String(configStr);
 
   // 1. Base64 / Base64url JSON
@@ -312,6 +312,7 @@ function parseConfig(configStr, query = {}) {
         const t = parseInt(parsed.timeout, 10);
         if (!isNaN(t)) config.timeoutMs = t <= 60 ? t * 1000 : t;
       }
+      config.catalogs = normalizeStreamingCatalogIds(config.catalogs);
       return config;
     }
   } catch (e) {}
@@ -339,6 +340,7 @@ function parseConfig(configStr, query = {}) {
     }
   }
 
+  config.catalogs = normalizeStreamingCatalogIds(config.catalogs);
   return config;
 }
 
