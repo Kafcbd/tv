@@ -7,6 +7,13 @@ for (const [type, name, id] of [
   ['series','Akció',10759],['series','Sci-Fi',10765],['series','Thriller',80],
   ['series','Vígjáték',35],['series','Dráma',18],['movie','Horror',27]
 ]) assert.equal(getTmdbGenreId(type,name),id, `${type} ${name}`);
+for (const [type, name, id] of [
+  ['movie','Akció',28],['movie','Sci-Fi',878],['movie','Fantasy',14],['movie','Thriller',53],
+  ['movie','Horror',27],['movie','Vígjáték',35],['movie','Animáció',16],['movie','Családi',10751],
+  ['series','Akció',10759],['series','Sci-Fi',10765],['series','Fantasy',10765],['series','Thriller',80],
+  ['series','Horror',10765],['series','Vígjáték',35],['series','Animáció',16],['series','Családi',10751]
+]) assert.equal(getTmdbGenreId(type,name),id, `stream genre ${type} ${name}`);
+
 const catalogs = getEnabledManifestCatalogs();
 const searchable = catalogs.filter(c => c.extra?.some(e => e.name === 'search'));
 assert.equal(searchable.length,1);
