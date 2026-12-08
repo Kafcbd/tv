@@ -369,7 +369,7 @@ async function searchCatalog(type, query, catalogId = null, extra = {}) {
     }
     if (catalogId === 'hu-unified-search') {
       if (!trimmedQuery) return [];
-      return executeMultiSourceSearch('all', trimmedQuery).slice(skipNum, skipNum + 20);
+      return (await executeMultiSourceSearch('all', trimmedQuery)).slice(skipNum, skipNum + 20);
     }
 
     if (isDynamicShelf) {
