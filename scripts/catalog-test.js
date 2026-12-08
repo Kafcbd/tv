@@ -1,5 +1,5 @@
 const assert = require('node:assert/strict');
-const { getTmdbGenreId, getEnabledManifestCatalogs, STREAMING_PROVIDER_DEFINITIONS, normalizeStreamingCatalogIds, getStreamingCatalogSpec } = require('../src/catalogs');
+const { getTmdbGenreId, getEnabledManifestCatalogs, STREAMING_PROVIDER_DEFINITIONS, normalizeStreamingCatalogIds, getStreamingCatalogSpec, buildStreamingDiscoverQuery } = require('../src/catalogs');
 const { searchJobbMintAtv } = require('../src/catalog');
 for (const [type, name, id] of [
   ['movie','Akció',28],['movie','Action',28],['movie','Sci-Fi',878],
@@ -14,23 +14,67 @@ assert.equal(searchable[0].id,'hu-unified-search');
 assert.equal(searchable[0].extra.find(e => e.name === 'search').isRequired,true);
 assert.ok(catalogs.filter(c=>c.id!=='hu-unified-search').every(c=>!c.extra.some(e=>e.name==='search')));
 const streamingCatalogs = catalogs.filter(c => c.id.startsWith('hu-stream-'));
-assert.equal(STREAMING_PROVIDER_DEFINITIONS.length, 24, 'exactly 24 streaming catalog definitions');
-assert.equal(streamingCatalogs.length, 24, 'all 24 streaming catalogs enabled by default');
-for (const provider of ['netflix','max','disney','skyshowtime','prime','appletv']) {
+assert.equal(STREAMING_PROVIDER_DEFINITIONS.length, 132, 'exactly 132 streaming catalog definitions');
+assert.equal(streamingCatalogs.length, 132, 'all 132 streaming catalogs enabled by default');
+const providers = [
+  ['netflix',8],['max',1899],['disney',337],['skyshowtime',1773],['prime',119],['appletv',350]
+];
+const expectedGenres = [
+  ['action','Akció'],['scifi','Sci-Fi'],['fantasy','Fantasy'],['thriller','Thriller'],
+  ['horror','Horror'],['comedy','Vígjáték'],['animation','Animáció'],['family','Családi']
+];
+for (const [provider,providerId] of providers) {
+  const providerCatalogs = streamingCatalogs.filter(c => c.id.startsWith(`hu-stream-${provider}-`));
+  assert.equal(providerCatalogs.length,22,`${provider} must have 22 catalogs`);
   for (const [variant,type,nameSuffix] of [
-    ['popular-movies','movie','Népszerű'],
-    ['popular-series','series','Népszerű'],
-    ['new-movies','movie','Újdonságok'],
-    ['new-series','series','Újdonságok']
+    ['popular-movies','movie','Népszerű'],['popular-series','series','Népszerű'],
+    ['new-movies','movie','Újdonságok'],['new-series','series','Újdonságok'],
+    ['top-movies','movie','Top értékelésű'],['top-series','series','Top értékelésű']
   ]) {
-    const id = `hu-stream-${provider}-${variant}`;
-    const entry = streamingCatalogs.find(c => c.id === id);
-    assert.ok(entry, `missing ${id}`);
+    const id=`hu-stream-${provider}-${variant}`;
+    const entry=providerCatalogs.find(c=>c.id===id);
+    assert.ok(entry,`missing ${id}`);
     assert.equal(entry.type,type);
     assert.ok(entry.name.endsWith(nameSuffix));
-    assert.ok(entry.extra.some(extra => extra.name === 'genre'), `${id} must support genre`);
-    assert.ok(getStreamingCatalogSpec(id,type));
+    assert.ok(entry.extra.some(extra=>extra.name==='genre'));
+    assert.equal(getStreamingCatalogSpec(id,type).providerId,providerId);
   }
+  for (const [genreSlug,genreName] of expectedGenres) {
+    for (const [suffix,type] of [['movies','movie'],['series','series']]) {
+      const id=`hu-stream-${provider}-${genreSlug}-${suffix}`;
+      const entry=providerCatalogs.find(c=>c.id===id);
+      assert.ok(entry,`missing ${id}`);
+      assert.equal(entry.type,type);
+      assert.equal(entry.name,`${providers.find(p=>p[0]===provider) && ({netflix:'Netflix',max:'Max / HBO Max',disney:'Disney+',skyshowtime:'SkyShowtime',prime:'Amazon Prime Video',appletv:'Apple TV+'})[provider]} – ${genreName}`);
+      assert.equal(getStreamingCatalogSpec(id,type).genre,genreName);
+    }
+  }
+  const popularMovie=buildStreamingDiscoverQuery(`hu-stream-${provider}-popular-movies`,'movie',{today:'2026-12-08'});
+  assert.equal(popularMovie.endpoint,'discover/movie');
+  assert.equal(popularMovie.params.get('with_watch_providers'),String(providerId));
+  assert.equal(popularMovie.params.get('watch_region'),'HU');
+  assert.equal(popularMovie.params.get('language'),'hu-HU');
+  assert.equal(popularMovie.params.get('include_adult'),'false');
+  assert.equal(popularMovie.params.has('with_watch_monetization_types'),false,'monetization filter intentionally removed');
+  const popularSeries=buildStreamingDiscoverQuery(`hu-stream-${provider}-popular-series`,'series',{today:'2026-12-08'});
+  assert.equal(popularSeries.endpoint,'discover/tv');
+  assert.equal(popularSeries.params.get('vote_count.gte'),'15');
+  const topMovie=buildStreamingDiscoverQuery(`hu-stream-${provider}-top-movies`,'movie',{today:'2026-12-08'});
+  assert.equal(topMovie.params.get('sort_by'),'vote_average.desc');
+  assert.equal(topMovie.params.get('vote_count.gte'),'300');
+  const topSeries=buildStreamingDiscoverQuery(`hu-stream-${provider}-top-series`,'series',{today:'2026-12-08'});
+  assert.equal(topSeries.params.get('vote_count.gte'),'150');
+  const newMovie=buildStreamingDiscoverQuery(`hu-stream-${provider}-new-movies`,'movie',{today:'2026-12-08'});
+  assert.equal(newMovie.params.get('primary_release_date.gte'),'2026-09-09');
+  assert.equal(newMovie.params.get('primary_release_date.lte'),'2026-12-08');
+  assert.equal(newMovie.params.get('vote_count.gte'),'5');
+  const newSeries=buildStreamingDiscoverQuery(`hu-stream-${provider}-new-series`,'series',{today:'2026-12-08'});
+  assert.equal(newSeries.params.get('first_air_date.gte'),'2026-09-09');
+  assert.equal(newSeries.params.get('vote_count.gte'),'3');
+  const genreMovie=buildStreamingDiscoverQuery(`hu-stream-${provider}-action-movies`,'movie',{today:'2026-12-08'});
+  assert.equal(genreMovie.params.get('with_genres'),'28');
+  const genreSeries=buildStreamingDiscoverQuery(`hu-stream-${provider}-action-series`,'series',{today:'2026-12-08'});
+  assert.equal(genreSeries.params.get('with_genres'),'10759');
 }
 assert.deepEqual(
   normalizeStreamingCatalogIds(['hu-stream-netflix','hu-stream-appletv']),
