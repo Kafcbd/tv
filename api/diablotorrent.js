@@ -127,13 +127,15 @@ function looksLikeMediaInfo(value) {
     /^\s*Video length\s*:/im,
     /^\s*Video codec\s*:/im,
     /^\s*Resolution\s*:/im,
+    /^\s*Felbontás\s*[.:]/im,
+    /^\s*Video\s+Format\s*[.:]/im,
     /^\s*Framerate\s*:/im,
     /^\s*Audios?\s*:/im,
     /^\s*Subtitles?\s*:/im
   ];
   const matches = signals.filter((pattern) => pattern.test(text)).length;
   return matches >= 2 &&
-    /(?:^\s*Width\s*:|^\s*Height\s*:|^\s*Resolution\s*:|^\s*(?:Overall )?Bit ?rate\s*:|^\s*Framerate\s*:)/im.test(text);
+    /(?:^\s*Width\s*:|^\s*Height\s*:|^\s*Resolution\s*:|^\s*Felbontás\s*[.:]|^\s*(?:Overall )?Bit ?rate\s*:|^\s*Framerate\s*:|^\s*Video\s+Format\s*[.:])/im.test(text);
 }
 
 function normalizeNfoText(value) {
