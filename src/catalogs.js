@@ -161,6 +161,22 @@ const CATALOG_DEFINITIONS = [
     defaultEnabled: true
   },
   {
+    id: 'hu-popular-movies',
+    name: 'Népszerű filmek',
+    type: 'movie',
+    category: 'top',
+    description: 'Népszerű, már megjelent filmek a TMDB adatai alapján.',
+    defaultEnabled: true
+  },
+  {
+    id: 'hu-popular-series',
+    name: 'Népszerű sorozatok',
+    type: 'series',
+    category: 'top',
+    description: 'Népszerű, már elindult sorozatok a TMDB adatai alapján.',
+    defaultEnabled: true
+  },
+  {
     id: 'hu-cinema-movies',
     name: '🍿 Friss mozifilmek (Már elérhető szinkronnal)',
     type: 'movie',
@@ -285,9 +301,15 @@ function normalize(str) {
     .replace(/\s+/g, ' ')
     .trim();
 }
+const HUNGARIAN_GENRE_OPTIONS = [
+  'Akció', 'Kaland', 'Animáció', 'Vígjáték', 'Bűnügyi', 'Dokumentum',
+  'Dráma', 'Családi', 'Fantasy', 'Történelmi', 'Horror', 'Zenei',
+  'Rejtély', 'Romantikus', 'Sci-Fi', 'Thriller', 'Háborús', 'Western'
+];
+
 const MOVIE_GENRES = {
   action: 28, akcio: 28, adventure: 12, kaland: 12, animation: 16, animacio: 16,
-  comedy: 35, vigjatek: 35, crime: 80, bunugyi: 80, documentary: 99, dokumentumfilm: 99,
+  comedy: 35, vigjatek: 35, crime: 80, bunugyi: 80, documentary: 99, dokumentum: 99, dokumentumfilm: 99,
   drama: 18, family: 10751, csaladi: 10751, fantasy: 14, history: 36, tortenelmi: 36,
   horror: 27, music: 10402, zenei: 10402, mystery: 9648, rejtely: 9648, misztikus: 9648,
   romance: 10749, romantikus: 10749, scifi: 878, 'sci fi': 878, 'science fiction': 878,
@@ -295,13 +317,13 @@ const MOVIE_GENRES = {
   war: 10752, haborus: 10752, western: 37
 };
 const SERIES_GENRES = {
-  action: 10759, akcio: 10759, 'action adventure': 10759, 'akcio kaland': 10759,
+  action: 10759, akcio: 10759, adventure: 10759, kaland: 10759, 'action adventure': 10759, 'akcio kaland': 10759,
   animation: 16, animacio: 16, comedy: 35, vigjatek: 35, crime: 80, bunugyi: 80,
-  documentary: 99, dokumentumfilm: 99, drama: 18, family: 10751, csaladi: 10751,
-  kids: 10762, gyermek: 10762, mystery: 9648, rejtely: 9648, news: 10763, hirek: 10763,
+  documentary: 99, dokumentum: 99, dokumentumfilm: 99, drama: 18, family: 10751, csaladi: 10751,
+  kids: 10762, gyermek: 10762, history: 36, tortenelmi: 36, horror: 10765, music: 10764, zenei: 10764, romance: 10766, romantikus: 10766, mystery: 9648, rejtely: 9648, thriller: 9648, news: 10763, hirek: 10763,
   reality: 10764, valosagshow: 10764, scifi: 10765, 'sci fi': 10765,
   'science fiction': 10765, fantasy: 10765, 'sci fi fantasy': 10765,
-  soap: 10766, szappanopera: 10766, talk: 10767, 'war politics': 10768,
+  soap: 10766, szappanopera: 10766, talk: 10767, war: 10768, haborus: 10768, 'war politics': 10768,
   'haboru politika': 10768, western: 37, thriller: 80
 };
 
@@ -311,6 +333,17 @@ function getTmdbGenreId(type, genre) {
   const key = normalize(raw).replace(/\\s+/g, ' ');
   const map = type === 'series' || type === 'tv' ? SERIES_GENRES : MOVIE_GENRES;
   return map[key] || null;
+}
+
+function getHungarianTodayDate() {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Europe/Budapest',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit'
+  }).formatToParts(new Date());
+  const values = Object.fromEntries(parts.map(part => [part.type, part.value]));
+  return `${values.year}-${values.month}-${values.day}`;
 }
 
 async function fetchGenreCatalogItems(type, genre, skip = 0) {
@@ -326,7 +359,8 @@ async function fetchGenreCatalogItems(type, genre, skip = 0) {
     sort_by: 'popularity.desc',
     with_genres: String(genreId),
     page: String(page),
-    'vote_count.gte': isSeries ? '10' : '15'
+    [isSeries ? 'first_air_date.lte' : 'primary_release_date.lte']: getHungarianTodayDate(),
+    'vote_count.gte': isSeries ? '15' : '25'
   });
   try {
     const response = await fetch(`${TMDB_BASE_URL}/${endpoint}?${params.toString()}`, {
@@ -574,6 +608,24 @@ async function fetchCatalogItems(catalogId, type, { search = '', skip = 0, hostU
         break;
       }
 
+      case 'hu-popular-movies': {
+        const today = getHungarianTodayDate();
+        items = await fetchTwoTmdbPages(
+          p => `${TMDB_BASE_URL}/discover/movie?api_key=${TMDB_API_KEY}&language=hu-HU&include_adult=false&primary_release_date.lte=${today}&vote_count.gte=25&sort_by=popularity.desc&page=${p}`,
+          false
+        );
+        break;
+      }
+
+      case 'hu-popular-series': {
+        const today = getHungarianTodayDate();
+        items = await fetchTwoTmdbPages(
+          p => `${TMDB_BASE_URL}/discover/tv?api_key=${TMDB_API_KEY}&language=hu-HU&include_adult=false&first_air_date.lte=${today}&vote_count.gte=15&sort_by=popularity.desc&page=${p}`,
+          true
+        );
+        break;
+      }
+
       case 'hu-trending-series': {
         if (page === 1) {
           const verifiedRotated = await poolFor('popular-series', VERIFIED_POPULAR_SERIES_POOL, catalogId);
@@ -758,7 +810,12 @@ function getEnabledManifestCatalogs(configuredCatalogIds = null) {
     type: c.type,
     id: c.id,
     name: c.name,
-    extra: [{ name: 'skip', isRequired: false }]
+    extra: [
+      { name: 'skip', isRequired: false },
+      ...((c.category !== 'livetv' && (c.type === 'movie' || c.type === 'series'))
+        ? [{ name: 'genre', isRequired: false, options: HUNGARIAN_GENRE_OPTIONS }]
+        : [])
+    ]
   }));
   catalogs.push({
     type: 'movie',

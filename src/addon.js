@@ -58,7 +58,11 @@ const ALL_SCRAPERS = [
 
 const DEFAULT_CONFIG = {
   sources: ALL_SCRAPERS.map(s => s.id),
-  catalogs: CATALOG_DEFINITIONS.filter(c => c.defaultEnabled).map(c => c.id),
+  catalogs: [...new Set([
+    ...CATALOG_DEFINITIONS.filter(c => c.defaultEnabled).map(c => c.id),
+    'hu-popular-movies',
+    'hu-popular-series'
+  ])],
   qualities: ['1080p', '720p', '480p', '360p'],
   subtitles: true,
   maxResults: 25
