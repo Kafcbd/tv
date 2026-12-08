@@ -124,6 +124,47 @@ const VERIFIED_POPULAR_SERIES_POOL = [
 /**
  *Catalog Definitions
  */
+const STREAMING_PROVIDERS = [
+  { slug: 'netflix', name: 'Netflix', providerId: 8, legacyId: 'hu-stream-netflix' },
+  { slug: 'max', name: 'Max / HBO Max', providerId: 1899, legacyId: 'hu-stream-max' },
+  { slug: 'disney', name: 'Disney+', providerId: 337, legacyId: 'hu-stream-disney' },
+  { slug: 'skyshowtime', name: 'SkyShowtime', providerId: 1773, legacyId: 'hu-stream-skyshowtime' },
+  { slug: 'prime', name: 'Amazon Prime Video', providerId: 119, legacyId: 'hu-stream-prime' },
+  { slug: 'appletv', name: 'Apple TV+', providerId: 350, legacyId: 'hu-stream-appletv' }
+];
+
+const STREAMING_PROVIDER_DEFINITIONS = STREAMING_PROVIDERS.flatMap(provider => [
+  { id: `hu-stream-${provider.slug}-popular-movies`, name: `${provider.name} – Népszerű`, type: 'movie', category: 'stream', description: `${provider.name} magyarországi előfizetéses kínálatának népszerű filmjei.`, defaultEnabled: true },
+  { id: `hu-stream-${provider.slug}-popular-series`, name: `${provider.name} – Népszerű`, type: 'series', category: 'stream', description: `${provider.name} magyarországi előfizetéses kínálatának népszerű sorozatai.`, defaultEnabled: true },
+  { id: `hu-stream-${provider.slug}-new-movies`, name: `${provider.name} – Újdonságok`, type: 'movie', category: 'stream', description: `${provider.name} magyarországi előfizetéses kínálatának új filmjei az elmúlt 90 napból.`, defaultEnabled: true },
+  { id: `hu-stream-${provider.slug}-new-series`, name: `${provider.name} – Újdonságok`, type: 'series', category: 'stream', description: `${provider.name} magyarországi előfizetéses kínálatának új sorozatai az elmúlt 90 napból.`, defaultEnabled: true }
+]);
+
+const LEGACY_STREAMING_CATALOG_ALIASES = Object.fromEntries(
+  STREAMING_PROVIDERS.map(provider => [provider.legacyId, `hu-stream-${provider.slug}-popular-movies`])
+);
+
+const STREAMING_CATALOG_SPECS = new Map();
+for (const provider of STREAMING_PROVIDERS) {
+  for (const [variant, mediaType] of [
+    ['popular-movies', 'movie'], ['popular-series', 'series'],
+    ['new-movies', 'movie'], ['new-series', 'series']
+  ]) {
+    STREAMING_CATALOG_SPECS.set(`hu-stream-${provider.slug}-${variant}`, {
+      providerId: provider.providerId, providerName: provider.name, variant, mediaType
+    });
+  }
+  STREAMING_CATALOG_SPECS.set(provider.legacyId, {
+    providerId: provider.providerId, providerName: provider.name,
+    variant: 'popular-movies', mediaType: 'movie'
+  });
+}
+
+function normalizeStreamingCatalogIds(ids) {
+  if (!Array.isArray(ids)) return ids;
+  return [...new Set(ids.map(id => LEGACY_STREAMING_CATALOG_ALIASES[String(id).toLowerCase()] || id))];
+}
+
 const CATALOG_DEFINITIONS = [
   // 1. Live TV Catalogs (6 Categories in Popularity Order)
   ...ONLINESTREAM_CATEGORIES.map(c => ({
@@ -209,55 +250,8 @@ const CATALOG_DEFINITIONS = [
     defaultEnabled: false
   },
 
-  // 3. Streaming Provider Shelves (Flix-Catalogs style)
-  {
-    id: 'hu-stream-netflix',
-    name: '🔴 Netflix (Magyar kínálat)',
-    type: 'movie',
-    category: 'stream',
-    description: 'Népszerű magyar szinkronos filmek és saját gyártású premierek a Netflixről.',
-    defaultEnabled: true
-  },
-  {
-    id: 'hu-stream-max',
-    name: '🟣 Max / HBO Max (Magyar kínálat)',
-    type: 'movie',
-    category: 'stream',
-    description: 'A Max (HBO Max) legnézettebb szinkronos filmjei és sorozatai Magyarországon.',
-    defaultEnabled: true
-  },
-  {
-    id: 'hu-stream-disney',
-    name: '🔵 Disney+ Magyarország',
-    type: 'movie',
-    category: 'stream',
-    description: 'Disney, Marvel Studios, Star Wars és National Geographic alkotások.',
-    defaultEnabled: true
-  },
-  {
-    id: 'hu-stream-skyshowtime',
-    name: '🟡 SkyShowtime Magyarország',
-    type: 'movie',
-    category: 'stream',
-    description: 'Universal, Paramount és Showtime sikerfilmek magyar szinkronnal.',
-    defaultEnabled: true
-  },
-  {
-    id: 'hu-stream-appletv',
-    name: '⚪ Apple TV+ Magyarország',
-    type: 'movie',
-    category: 'stream',
-    description: 'Díjnyertes Apple Original filmek és sorozatok szinkronnal.',
-    defaultEnabled: false
-  },
-  {
-    id: 'hu-stream-prime',
-    name: '🔷 Amazon Prime Video',
-    type: 'movie',
-    category: 'stream',
-    description: 'Prime Video magyarországi legnézettebb alkotásai.',
-    defaultEnabled: true
-  },
+  // 3. Streaming provider catalogs: 6 providers × 4 variants.
+  ...STREAMING_PROVIDER_DEFINITIONS,
   {
     id: 'hu-onianime-continue',
     name: 'OniAnime - Folytatas',
@@ -344,6 +338,53 @@ function getHungarianTodayDate() {
   }).formatToParts(new Date());
   const values = Object.fromEntries(parts.map(part => [part.type, part.value]));
   return `${values.year}-${values.month}-${values.day}`;
+}
+
+function getStreamingCatalogSpec(catalogId, type) {
+  const spec = STREAMING_CATALOG_SPECS.get(String(catalogId || '').toLowerCase());
+  if (!spec) return null;
+  if (type && type !== spec.mediaType) return null;
+  return spec;
+}
+
+function subtractDaysFromIsoDate(isoDate, days) {
+  const date = new Date(`${isoDate}T12:00:00.000Z`);
+  date.setUTCDate(date.getUTCDate() - days);
+  return date.toISOString().slice(0, 10);
+}
+
+async function fetchStreamingCatalogItems(catalogId, type, { skip = 0, genre = '' } = {}) {
+  const spec = getStreamingCatalogSpec(catalogId, type);
+  if (!spec) return [];
+  const isSeries = spec.mediaType === 'series';
+  const today = getHungarianTodayDate();
+  const fromDate = subtractDaysFromIsoDate(today, 90);
+  const genreId = genre ? getTmdbGenreId(type, genre) : null;
+  if (genre && !genreId) return [];
+  const page = Math.floor(Math.max(0, skip) / 20) + 1;
+  const endpoint = isSeries ? 'discover/tv' : 'discover/movie';
+  const dateField = isSeries ? 'first_air_date' : 'primary_release_date';
+  const isNew = spec.variant.startsWith('new-');
+  const params = new URLSearchParams({
+    api_key: TMDB_API_KEY,
+    language: 'hu-HU',
+    watch_region: 'HU',
+    with_watch_providers: String(spec.providerId),
+    with_watch_monetization_types: 'flatrate',
+    include_adult: 'false',
+    sort_by: isNew ? `${dateField}.desc` : 'popularity.desc',
+    'vote_count.gte': isNew ? (isSeries ? '3' : '5') : (isSeries ? '15' : '25'),
+    [`${dateField}.lte`]: today,
+    page: String(page)
+  });
+  if (isNew) params.set(`${dateField}.gte`, fromDate);
+  if (genreId) params.set('with_genres', String(genreId));
+  return fetchTwoTmdbPages(
+    p => `${TMDB_BASE_URL}/${endpoint}?${params.toString().replace(/page=\\d+/, `page=${p}`)}`,
+    isSeries,
+    0,
+    isNew ? (isSeries ? 3 : 5) : (isSeries ? 15 : 25)
+  );
 }
 
 async function fetchGenreCatalogItems(type, genre, skip = 0) {
@@ -452,7 +493,7 @@ async function resolveImdbId(tmdbId, isSeries = false) {
  * Filters raw TMDB items so ONLY items with valid posters AND already-released VOD streams are included.
  * Rejects unreleased movies or brand-new theatrical movies (< 25 days old) that have 0 streams online.
  */
-function filterPlayableTmdbItems(rawResults, isSeries = false) {
+function filterPlayableTmdbItems(rawResults, isSeries = false, allowRecentDays = 25, minVotes = null) {
   if (!Array.isArray(rawResults)) return [];
 
   const todayStr = new Date().toISOString().slice(0, 10);
@@ -465,7 +506,9 @@ function filterPlayableTmdbItems(rawResults, isSeries = false) {
     const votes = item.vote_count || 0;
     const rating = item.vote_average || 0;
     if (rating <= 0) return false;
-    if (item.original_language === 'hu') {
+    if (minVotes !== null && minVotes !== undefined) {
+      if (votes < minVotes) return false;
+    } else if (item.original_language === 'hu') {
       if (votes < 3) return false;
     } else if (isSeries) {
       if (votes < 30) return false;
@@ -479,8 +522,8 @@ function filterPlayableTmdbItems(rawResults, isSeries = false) {
 /**
  * Enriches TMDB search or discover items with IMDb IDs and verified posters in concurrent batches
  */
-async function enrichTmdbItems(rawResults, isSeries = false, allowRecentDays = 25) {
-  const validRaw = filterPlayableTmdbItems(rawResults, isSeries, allowRecentDays);
+async function enrichTmdbItems(rawResults, isSeries = false, allowRecentDays = 25, minVotes = null) {
+  const validRaw = filterPlayableTmdbItems(rawResults, isSeries, allowRecentDays, minVotes);
   if (validRaw.length === 0) return [];
 
   const promises = validRaw.map(async item => {
@@ -519,10 +562,10 @@ async function enrichTmdbItems(rawResults, isSeries = false, allowRecentDays = 2
 /**
  * Fetches TMDB page fast so cold-start catalog requests complete in < 800ms on Vercel.
  */
-async function fetchTwoTmdbPages(buildUrlFn, isSeries = false, allowRecentDays = 25) {
+async function fetchTwoTmdbPages(buildUrlFn, isSeries = false, allowRecentDays = 25, minVotes = null) {
   const r1 = await fetch(buildUrlFn(1), { signal: AbortSignal.timeout(2500) }).then(r => r.json()).catch(() => ({}));
   const combined = r1.results || [];
-  return await enrichTmdbItems(combined, isSeries, allowRecentDays);
+  return await enrichTmdbItems(combined, isSeries, allowRecentDays, minVotes);
 }
 
 /**
@@ -541,7 +584,12 @@ async function poolFor(shelfId, staticPool, catalogId, minItems = 8) {
  * Fetches catalog items for a given catalog ID and options
  */
 async function fetchCatalogItems(catalogId, type, { search = '', skip = 0, hostUrl = null, genre = '' } = {}) {
-  if (genre) return fetchGenreCatalogItems(type, genre, skip);
+  if (genre) {
+    if (getStreamingCatalogSpec(catalogId, type)) {
+      return fetchStreamingCatalogItems(catalogId, type, { skip, genre });
+    }
+    return fetchGenreCatalogItems(type, genre, skip);
+  }
   // OniAnime shelves are served by their dedicated authenticated/public API router.
   if (catalogId && catalogId.startsWith('hu-onianime-')) {
     const items = await fetchOnianimeCatalogItems(catalogId, { search });
@@ -569,6 +617,7 @@ async function fetchCatalogItems(catalogId, type, { search = '', skip = 0, hostU
   }
 
   const isSeries = type === 'series' || catalogId.includes('series');
+  const streamingSpec = getStreamingCatalogSpec(catalogId, type);
   const page = Math.floor(skip / 20) + 1;
   const weekSeed = getWeeklyRotationSeed();
   const normSearch = String(search || '').trim().toLowerCase();
@@ -581,6 +630,9 @@ async function fetchCatalogItems(catalogId, type, { search = '', skip = 0, hostU
 
       // Official TMDB + Verified MédiaKlikk/Mafab catalog with guaranteed posters, VOD availability, and weekly rotation
       try {
+        if (streamingSpec) {
+          items = await fetchStreamingCatalogItems(catalogId, type, { skip });
+        } else {
         switch (catalogId) {
 
       case 'hu-trending-movies': {
@@ -730,31 +782,9 @@ async function fetchCatalogItems(catalogId, type, { search = '', skip = 0, hostU
         break;
       }
 
-      case 'hu-stream-netflix':
-      case 'hu-stream-max':
-      case 'hu-stream-disney':
-      case 'hu-stream-skyshowtime':
-      case 'hu-stream-appletv':
-      case 'hu-stream-prime': {
-        const providerMap = {
-          'hu-stream-netflix': 8,
-          'hu-stream-max': 1899,
-          'hu-stream-disney': 337,
-          'hu-stream-skyshowtime': 1773,
-          'hu-stream-appletv': 350,
-          'hu-stream-prime': 119
-        };
-        const provId = providerMap[catalogId];
-        const pool = await fetchTwoTmdbPages(
-          p => `${TMDB_BASE_URL}/discover/movie?api_key=${TMDB_API_KEY}&language=hu-HU&watch_region=HU&with_watch_providers=${provId}&vote_count.gte=150&sort_by=popularity.desc&page=${p}`,
-          false
-        );
-        items = page === 1 ? rotateWeekly(pool, catalogId, 0) : pool;
-        break;
-      }
-
           default:
             items = [];
+        }
         }
       } catch (err) {
         console.warn(`[Catalogs] Error fetching catalog ${catalogId}:`, err.message);
@@ -786,7 +816,9 @@ async function fetchCatalogItems(catalogId, type, { search = '', skip = 0, hostU
       return items;
     },
     {
-      ttlMs: (res) => (Array.isArray(res) && res.length > 0 ? CACHE_TTL_MS : CATALOG_EMPTY_TTL_MS),
+      ttlMs: (res) => (Array.isArray(res) && res.length > 0
+        ? (streamingSpec ? 6 * 60 * 60 * 1000 : CACHE_TTL_MS)
+        : CATALOG_EMPTY_TTL_MS),
       shouldCache: (res) => Array.isArray(res)
     }
   );
@@ -834,6 +866,9 @@ module.exports = {
   fetchCatalogItems,
   getTmdbGenreId,
   getEnabledManifestCatalogs,
+  getStreamingCatalogSpec,
+  normalizeStreamingCatalogIds,
+  STREAMING_PROVIDER_DEFINITIONS,
   resolveImdbId,
   getWeeklyRotationSeed,
   rotateWeekly
