@@ -620,12 +620,15 @@ async function searchJobbMintAtv(cleanQuery, type) {
         let year = '';
         let desc = `Magyar cím: ${item.title}`;
         let englishName = '';
-        let realType = type;
+        // The unified catalog searches both media types. Cinemeta metadata lookup
+        // must still use a concrete type; "all" is not a valid /meta/:type route.
+        const preferredType = type === 'all' ? 'movie' : (type || 'movie');
+        let realType = preferredType;
 
         try {
-          let cRes = await fetch(`https://v3-cinemeta.strem.io/meta/${type}/${imdbId}.json`, { signal: AbortSignal.timeout(1500) });
+          let cRes = await fetch(`https://v3-cinemeta.strem.io/meta/${preferredType}/${imdbId}.json`, { signal: AbortSignal.timeout(1500) });
           if (!cRes.ok) {
-            const altType = type === 'series' ? 'movie' : 'series';
+            const altType = preferredType === 'series' ? 'movie' : 'series';
             cRes = await fetch(`https://v3-cinemeta.strem.io/meta/${altType}/${imdbId}.json`, { signal: AbortSignal.timeout(1500) });
           }
           if (cRes.ok) {
@@ -641,7 +644,8 @@ async function searchJobbMintAtv(cleanQuery, type) {
           }
         } catch (e) {}
 
-        if (type && realType && realType !== type) return null;
+        // In unified mode keep whichever concrete type Cinemeta resolved.
+        if (type && type !== 'all' && realType && realType !== type) return null;
 
         const displayName = englishName && englishName.toLowerCase() !== item.title.toLowerCase()
           ? `${item.title} (${englishName})`
@@ -1398,6 +1402,7 @@ async function fetchMetaUncached(type, id, baseHost) {
 
 module.exports = {
   searchCatalog,
+  searchJobbMintAtv,
   getMeta,
   HUNGARIAN_CLASSIC_SERIES_IDS
 };
