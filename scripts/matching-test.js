@@ -181,6 +181,12 @@ test("A magyar felirat- és angol release-címkék megengedettek", () => {
   assert.equal(result.score, 100);
 });
 
+test("Zárójeles minőségjelölések eltűnnek a címnormalizálásból", () => {
+  for (const marker of ["(4K)", "(2160p)", "(1080p)", "(FHD)"]) {
+    assert.equal(normalizeText(`Mátrix/The Matrix/ ${marker}`), "matrix the matrix");
+  }
+});
+
 test("Perjeles magyar és angol címváltozatok egyeznek", () => {
   for (const target of ["Mátrix", "The Matrix"]) {
     const result = scoreMatch({ hungarianTitle: target }, { title: "Mátrix/The Matrix/ (4K)" });
@@ -203,4 +209,4 @@ test("A közvetlen folytatásszám továbbra sem release-metaadat", () => {
   assert.ok(result.score < 65);
 });
 
-console.log(`\nSikeres tesztek: ${passed}/21`);
+console.log(`\nSikeres tesztek: ${passed}/22`);

@@ -601,7 +601,8 @@ async function getStreams(type, rawId, config = {}) {
       });
     }
 
-    const seenUrls = new Set();
+    // Keep distinct providers and resolutions even when they reuse the same URL.
+    const seenStreamKeys = new Set();
     const uniqueStreams = [];
     const activeQualities = config.qualities || config.resolutions;
     const hasQualityFilter = Array.isArray(activeQualities) && activeQualities.length > 0 && activeQualities.length < 4;
@@ -619,7 +620,14 @@ async function getStreams(type, rawId, config = {}) {
     ];
 
     for (const s of allStreams) {
-      if (!s || !s.url || seenUrls.has(s.url)) continue;
+      if (!s || !s.url) continue;
+      const streamKey = [
+        String(s.source || '').toLowerCase(),
+        String(s.url).trim().replace(/\s+/g, '%20'),
+        Number(s.height) || 0,
+        String(s.quality || '').toLowerCase()
+      ].join('|');
+      if (seenStreamKeys.has(streamKey)) continue;
       const urlLower = String(s.url).toLowerCase();
       let parsedHost = '';
       let parsedPath = '';
@@ -641,8 +649,6 @@ async function getStreams(type, rawId, config = {}) {
       ) {
         continue;
       }
-      seenUrls.add(s.url);
-
       if (qualSet) {
         const h = s.height || 0;
         const qStr = String(s.quality || '').toLowerCase();
@@ -654,6 +660,9 @@ async function getStreams(type, rawId, config = {}) {
         if (qualSet.has('360p') && ((h > 0 && h < 480) || qStr === '360p' || nameStr.includes('360') || nameStr.includes('240'))) matches = true;
         if (!matches) continue;
       }
+
+      // Only accepted streams reserve their source/URL/resolution key.
+      seenStreamKeys.add(streamKey);
 
       const USER_UPLOAD_SOURCES = new Set(['videa', 'indavideo', 'videakid', 'onlinefilmek', 'filmvilag2', 'dmdamedia']);
       const cleanName = String(s.name || '').replace(/\s*\[⚠️\s*Év\?\]/g, '').trim();

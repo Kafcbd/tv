@@ -4,6 +4,8 @@ function normalizeText(value) {
   }
 
   return value
+    // Remove bracketed resolution labels before punctuation and slash normalization.
+    .replace(/[\[(]\s*(?:4k|8k|2160p|1080p|720p|480p|360p|240p|uhd|fhd|full\s*hd|hd|sd)\s*[\])]/gi, " ")
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase()
