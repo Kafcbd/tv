@@ -71,12 +71,16 @@ async function scrapeFilmvilag(meta) {
       if (links.length === 0) continue;
 
       const isSeries = Boolean(meta.season);
+      const qualityPriority = title => /(?:4k|2160p)/i.test(title) ? 3
+        : /(?:1080p|fhd)/i.test(title) ? 2
+        : /720p|hd/i.test(title) ? 1 : 0;
       const candidates = links
         .filter(item => {
           const cleanT = item.title.replace(/\(\s*(?:FHD|HD|SD|CAM|HUN|Sub)\s*\)/gi, '').trim();
           return isTitleMatch(hu, cleanT, meta.year, isSeries) ||
                  (meta.englishTitle && isTitleMatch(meta.englishTitle, cleanT, meta.year, isSeries));
         })
+        .sort((a, b) => qualityPriority(b.title) - qualityPriority(a.title))
         .slice(0, 4);
 
       await Promise.all(candidates.map(async (item) => {
@@ -92,7 +96,31 @@ async function scrapeFilmvilag(meta) {
             const pageCheck = checkPageMetadata(artHtml, meta);
             if (!pageCheck.match) return;
           }
-          const iframes = [...artHtml.matchAll(/<iframe[^>]+src=["']([^"']+)["']/gi)].map(m => m[1]);
+          const iframeMatches = [...artHtml.matchAll(/<iframe[^>]+src=["']([^"']+)["']/gi)];
+          let iframes = iframeMatches.map(m => m[1]);
+
+          // Season articles can contain one embed per episode. Resolve only the requested
+          // episode, preferring an explicit episode marker near the iframe and otherwise
+          // using the embed's ordinal position in the season article.
+          if (isSeries && meta.episode !== undefined && meta.episode !== null) {
+            const episodeNumber = Number(String(meta.episode).match(/\d+/)?.[0]);
+            if (Number.isInteger(episodeNumber) && episodeNumber > 0) {
+              const supported = iframeMatches.map((match, index) => ({
+                src: match[1],
+                index,
+                before: artHtml.slice(Math.max(0, match.index - 700), match.index)
+              })).filter(item => /videa\.hu|embed\.indavideo\.hu\/player\/video\/|ok\.ru/i.test(item.src));
+              const explicit = supported.find(item => {
+                const n = String(episodeNumber).padStart(2, '0');
+                const context = item.before.slice(-500);
+                return new RegExp('(?:S\\d{1,2}\\s*E|(?:episode|epiz[oó]d|r[eé]sz)\\s*[:.#-]?\\s*)0?' + episodeNumber + '(?!\\d)', 'i').test(context) ||
+                  new RegExp('(?:^|[^\\d])' + n + '\\s*\\.', 'i').test(context);
+              });
+              const selected = explicit || supported[episodeNumber - 1];
+              if (!selected) return;
+              iframes = [selected.src];
+            }
+          }
 
           for (const ifr of iframes) {
             let iframeSrc = ifr.startsWith('//') ? 'https:' + ifr : ifr;

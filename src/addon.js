@@ -494,12 +494,13 @@ async function getStreams(type, rawId, config = {}) {
 
   if (isRemoteCloudRuntime()) {
     candidateScrapers = candidateScrapers.filter(s => s.id !== 'hdmozi');
-    timeoutMs = Math.min(timeoutMs, isVercelRuntime() ? 5200 : 6500);
+    // Leave enough outer time for the 10s Filmvilág2/Sorozatok.net scraper window.
+    timeoutMs = Math.max(timeoutMs, isVercelRuntime() ? 11000 : 6500);
   }
 
   if (config.stage === 'fast') {
     candidateScrapers = candidateScrapers.filter(s => FAST_SCRAPER_IDS.has(s.id));
-    timeoutMs = Math.min(timeoutMs, 4500);
+    timeoutMs = Math.max(timeoutMs, 11000);
   }
 
   const activeScrapers = candidateScrapers.filter(s => {
