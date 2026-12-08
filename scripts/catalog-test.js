@@ -105,6 +105,48 @@ for (const legacyId of [
 
 console.log('Catalog tests passed');
 
+async function testLiveCatalogEpgEnrichment() {
+  const { enrichLiveCatalogMetas } = require('../src/live_catalog_epg');
+  const originals = [
+    { id: 'channel-1', name: 'RTL', type: 'movie', poster: 'https://img/rtl.png', background: 'https://img/bg.png' },
+    { id: 'channel-2', name: 'TV2', type: 'movie', poster: 'https://img/tv2.png', background: 'https://img/tv2-bg.png' }
+  ];
+  const started = [];
+  const enriched = await enrichLiveCatalogMetas(originals, {
+    timeoutMs: 100,
+    getChannelEpg: async name => {
+      started.push(name);
+      if (name === 'RTL') return {
+        current: { title: 'Barátok közt', startHm: '14:50', endHm: '15:25' },
+        upcoming: [{ title: 'Magnum', startHm: '15:25', endHm: '16:10' }]
+      };
+      return null;
+    },
+    formatEpgStreamBanner: epg => `📺 Most: ${epg.current.title}\n⏭️ Következő: ${epg.upcoming[0].title}`
+  });
+  assert.deepEqual(started.sort(), ['RTL', 'TV2'], 'EPG lookups run for every channel');
+  assert.equal(enriched[0].name, 'RTL • Barátok közt');
+  assert.equal(enriched[0].releaseInfo, '14:50–15:25 • Köv: Magnum');
+  assert.equal(enriched[0].description, '📺 Most: Barátok közt\n⏭️ Következő: Magnum');
+  assert.equal(enriched[0].id, originals[0].id);
+  assert.equal(enriched[0].poster, originals[0].poster);
+  assert.equal(enriched[0].background, originals[0].background);
+  assert.equal(enriched[1].name, 'TV2', 'missing EPG leaves the channel name unchanged');
+  assert.equal(enriched[1].releaseInfo, undefined);
+  assert.equal(enriched[1].description, undefined);
+
+  const startedAt = Date.now();
+  const timedOut = await enrichLiveCatalogMetas([originals[0]], {
+    timeoutMs: 30,
+    getChannelEpg: () => new Promise(() => {})
+  });
+  assert.ok(Date.now() - startedAt < 250, 'slow EPG lookup must not block catalog response');
+  assert.equal(timedOut[0].name, 'RTL');
+  console.log('Live catalog EPG enrichment tests passed');
+}
+
+
+
 async function testUnifiedSearchKeepsMovieAndSeriesResults() {
   const originalFetch = global.fetch;
   const calls = [];
@@ -162,3 +204,8 @@ testUnifiedSearchKeepsMovieAndSeriesResults()
     console.error(error);
     process.exitCode = 1;
   });
+
+testLiveCatalogEpgEnrichment().catch(error => {
+  console.error(error);
+  process.exitCode = 1;
+});

@@ -25,6 +25,7 @@ const { cfRequest } = require('./src/utils/http');
 const { generateTvPosterSvg, generateTvBackgroundSvg, generateTvLogoSvg } = require('./src/tv_graphics');
 const { searchCatalog, getMeta, HUNGARIAN_CLASSIC_SERIES_IDS } = require('./src/catalog');
 const { getWeeklyRotationSeed } = require('./src/catalogs');
+const { enrichLiveCatalogMetas } = require('./src/live_catalog_epg');
 const { getMediaMeta, generateSearchQueries, getSeriesEpisodes } = require('./src/utils/meta');
 const { getLiveHlsStream, getRewrittenMasterPlaylist } = require('./src/scrapers/mediaklikk');
 const { extractByseStreams } = require('./src/scrapers/dmdamedia');
@@ -426,6 +427,7 @@ async function handleCatalog(req, res) {
   const normSearch = String(searchQuery || '').trim().toLowerCase();
   const normGenre = String(genreQuery || '').trim().toLowerCase();
   const isStreamingCatalog = cleanId.startsWith('hu-stream-');
+  const isLiveCatalog = cleanId.startsWith('hu-live-');
   const cacheHostKey = cdnBase ? `cdn:${cdnBase}` : `host:${hostUrl}`;
   const weekSeed = getWeeklyRotationSeed();
   const respCacheKey = `${type}:${cleanId}:${skip}:${normSearch}:genre=${normGenre}:w${weekSeed}:${cacheHostKey}`;
@@ -435,23 +437,28 @@ async function handleCatalog(req, res) {
       respCacheKey,
       async () => {
         const rawMetas = await searchCatalog(type, searchQuery, cleanId, { skip, search: searchQuery, genre: genreQuery, hostUrl });
-        const metas = (rawMetas || [])
+        let metas = (rawMetas || [])
           .map(m => sanitizeMetaPreview(m, type))
-          .filter(Boolean)
-          .map(m => rewriteMetaMediaUrls(m, cdnBase));
+          .filter(Boolean);
+        if (isLiveCatalog) {
+          metas = await enrichLiveCatalogMetas(metas);
+        }
+        metas = metas.map(m => rewriteMetaMediaUrls(m, cdnBase));
         const json = JSON.stringify({ metas });
         const etag = `W/"${crypto.createHash('sha1').update(json).digest('hex').slice(0, 16)}"`;
-        const cacheControl = metas.length === 0
-          ? 'public, max-age=120, s-maxage=300'
-          : (isStreamingCatalog
-              ? 'public, max-age=21600, s-maxage=21600, stale-while-revalidate=604800'
-              : (normSearch
-                  ? 'public, max-age=1800, s-maxage=7200, stale-while-revalidate=86400'
-                  : 'public, max-age=86400, s-maxage=86400, stale-while-revalidate=604800'));
+        const cacheControl = isLiveCatalog
+          ? 'public, max-age=180, s-maxage=180, stale-while-revalidate=60'
+          : (metas.length === 0
+              ? 'public, max-age=120, s-maxage=300'
+              : (isStreamingCatalog
+                  ? 'public, max-age=21600, s-maxage=21600, stale-while-revalidate=604800'
+                  : (normSearch
+                      ? 'public, max-age=1800, s-maxage=7200, stale-while-revalidate=86400'
+                      : 'public, max-age=86400, s-maxage=86400, stale-while-revalidate=604800')));
         return { json, etag, cacheControl, count: metas.length };
       },
       {
-        ttlMs: (val) => (val?.count > 0 ? (isStreamingCatalog ? CATALOG_STREAM_CACHE_MS : (normSearch ? CATALOG_SEARCH_CACHE_MS : CATALOG_BROWSE_CACHE_MS)) : CATALOG_EMPTY_CACHE_MS),
+        ttlMs: (val) => (isLiveCatalog ? 180 * 1000 : (val?.count > 0 ? (isStreamingCatalog ? CATALOG_STREAM_CACHE_MS : (normSearch ? CATALOG_SEARCH_CACHE_MS : CATALOG_BROWSE_CACHE_MS)) : CATALOG_EMPTY_CACHE_MS)),
         shouldCache: (val) => Boolean(val && typeof val.json === 'string')
       }
     );
