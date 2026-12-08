@@ -335,6 +335,12 @@ async function extractByseStreams(embedUrl, diagnostics = null) {
         height: Number(source.height) || 720,
         url: source.url,
         mimeType: source.mime_type || '',
+        headers: source.headers && typeof source.headers === 'object'
+          ? Object.fromEntries(Object.entries(source.headers).filter(([key, value]) =>
+              /^(referer|origin|user-agent)$/i.test(key) &&
+              typeof value === 'string' && value.length <= 2048
+            ))
+          : {},
         videoTitle: video.title || 'Byse video',
         duration: Number(video.duration_seconds) || 0
       }));
@@ -345,7 +351,7 @@ async function extractByseStreams(embedUrl, diagnostics = null) {
       sourceCount: sources.length,
       qualities: sources.map(source => source.height)
     });
-    return { videoTitle: video.title || 'Byse video', duration: Number(video.duration_seconds) || 0, sources, videoCode };
+    return { videoTitle: video.title || 'Byse video', duration: Number(video.duration_seconds) || 0, sources, videoCode, embedUrl: raw };
   } catch (error) {
     diag('byse_resolver_error', { error: error?.message || String(error) });
     return null;
@@ -600,7 +606,9 @@ async function scrapeDMDAMedia(meta) {
                               code: byseData.videoCode,
                               quality: String(height),
                               base: source.url,
-                              url: source.url
+                              url: source.url,
+                              ref: byseData.embedUrl,
+                              headers: Buffer.from(JSON.stringify(source.headers || {})).toString('base64url')
                             });
                             return String(meta.hostUrl).replace(/\/+$/, '') + '/proxy/byse?' + proxyParams.toString();
                           })()

@@ -550,6 +550,7 @@ async function getStreams(type, rawId, config = {}) {
     const otherScrapers = activeScrapers.filter(s => !s.fast && s.id !== 'dmdamedia');
     const allStreams = [];
     const fastTimeoutMs = Math.min(timeoutMs, isVercelRuntime() ? 5200 : 6000);
+    const extendedFastScrapers = new Set(['filmvilag2', 'sorozatoknet']);
 
     // DMDAMedia must not depend on other providers returning zero results.
     // Run it alongside the fast providers so its source can appear even when
@@ -561,12 +562,15 @@ async function getStreams(type, rawId, config = {}) {
         ]).catch(() => [])
       : Promise.resolve([]);
 
-    const fastPromises = fastScrapers.map(scraper =>
-      Promise.race([
+    const fastPromises = fastScrapers.map(scraper => {
+      const scraperTimeoutMs = extendedFastScrapers.has(scraper.id)
+        ? Math.max(fastTimeoutMs, 10000)
+        : fastTimeoutMs;
+      return Promise.race([
         scraper.fn(meta),
-        new Promise(resolve => setTimeout(() => resolve([]), fastTimeoutMs))
-      ]).catch(() => [])
-    );
+        new Promise(resolve => setTimeout(() => resolve([]), scraperTimeoutMs))
+      ]).catch(() => []);
+    });
 
     const fastResults = await Promise.allSettled(fastPromises);
     fastResults.forEach(res => {

@@ -3,6 +3,8 @@ const cors = require('cors');
 const path = require('path');
 const fs = require('fs');
 const crypto = require('node:crypto');
+const net = require('node:net');
+const dns = require('node:dns').promises;
 const pkg = require('./package.json');
 const { createBoundedCache } = require('./src/cache');
 const {
@@ -918,6 +920,9 @@ app.all(['/proxy/hls.m3u8', '/proxy/hls'], (req, res) => {
 // 7b1. Byse HLS proxy with automatic signed-URL renewal.
 // Android requests only this addon; the addon supplies Byse browser headers,
 // rewrites every playlist URI, and refreshes expired CDN signatures on demand.
+const BYSE_CDN_APPROVAL_CACHE = new Map();
+const BYSE_PUBLIC_HOST_CACHE = new Map();
+
 app.all('/proxy/byse', async (req, res) => {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS');
@@ -926,125 +931,164 @@ app.all('/proxy/byse', async (req, res) => {
   if (req.method === 'OPTIONS') return res.status(200).end();
   if (req.method !== 'GET' && req.method !== 'HEAD') return res.status(405).send('Method Not Allowed');
 
-  const parseAllowedCdnUrl = (value) => {
-    try {
-      const parsed = new URL(String(value || ''));
-      const allowedHost = /(?:^|\.)r66nv9ed\.com$/i.test(parsed.hostname);
-      return /^https?:$/.test(parsed.protocol) && allowedHost ? parsed : null;
-    } catch {
-      return null;
-    }
-  };
-
-  let target = parseAllowedCdnUrl(req.query.url);
-  let baseUrl = parseAllowedCdnUrl(req.query.base || req.query.url);
   const videoCode = String(req.query.code || '');
   const requestedHeight = Number(req.query.quality) || 720;
-  if (!target || !baseUrl) return res.status(403).send('Invalid Byse CDN URL');
-  if (videoCode && !/^[a-z0-9_-]{4,80}$/i.test(videoCode)) {
-    return res.status(400).send('Invalid Byse video code');
+  if (!/^[a-z0-9_-]{4,80}$/i.test(videoCode)) return res.status(400).send('Invalid Byse video code');
+
+  const parseEmbed = value => {
+    try {
+      const u = new URL(String(value || ''));
+      const m = u.pathname.match(/^\/e\/([a-z0-9_-]{4,80})\/?$/i);
+      return u.protocol === 'https:' && /^byse[a-z0-9]*\.(?:com|to)$/i.test(u.hostname) &&
+        m && m[1].toLowerCase() === videoCode.toLowerCase() ? u : null;
+    } catch { return null; }
+  };
+  const parseHls = value => {
+    try {
+      const u = new URL(String(value || ''));
+      if (u.protocol !== 'https:' || u.username || u.password || (u.port && u.port !== '443') ||
+          net.isIP(u.hostname) || !/^\/hls2\//i.test(u.pathname) || /(?:^|\/)\.\.(?:\/|$)/.test(u.pathname)) return null;
+      return u;
+    } catch { return null; }
+  };
+  const publicHost = async host => {
+    const cached = BYSE_PUBLIC_HOST_CACHE.get(host);
+    if (cached && cached.until > Date.now()) return cached.ok;
+    let ok = false;
+    try {
+      const rows = await dns.lookup(host, { all: true, verbatim: true });
+      ok = rows.length > 0 && rows.every(({ address }) => {
+        if (net.isIP(address) === 4) {
+          const [a,b] = address.split('.').map(Number);
+          return !(a === 0 || a === 10 || a === 127 || a >= 224 ||
+            (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) ||
+            (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127));
+        }
+        const ip = address.toLowerCase();
+        return net.isIP(address) === 6 && ip !== '::' && ip !== '::1' &&
+          !/^f[cd]/.test(ip) && !/^fe[89ab]/.test(ip) && !ip.startsWith('ff');
+      });
+    } catch {}
+    BYSE_PUBLIC_HOST_CACHE.set(host, { ok, until: Date.now() + 300000 });
+    return ok;
+  };
+  const embed = parseEmbed(req.query.ref);
+  if (!embed) return res.status(403).send('Invalid Byse embed URL');
+
+  let approval = BYSE_CDN_APPROVAL_CACHE.get(videoCode.toLowerCase());
+  if (!approval || approval.until <= Date.now()) {
+    try {
+      const data = await extractByseStreams(embed.href);
+      const hosts = [...new Set((data?.sources || []).map(x => {
+        const u = parseHls(x.url);
+        return u ? u.hostname.toLowerCase() : null;
+      }).filter(Boolean))];
+      approval = { hosts, until: Date.now() + 300000 };
+    } catch { approval = { hosts: [], until: Date.now() + 30000 }; }
+    BYSE_CDN_APPROVAL_CACHE.set(videoCode.toLowerCase(), approval);
+    if (BYSE_CDN_APPROVAL_CACHE.size > 100) {
+      const first = BYSE_CDN_APPROVAL_CACHE.keys().next().value;
+      if (first) BYSE_CDN_APPROVAL_CACHE.delete(first);
+    }
   }
 
-  const browserUA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0.0.0 Safari/537.36';
-  const fetchUpstream = async (url) => {
-    const headers = {
-      'User-Agent': browserUA,
-      'Accept': '*/*',
-      'Referer': 'https://bysefujedu.com/',
-      'Origin': 'https://bysefujedu.com'
-    };
+  let target = parseHls(req.query.url);
+  let baseUrl = parseHls(req.query.base || req.query.url);
+  if (!target || !baseUrl || target.hostname.toLowerCase() !== baseUrl.hostname.toLowerCase() ||
+      !approval.hosts.includes(target.hostname.toLowerCase()) ||
+      !approval.hosts.includes(baseUrl.hostname.toLowerCase()) || !(await publicHost(target.hostname))) {
+    return res.status(403).send('Invalid or unapproved Byse CDN URL');
+  }
+
+  const sourceHeaders = (() => {
+    try {
+      const obj = JSON.parse(Buffer.from(String(req.query.headers || ''), 'base64url').toString('utf8'));
+      return Object.fromEntries(Object.entries(obj || {}).filter(([k,v]) =>
+        /^(referer|origin|user-agent)$/i.test(k) && typeof v === 'string' && v.length <= 2048
+      ).map(([k,v]) => [k.toLowerCase(), v]));
+    } catch { return {}; }
+  })();
+  const referer = (() => {
+    try {
+      const u = new URL(sourceHeaders.referer || embed.href);
+      const m = u.pathname.match(/^\/e\/([a-z0-9_-]{4,80})\/?$/i);
+      return u.protocol === 'https:' && /^byse[a-z0-9]*\.(?:com|to)$/i.test(u.hostname) &&
+        m && m[1].toLowerCase() === videoCode.toLowerCase() ? u.href : embed.href;
+    } catch { return embed.href; }
+  })();
+  const origin = (() => {
+    try {
+      const u = new URL(sourceHeaders.origin || new URL(referer).origin);
+      return u.origin === new URL(referer).origin ? u.origin : new URL(referer).origin;
+    } catch { return embed.origin; }
+  })();
+  const userAgent = sourceHeaders['user-agent'] ||
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0.0.0 Safari/537.36';
+  const fetchUpstream = url => {
+    const headers = { 'User-Agent': userAgent, Accept: '*/*', Referer: referer, Origin: origin };
     if (req.headers.range) headers.Range = req.headers.range;
-    return fetch(url.href, {
-      method: req.method,
-      headers,
-      redirect: 'follow',
-      signal: AbortSignal.timeout(25000)
-    });
+    return fetch(url.href, { method: req.method, headers, redirect: 'follow', signal: AbortSignal.timeout(25000) });
   };
 
   try {
     let upstream = await fetchUpstream(target);
-
-    // CDN signatures expire. On 401/403/404, re-resolve the same Byse video
-    // and quality, then replay this exact playlist/segment path with fresh auth.
-    if ([401, 403, 404, 410].includes(upstream.status) && videoCode) {
+    if ([401,403,404,410].includes(upstream.status)) {
       try {
-        const refreshed = await extractByseStreams('https://bysefujedu.com/e/' + encodeURIComponent(videoCode));
-        const freshSource = refreshed?.sources?.find(item => Number(item.height) === requestedHeight) ||
-          refreshed?.sources?.[0];
-        console.warn('[Byse HLS Proxy] renewal lookup', { videoCode, sourceCount: refreshed?.sources?.length || 0, selectedHeight: freshSource?.height || null });
-        if (freshSource?.url) {
-          const freshBase = parseAllowedCdnUrl(freshSource.url);
-          if (freshBase) {
-            const oldDirectory = baseUrl.pathname.slice(0, baseUrl.pathname.lastIndexOf('/') + 1);
-            const relativePath = target.pathname.startsWith(oldDirectory)
-              ? target.pathname.slice(oldDirectory.length)
-              : '';
-            const refreshedTarget = relativePath ? new URL(relativePath, freshBase) : new URL(freshBase.href);
-            // Relative URL resolution drops the signed query; preserve the fresh token on every segment.
-            if (relativePath) refreshedTarget.search = freshBase.search;
-            const retry = await fetchUpstream(refreshedTarget);
-            console.warn('[Byse HLS Proxy] renewal retry', { videoCode, status: retry.status, path: refreshedTarget.pathname });
-            if (retry.ok) {
-              upstream = retry;
-              target = refreshedTarget;
-              baseUrl = freshBase;
-              console.warn('[Byse HLS Proxy] refreshed expired CDN signature', { videoCode, quality: requestedHeight });
-            }
-          }
+        const fresh = await extractByseStreams(embed.href);
+        const source = fresh?.sources?.find(x => Number(x.height) === requestedHeight) || fresh?.sources?.[0];
+        const freshBase = parseHls(source?.url);
+        const freshHosts = (fresh?.sources || []).map(x => parseHls(x.url)?.hostname.toLowerCase()).filter(Boolean);
+        if (freshBase && freshHosts.includes(freshBase.hostname.toLowerCase()) && await publicHost(freshBase.hostname)) {
+          approval = { hosts: [...new Set(freshHosts)], until: Date.now() + 300000 };
+          BYSE_CDN_APPROVAL_CACHE.set(videoCode.toLowerCase(), approval);
+          const oldDir = baseUrl.pathname.slice(0, baseUrl.pathname.lastIndexOf('/') + 1);
+          const relative = target.pathname.startsWith(oldDir) ? target.pathname.slice(oldDir.length) : '';
+          const retryUrl = relative ? new URL(relative, freshBase) : new URL(freshBase.href);
+          if (relative) retryUrl.search = freshBase.search;
+          const retry = await fetchUpstream(retryUrl);
+          if (retry.ok) { upstream = retry; target = retryUrl; baseUrl = freshBase; }
         }
-      } catch (refreshError) {
-        console.warn('[Byse HLS Proxy] signature refresh failed:', refreshError?.message || String(refreshError));
-      }
+      } catch (e) { console.warn('[Byse HLS Proxy] signature refresh failed:', e?.message || String(e)); }
     }
 
     res.status(upstream.status);
-    for (const key of ['content-type', 'content-range', 'accept-ranges', 'last-modified']) {
+    for (const key of ['content-type','content-range','accept-ranges','last-modified']) {
       const value = upstream.headers.get(key);
       if (value) res.setHeader(key, value);
     }
-
-    const contentType = String(upstream.headers.get('content-type') || '').toLowerCase();
-    const isPlaylist = /mpegurl|\.m3u8/i.test(contentType) || /\.m3u8(?:$|[?#])/i.test(upstream.url || target.href);
-    if (isPlaylist && upstream.ok && req.method !== 'HEAD') {
+    const ct = String(upstream.headers.get('content-type') || '').toLowerCase();
+    const playlist = /mpegurl|\.m3u8/i.test(ct) || /\.m3u8(?:$|[?#])/i.test(upstream.url || target.href);
+    if (playlist && upstream.ok && req.method !== 'HEAD') {
       const body = await upstream.text();
-      const playlistBase = upstream.url || target.href;
       const hostUrl = getHostUrl(req).replace(/\/+$/, '');
-      const makeProxyUrl = (raw) => {
+      const rewrite = raw => {
         try {
-          const absolute = new URL(raw, playlistBase);
-          if (!/^https?:$/.test(absolute.protocol)) return raw;
+          const u = new URL(raw, upstream.url || target.href);
+          if (u.protocol !== 'https:') return raw;
           const params = new URLSearchParams({
-            code: videoCode,
-            quality: String(requestedHeight),
-            base: baseUrl.href,
-            url: absolute.href
+            code: videoCode, quality: String(requestedHeight), base: baseUrl.href, url: u.href,
+            ref: embed.href,
+            headers: Buffer.from(JSON.stringify({ referer, origin, 'user-agent': userAgent })).toString('base64url')
           });
           return hostUrl + '/proxy/byse?' + params.toString();
-        } catch {
-          return raw;
-        }
+        } catch { return raw; }
       };
       const rewritten = body.split(/\r?\n/).map(line => {
-        const trimmed = line.trim();
-        if (!trimmed) return line;
-        if (trimmed.startsWith('#')) {
-          return line.replace(/URI="([^"]+)"/g, (_match, uri) => 'URI="' + makeProxyUrl(uri) + '"');
-        }
-        return makeProxyUrl(trimmed);
+        const t = line.trim();
+        if (!t) return line;
+        return t.startsWith('#') ? line.replace(/URI="([^"]+)"/g, (_m, uri) => 'URI="' + rewrite(uri) + '"') : rewrite(t);
       }).join('\n');
-      res.setHeader('Content-Type', 'application/vnd.apple.mpegurl; charset=utf-8');
-      res.setHeader('Content-Length', Buffer.byteLength(rewritten));
+      res.setHeader('Content-Type','application/vnd.apple.mpegurl; charset=utf-8');
+      res.setHeader('Content-Length',Buffer.byteLength(rewritten));
       return res.send(rewritten);
     }
-
     if (req.method === 'HEAD' || !upstream.body) return res.end();
     const { Readable } = require('node:stream');
     return Readable.fromWeb(upstream.body).pipe(res);
-  } catch (error) {
-    console.warn('[Byse HLS Proxy] upstream request failed:', error?.message || String(error));
+  } catch (e) {
+    console.warn('[Byse HLS Proxy] upstream request failed:', e?.message || String(e));
     if (!res.headersSent) return res.status(502).send('Byse upstream request failed');
-    return res.destroy(error);
+    return res.destroy(e);
   }
 });
 

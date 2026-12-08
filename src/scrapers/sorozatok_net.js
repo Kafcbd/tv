@@ -25,7 +25,7 @@ async function getSorozatokIndex() {
   if (searchIndexCache && Date.now() - searchIndexTime < 6 * 3600 * 1000) {
     return searchIndexCache;
   }
-  const res = await cfRequest('https://sorozatok.net/api/search.json', { timeoutMs: 7000 });
+  const res = await cfRequest('https://sorozatok.net/api/search.json', { timeoutMs: 9000 });
   if (res?.status === 200 && res.text) {
     try {
       const parsed = JSON.parse(res.text);
