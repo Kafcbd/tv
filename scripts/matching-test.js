@@ -122,4 +122,63 @@ test("Rangsorolás pontszám szerint", () => {
   assert.match(results[0].name, /^\[100%\] /);
 });
 
-console.log(`\nSikeres tesztek: ${passed}/11`);
+test("Hosszú release-névben felismeri a pontos filmcímet", () => {
+  const result = scoreMatch(
+    { englishTitle: "The Matrix", year: 1999 },
+    { title: "Filmvilág2 The Matrix 1999 2160p 4K BluRay x265" }
+  );
+  assert.equal(result.score, 100);
+});
+
+test("A Matrix Reloaded nem egyezik a Matrix címmel", () => {
+  const result = scoreMatch(
+    { englishTitle: "The Matrix", year: 1999 },
+    { title: "The Matrix Reloaded 2003 1080p BluRay" }
+  );
+  assert.ok(result.score < 65);
+});
+
+test("A Matrix Revolutions nem egyezik a Matrix címmel", () => {
+  const result = scoreMatch(
+    { englishTitle: "The Matrix", year: 1999 },
+    { title: "The Matrix Revolutions 2003 1080p BluRay" }
+  );
+  assert.ok(result.score < 65);
+});
+
+test("A pontos release-cím rangsorolásnál is átmegy a küszöbön", () => {
+  const results = rankStreams(
+    { englishTitle: "The Matrix", year: 1999 },
+    [
+      { title: "Filmvilág2 The Matrix 1999 2160p 4K BluRay x265" },
+      { title: "The Matrix Reloaded 2003 1080p BluRay" },
+      { title: "The Matrix Revolutions 2003 1080p BluRay" }
+    ],
+    { minScore: 65 }
+  );
+  assert.equal(results.length, 1);
+  assert.equal(results[0].matchScore, 100);
+});
+
+test("A magyar HUN és szinkron release-címkék megengedettek", () => {
+  for (const title of [
+    "Filmvilág2 The Matrix 1999 1080p HUN",
+    "Filmvilág2 The Matrix 1999 1080p Hun Szinkron"
+  ]) {
+    const result = scoreMatch(
+      { englishTitle: "The Matrix", year: 1999 },
+      { title }
+    );
+    assert.equal(result.score, 100);
+  }
+});
+
+test("A magyar felirat- és angol release-címkék megengedettek", () => {
+  const result = scoreMatch(
+    { englishTitle: "The Matrix", year: 1999 },
+    { title: "The Matrix 1999 1080p Magyar Feliratos EngSub" }
+  );
+  assert.equal(result.score, 100);
+});
+
+console.log(`\nSikeres tesztek: ${passed}/17`);

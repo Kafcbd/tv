@@ -57,11 +57,55 @@ function cleanStreamTitle(value) {
     .trim();
 }
 
+const RELEASE_SUFFIX_TOKENS = new Set([
+  "480p", "720p", "1080p", "2160p", "4k", "8k",
+  "uhd", "hd", "fhd", "sd",
+  "bluray", "brrip", "bdrip", "webrip", "web",
+  "webdl", "hdtv", "dvdrip", "remux",
+  "x264", "x265", "h264", "h265", "hevc",
+  "aac", "ac3", "dts", "proper", "repack",
+  "extended", "unrated", "remastered",
+  "multi", "dubbed", "subbed", "hdr", "dv",
+  "10bit", "8bit",
+  "hun", "szinkron", "szinkronos", "magyar",
+  "felirat", "feliratos", "hunsub", "eng", "engsub"
+]);
+
+function hasReleaseTitleMatch(target, candidate) {
+  const targetWords = normalizeText(target).split(" ").filter(Boolean);
+  const candidateWords = normalizeText(candidate).split(" ").filter(Boolean);
+
+  if (!targetWords.length || candidateWords.length < targetWords.length) {
+    return false;
+  }
+
+  for (let start = 0; start <= candidateWords.length - targetWords.length; start++) {
+    const matches = targetWords.every(
+      (word, index) => candidateWords[start + index] === word
+    );
+    if (!matches) continue;
+
+    const suffix = candidateWords.slice(start + targetWords.length);
+    const suffixIsMetadata = suffix.every(word =>
+      /^\d{4}$/.test(word) ||
+      /^\d{3,4}p$/.test(word) ||
+      RELEASE_SUFFIX_TOKENS.has(word) ||
+      /^\d{1,2}bit$/.test(word)
+    );
+
+    if (suffixIsMetadata) return true;
+  }
+
+  return false;
+}
+
 function compareTitles(a, b) {
   const titleA = normalizeText(a);
   const titleB = normalizeText(b);
 
   if (!titleA || !titleB) return 0;
+
+  if (hasReleaseTitleMatch(a, b) || hasReleaseTitleMatch(b, a)) return 1;
 
   return Math.max(
     similarity(titleA, titleB),

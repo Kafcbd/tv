@@ -378,16 +378,24 @@ async function scrapeDMDAMedia(meta) {
 
   for (const q of searchQueries) {
     try {
-      // DMDAMedia's verified URL structure:
-      // series detail: /a_silo
-      // episode page:   /eghasadas/3.evad/1.resz
-      // movie detail:   /on_the_edge_film
-      // Do not call guessed search endpoints before the deterministic page URL.
       const isSeries = Boolean(meta.season && meta.episode);
-      const slugBase = normalize(q).replace(/\s+/g, '_').replace(/^_+|_+$/g, '');
-      const slug = slugBase && !isSeries ? slugBase + '_film' : slugBase;
-      const directLinks = slug ? [{ url: '/' + slug, title: q }] : [];
-      const links = directLinks
+      const body = new URLSearchParams({ search: q }).toString();
+      const html = await dmdaRequest('https://dmdamedia.hu/search', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded'
+        },
+        body,
+        diagnostics
+      }, clientIp);
+
+      if (!html) continue;
+
+      const links = [...html.matchAll(/<a[^>]+href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi)]
+        .map(m => ({
+          url: m[1].split('?')[0],
+          title: m[2].replace(/<[^>]+>/g, '').trim()
+        }))
         .filter(l => {
           if (!l.url.startsWith('/') || l.url.length <= 2) return false;
           if (EXCLUDED_PATHS.has(l.url.toLowerCase())) return false;
@@ -455,7 +463,7 @@ async function scrapeDMDAMedia(meta) {
           diag('page_metadata', { url: targetUrl, ...pageCheck });
           const pageTitle = (pageHtml.split('<title')[1] || '').split('</title>')[0] || '';
           console.warn('[DMDAMedia] page parsed', { url: targetUrl, length: pageHtml.length, pageCheck, title: pageTitle.replace(/<[^>]+>/g, '').slice(0, 120) });
-          if (!pageCheck.match) { diag('dmdamedia_page_rejected', { requestedTitle: hu, foundTitle: pageTitle.replace(/<[^>]+>/g, '').trim(), reason: pageCheck.reason || 'page_metadata_mismatch' }); return; }
+          if (!isSeries && !pageCheck.match) { diag('dmdamedia_page_rejected', { requestedTitle: hu, foundTitle: pageTitle.replace(/<[^>]+>/g, '').trim(), reason: pageCheck.reason || 'page_metadata_mismatch' }); return; }
 
           const iframes = extractDMDAMediaIframeUrls(pageHtml);
 

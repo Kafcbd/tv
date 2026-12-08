@@ -16,10 +16,8 @@ const { scrapeMediaKlikk, getLiveChannelStreams, LIVE_CHANNELS } = require('./sc
 const { getOnlineStreamStreams, getOnlineStreamMeta } = require('./scrapers/onlinestream');
 const { getSubtitles } = require('./subtitles');
 const { getChannelEpg, formatEpgStreamBanner } = require('./epg');
-const { scrapeNetMozi } = require('./scrapers/netmozi');
 const { scrapeVideakid } = require('./scrapers/videakid');
 const { scrapeSorozatokNet } = require('./scrapers/sorozatok_net');
-const { scrapeSorozatCC } = require('./scrapers/sorozat_cc');
 const { scrapeOnianime } = require('./scrapers/onianime');
 
 const FAST_SCRAPER_IDS = new Set([
@@ -29,14 +27,12 @@ const FAST_SCRAPER_IDS = new Set([
   'jobbmintatv',
   'filmvilag2',
   'mediaklikk',
-  'netmozi',
   'hdmozi',
   'filmezek',
   'onlinefilmek',
   'mesefilm',
   'videakid',
   'sorozatoknet',
-  'sorozatcc',
   'onlinestream',
   'onianime'
 ]);
@@ -49,14 +45,12 @@ const ALL_SCRAPERS = [
   { id: 'hdmozi', name: 'HDMozi', fn: scrapeHDMozi, fast: true },
   { id: 'filmvilag2', name: 'Filmvilág2', fn: scrapeFilmvilag, fast: true },
   { id: 'mediaklikk', name: 'MédiaKlikk', fn: scrapeMediaKlikk, fast: true },
-  { id: 'netmozi', name: 'NetMozi', fn: scrapeNetMozi, fast: true },
   { id: 'filmezek', name: 'Filmezek', fn: scrapeFilmezek, fast: true },
   { id: 'onlinefilmek', name: 'OnlineFilmek', fn: scrapeOnlineFilmek, fast: true },
   { id: 'dmdamedia', name: 'DMDAMedia', fn: scrapeDMDAMedia, fast: false },
   { id: 'mesefilm', name: 'MeseFilm', fn: scrapeMeseFilm, fast: true },
   { id: 'videakid', name: 'Videakid', fn: scrapeVideakid, fast: true },
   { id: 'sorozatoknet', name: 'Sorozatok.net', fn: scrapeSorozatokNet, fast: true },
-  { id: 'sorozatcc', name: 'Sorozat.cc', fn: scrapeSorozatCC, fast: true },
   { id: 'onianime', name: 'OniAnime', fn: scrapeOnianime, fast: true },
   { id: 'onlinestream', name: 'OnlineStream IPTV', fn: async () => [], fast: true },
   { id: 'onlinestream_local', name: 'OnlineStream Helyi TV-k', fn: async () => [], fast: true }
@@ -96,8 +90,7 @@ function isVercelRuntime() {
 function isRemoteCloudRuntime() {
   return Boolean(
     isVercelRuntime() ||
-    isRenderRuntime() ||
-    process.env.NETMOZI_REMOTE === '1'
+    isRenderRuntime()
   );
 }
 
@@ -347,7 +340,7 @@ function parseConfig(configStr, query = {}) {
 
 function getManifest(config = {}) {
   let name = 'FilmTár HU';
-  let desc = 'Magyar szinkronos filmek, sorozatok, mesék és élő TV csatornák 1080p & 720p minőségben (MédiaKlikk 490+ műsor + Élő TV, Videa, Filminvázió, Sorozat.cc, Indavideo, HDMozi, Filmvilág2, JobbMintATV, NetMozi, Filmezek, OnlineFilmek, DMDAMedia, MeseFilm, Videakid, Sorozatok.net, OniAnime).';
+  let desc = 'Magyar szinkronos filmek, sorozatok, mesék és élő TV csatornák 1080p & 720p minőségben (MédiaKlikk 490+ műsor + Élő TV, Videa, Filminvázió, Indavideo, HDMozi, Filmvilág2, JobbMintATV, Filmezek, OnlineFilmek, DMDAMedia, MeseFilm, Videakid, Sorozatok.net, OniAnime).';
 
   const badges = [];
   if (config.sources && Array.isArray(config.sources) && config.sources.length > 0 && config.sources.length < ALL_SCRAPERS.length) {
@@ -377,7 +370,6 @@ function getManifest(config = {}) {
     'onlinestream-live-',
     'mediaklikk-live-',
     'mediaklikk:',
-    'netmozi:',
     'title:'
   ];
 
@@ -396,7 +388,6 @@ function getManifest(config = {}) {
         'onlinestream-live-',
         'mediaklikk-live-',
         'mediaklikk:',
-        'netmozi:',
         'tmdb:',
         'title:',
         'anilist:',
@@ -521,11 +512,9 @@ async function getStreams(type, rawId, config = {}) {
   }
 
   const vodCacheKey = getVodCacheKey(type, id, activeScrapers, config);
-  // Sorozat.cc and DMDAMedia Byse stream URLs are signed and short-lived; never reuse cached URLs.
-  const bypassVodCache = activeScrapers.some(scraper => scraper.id === 'sorozatcc');
   const cachedEntry = VOD_STREAM_CACHE.get(vodCacheKey);
   if (cachedEntry) {
-    if (bypassVodCache || hasEphemeralDMDAMediaStream(cachedEntry.data?.streams)) {
+    if (hasEphemeralDMDAMediaStream(cachedEntry.data?.streams)) {
       VOD_STREAM_CACHE.delete(vodCacheKey);
     } else {
       const ttl = (cachedEntry.data?.streams?.length || 0) > 0 ? VOD_CACHE_TTL_MS : VOD_EMPTY_CACHE_TTL_MS;
@@ -564,7 +553,7 @@ async function getStreams(type, rawId, config = {}) {
 
     // DMDAMedia must not depend on other providers returning zero results.
     // Run it alongside the fast providers so its source can appear even when
-    // Videa/NetMozi/etc. already found playable streams.
+    // other providers already found playable streams.
     const dmdamediaPromise = dmdamediaScraper && config.stage !== 'fast'
       ? Promise.race([
           dmdamediaScraper.fn(meta),
@@ -692,10 +681,8 @@ async function getStreams(type, rawId, config = {}) {
     rankedStreams.sort((a, b) => {
       const scoreDiff = (b.matchScore || 0) - (a.matchScore || 0);
       if (scoreDiff !== 0) return scoreDiff;
-      const isPreferredA = (id.startsWith('netmozi:') && (a.source === 'netmozi' || (a.name && a.name.includes('NetMozi')))) ||
-                           (id.startsWith('mediaklikk:') && a.source === 'mediaklikk');
-      const isPreferredB = (id.startsWith('netmozi:') && (b.source === 'netmozi' || (b.name && b.name.includes('NetMozi')))) ||
-                           (id.startsWith('mediaklikk:') && b.source === 'mediaklikk');
+      const isPreferredA = id.startsWith('mediaklikk:') && a.source === 'mediaklikk';
+      const isPreferredB = id.startsWith('mediaklikk:') && b.source === 'mediaklikk';
       if (isPreferredA && !isPreferredB) return -1;
       if (isPreferredB && !isPreferredA) return 1;
 
@@ -720,8 +707,8 @@ async function getStreams(type, rawId, config = {}) {
         year: meta.year
       }
     };
-    // Do not cache short-lived signed Sorozat.cc or DMDAMedia Byse URLs.
-    if (bypassVodCache || hasEphemeralDMDAMediaStream(uniqueStreams)) {
+    // Do not cache short-lived signed DMDAMedia Byse URLs.
+    if (hasEphemeralDMDAMediaStream(uniqueStreams)) {
       VOD_STREAM_CACHE.delete(vodCacheKey);
     } else {
       setVodCacheEntry(vodCacheKey, cleanResult);
