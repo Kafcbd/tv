@@ -42,7 +42,7 @@ for (const [provider,providerId] of providers) {
     const entry=providerCatalogs.find(c=>c.id===id);
     assert.ok(entry,`missing ${id}`);
     assert.equal(entry.type,type);
-    assert.ok(entry.name.endsWith(nameSuffix));
+    assert.equal(entry.name,nameSuffix,`${id} tab label`);
     assert.ok(entry.extra.some(extra=>extra.name==='genre'));
     assert.equal(getStreamingCatalogSpec(id,type).providerId,providerId);
   }
@@ -52,7 +52,7 @@ for (const [provider,providerId] of providers) {
       const entry=providerCatalogs.find(c=>c.id===id);
       assert.ok(entry,`missing ${id}`);
       assert.equal(entry.type,type);
-      assert.equal(entry.name,`${providers.find(p=>p[0]===provider) && ({netflix:'Netflix',max:'Max / HBO Max',disney:'Disney+',skyshowtime:'SkyShowtime',prime:'Amazon Prime Video',appletv:'Apple TV+'})[provider]} – ${genreName}`);
+      assert.equal(entry.name,genreName,`${id} genre tab label`);
       assert.equal(getStreamingCatalogSpec(id,type).genre,genreName);
     }
   }
@@ -83,6 +83,13 @@ for (const [provider,providerId] of providers) {
   const genreSeries=buildStreamingDiscoverQuery(`hu-stream-${provider}-action-series`,'series',{today:'2026-12-08'});
   assert.equal(genreSeries.params.get('with_genres'),'10759');
 }
+const expectedTabNames = ['Népszerű','Újdonságok','Top értékelésű','Akció','Sci-Fi','Fantasy','Thriller','Horror','Vígjáték','Animáció','Családi'];
+for (const provider of providers.map(([slug]) => slug)) {
+  const names = streamingCatalogs.filter(c => c.id.startsWith(`hu-stream-${provider}-`)).map(c => c.name);
+  assert.equal(names.length,22);
+  assert.deepEqual([...new Set(names)], expectedTabNames, `${provider} exposes only provider-neutral tab labels`);
+}
+
 assert.deepEqual(
   normalizeStreamingCatalogIds(['hu-stream-netflix','hu-stream-appletv']),
   ['hu-stream-netflix-popular-movies','hu-stream-appletv-popular-movies']

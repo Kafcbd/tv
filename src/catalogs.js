@@ -156,7 +156,7 @@ const STREAMING_VARIANTS = [
 const STREAMING_PROVIDER_DEFINITIONS = STREAMING_PROVIDERS.flatMap(provider => [
   ...STREAMING_VARIANTS.map(item => ({
     id: `hu-stream-${provider.slug}-${item.variant}`,
-    name: `${provider.name} – ${item.name}`,
+    name: item.name,
     type: item.type,
     category: 'stream',
     description: `${provider.name} magyarországi kínálatának ${item.description}.`,
@@ -165,7 +165,7 @@ const STREAMING_PROVIDER_DEFINITIONS = STREAMING_PROVIDERS.flatMap(provider => [
   ...STREAMING_GENRES.flatMap(genre => [
     {
       id: `hu-stream-${provider.slug}-${genre.slug}-movies`,
-      name: `${provider.name} – ${genre.name}`,
+      name: genre.name,
       type: 'movie',
       category: 'stream',
       description: `${provider.name} magyarországi kínálatának ${genre.name.toLowerCase()} filmjei.`,
