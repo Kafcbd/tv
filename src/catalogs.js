@@ -16,7 +16,7 @@ const TMDB_BASE_URL = 'https://api.themoviedb.org/3';
 // Bounded in-memory catalog (24h, invalidated immediately on weekly seed rotation) and IMDb mapping (7d) caches
 const CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 const CATALOG_EMPTY_TTL_MS = 2 * 60 * 1000;
-const catalogCache = createBoundedCache({ maxEntries: 100, ttlMs: CACHE_TTL_MS });
+const catalogCache = createBoundedCache({ maxEntries: 200, ttlMs: CACHE_TTL_MS });
 const imdbIdCache = createBoundedCache({ maxEntries: 1000, ttlMs: 7 * 24 * 60 * 60 * 1000 });
 
 /**
@@ -133,11 +133,53 @@ const STREAMING_PROVIDERS = [
   { slug: 'appletv', name: 'Apple TV+', providerId: 350, legacyId: 'hu-stream-appletv' }
 ];
 
+const STREAMING_GENRES = [
+  { slug: 'action', name: 'Akció' },
+  { slug: 'scifi', name: 'Sci-Fi' },
+  { slug: 'fantasy', name: 'Fantasy' },
+  { slug: 'thriller', name: 'Thriller' },
+  { slug: 'horror', name: 'Horror' },
+  { slug: 'comedy', name: 'Vígjáték' },
+  { slug: 'animation', name: 'Animáció' },
+  { slug: 'family', name: 'Családi' }
+];
+
+const STREAMING_VARIANTS = [
+  { variant: 'popular-movies', type: 'movie', name: 'Népszerű', description: 'népszerű filmek' },
+  { variant: 'popular-series', type: 'series', name: 'Népszerű', description: 'népszerű sorozatok' },
+  { variant: 'new-movies', type: 'movie', name: 'Újdonságok', description: 'új filmek' },
+  { variant: 'new-series', type: 'series', name: 'Újdonságok', description: 'új sorozatok' },
+  { variant: 'top-movies', type: 'movie', name: 'Top értékelésű', description: 'top értékelésű filmek' },
+  { variant: 'top-series', type: 'series', name: 'Top értékelésű', description: 'top értékelésű sorozatok' }
+];
+
 const STREAMING_PROVIDER_DEFINITIONS = STREAMING_PROVIDERS.flatMap(provider => [
-  { id: `hu-stream-${provider.slug}-popular-movies`, name: `${provider.name} – Népszerű`, type: 'movie', category: 'stream', description: `${provider.name} magyarországi előfizetéses kínálatának népszerű filmjei.`, defaultEnabled: true },
-  { id: `hu-stream-${provider.slug}-popular-series`, name: `${provider.name} – Népszerű`, type: 'series', category: 'stream', description: `${provider.name} magyarországi előfizetéses kínálatának népszerű sorozatai.`, defaultEnabled: true },
-  { id: `hu-stream-${provider.slug}-new-movies`, name: `${provider.name} – Újdonságok`, type: 'movie', category: 'stream', description: `${provider.name} magyarországi előfizetéses kínálatának új filmjei az elmúlt 90 napból.`, defaultEnabled: true },
-  { id: `hu-stream-${provider.slug}-new-series`, name: `${provider.name} – Újdonságok`, type: 'series', category: 'stream', description: `${provider.name} magyarországi előfizetéses kínálatának új sorozatai az elmúlt 90 napból.`, defaultEnabled: true }
+  ...STREAMING_VARIANTS.map(item => ({
+    id: `hu-stream-${provider.slug}-${item.variant}`,
+    name: `${provider.name} – ${item.name}`,
+    type: item.type,
+    category: 'stream',
+    description: `${provider.name} magyarországi kínálatának ${item.description}.`,
+    defaultEnabled: true
+  })),
+  ...STREAMING_GENRES.flatMap(genre => [
+    {
+      id: `hu-stream-${provider.slug}-${genre.slug}-movies`,
+      name: `${provider.name} – ${genre.name}`,
+      type: 'movie',
+      category: 'stream',
+      description: `${provider.name} magyarországi kínálatának ${genre.name.toLowerCase()} filmjei.`,
+      defaultEnabled: true
+    },
+    {
+      id: `hu-stream-${provider.slug}-${genre.slug}-series`,
+      name: `${provider.name} – ${genre.name}`,
+      type: 'series',
+      category: 'stream',
+      description: `${provider.name} magyarországi kínálatának ${genre.name.toLowerCase()} sorozatai.`,
+      defaultEnabled: true
+    }
+  ])
 ]);
 
 const LEGACY_STREAMING_CATALOG_ALIASES = Object.fromEntries(
@@ -146,13 +188,19 @@ const LEGACY_STREAMING_CATALOG_ALIASES = Object.fromEntries(
 
 const STREAMING_CATALOG_SPECS = new Map();
 for (const provider of STREAMING_PROVIDERS) {
-  for (const [variant, mediaType] of [
-    ['popular-movies', 'movie'], ['popular-series', 'series'],
-    ['new-movies', 'movie'], ['new-series', 'series']
-  ]) {
-    STREAMING_CATALOG_SPECS.set(`hu-stream-${provider.slug}-${variant}`, {
-      providerId: provider.providerId, providerName: provider.name, variant, mediaType
+  for (const item of STREAMING_VARIANTS) {
+    STREAMING_CATALOG_SPECS.set(`hu-stream-${provider.slug}-${item.variant}`, {
+      providerId: provider.providerId, providerName: provider.name,
+      variant: item.variant, mediaType: item.type
     });
+  }
+  for (const genre of STREAMING_GENRES) {
+    for (const [suffix, mediaType] of [['movies', 'movie'], ['series', 'series']]) {
+      STREAMING_CATALOG_SPECS.set(`hu-stream-${provider.slug}-${genre.slug}-${suffix}`, {
+        providerId: provider.providerId, providerName: provider.name,
+        variant: `${genre.slug}-${suffix}`, mediaType, genre: genre.name
+      });
+    }
   }
   STREAMING_CATALOG_SPECS.set(provider.legacyId, {
     providerId: provider.providerId, providerName: provider.name,
@@ -353,41 +401,47 @@ function subtractDaysFromIsoDate(isoDate, days) {
   return date.toISOString().slice(0, 10);
 }
 
-async function fetchStreamingCatalogItems(catalogId, type, { skip = 0, genre = '' } = {}) {
+function buildStreamingDiscoverQuery(catalogId, type, { today = getHungarianTodayDate(), skip = 0, genre = '' } = {}) {
   const spec = getStreamingCatalogSpec(catalogId, type);
-  if (!spec) return [];
+  if (!spec) return null;
   const isSeries = spec.mediaType === 'series';
-  const today = getHungarianTodayDate();
-  const fromDate = subtractDaysFromIsoDate(today, 90);
-  const genreId = genre ? getTmdbGenreId(type, genre) : null;
-  if (genre && !genreId) return [];
-  const page = Math.floor(Math.max(0, skip) / 20) + 1;
-  const endpoint = isSeries ? 'discover/tv' : 'discover/movie';
   const dateField = isSeries ? 'first_air_date' : 'primary_release_date';
+  const page = Math.floor(Math.max(0, skip) / 20) + 1;
   const isNew = spec.variant.startsWith('new-');
+  const isTop = spec.variant.startsWith('top-');
+  const fixedGenreId = spec.genre ? getTmdbGenreId(type, spec.genre) : null;
+  const requestedGenreId = genre ? getTmdbGenreId(type, genre) : null;
+  if (genre && !requestedGenreId) return null;
+  const genreIds = [...new Set([fixedGenreId, requestedGenreId].filter(Boolean))];
   const params = new URLSearchParams({
     api_key: TMDB_API_KEY,
     language: 'hu-HU',
     watch_region: 'HU',
     with_watch_providers: String(spec.providerId),
-    with_watch_monetization_types: 'flatrate',
     include_adult: 'false',
-    sort_by: isNew ? `${dateField}.desc` : 'popularity.desc',
-    'vote_count.gte': isNew ? (isSeries ? '3' : '5') : (isSeries ? '15' : '25'),
+    sort_by: isNew ? `${dateField}.desc` : (isTop ? 'vote_average.desc' : 'popularity.desc'),
+    'vote_count.gte': isTop ? (isSeries ? '150' : '300') : (isNew ? (isSeries ? '3' : '5') : (isSeries ? '15' : '25')),
     [`${dateField}.lte`]: today,
     page: String(page)
   });
-  if (isNew) params.set(`${dateField}.gte`, fromDate);
-  if (genreId) params.set('with_genres', String(genreId));
+  if (isNew) params.set(`${dateField}.gte`, subtractDaysFromIsoDate(today, 90));
+  if (genreIds.length) params.set('with_genres', genreIds.join(','));
+  return { endpoint: isSeries ? 'discover/tv' : 'discover/movie', params, page, isSeries,
+    minVotes: isTop ? (isSeries ? 150 : 300) : (isNew ? (isSeries ? 3 : 5) : (isSeries ? 15 : 25)) };
+}
+
+async function fetchStreamingCatalogItems(catalogId, type, { skip = 0, genre = '' } = {}) {
+  const query = buildStreamingDiscoverQuery(catalogId, type, { skip, genre });
+  if (!query) return [];
   return fetchTwoTmdbPages(
     p => {
-      const pageParams = new URLSearchParams(params);
-      pageParams.set('page', String(page + p - 1));
-      return `${TMDB_BASE_URL}/${endpoint}?${pageParams.toString()}`;
+      const pageParams = new URLSearchParams(query.params);
+      pageParams.set('page', String(query.page + p - 1));
+      return `${TMDB_BASE_URL}/${query.endpoint}?${pageParams.toString()}`;
     },
-    isSeries,
+    query.isSeries,
     0,
-    isNew ? (isSeries ? 3 : 5) : (isSeries ? 15 : 25)
+    query.minVotes
   );
 }
 
@@ -588,10 +642,7 @@ async function poolFor(shelfId, staticPool, catalogId, minItems = 8) {
  * Fetches catalog items for a given catalog ID and options
  */
 async function fetchCatalogItems(catalogId, type, { search = '', skip = 0, hostUrl = null, genre = '' } = {}) {
-  if (genre) {
-    if (getStreamingCatalogSpec(catalogId, type)) {
-      return fetchStreamingCatalogItems(catalogId, type, { skip, genre });
-    }
+  if (genre && !getStreamingCatalogSpec(catalogId, type)) {
     return fetchGenreCatalogItems(type, genre, skip);
   }
   // OniAnime shelves are served by their dedicated authenticated/public API router.
@@ -635,7 +686,7 @@ async function fetchCatalogItems(catalogId, type, { search = '', skip = 0, hostU
       // Official TMDB + Verified MédiaKlikk/Mafab catalog with guaranteed posters, VOD availability, and weekly rotation
       try {
         if (streamingSpec) {
-          items = await fetchStreamingCatalogItems(catalogId, type, { skip });
+          items = await fetchStreamingCatalogItems(catalogId, type, { skip, genre });
         } else {
         switch (catalogId) {
 
@@ -871,6 +922,7 @@ module.exports = {
   getTmdbGenreId,
   getEnabledManifestCatalogs,
   getStreamingCatalogSpec,
+  buildStreamingDiscoverQuery,
   normalizeStreamingCatalogIds,
   STREAMING_PROVIDER_DEFINITIONS,
   resolveImdbId,
