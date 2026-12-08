@@ -23,5 +23,5 @@ const collection = CATALOGS.map(([id, name, type]) => ({
 }));
 
 const output = path.join(__dirname, '..', 'elotv-collection.json');
-fs.writeFileSync(output, `${JSON.stringify(collection, null, 2)}\\n`, 'utf8');
+fs.writeFileSync(output, `${JSON.stringify(collection, null, 2)}\n`, 'utf8');
 console.log(`Elkészült: ${output} (${collection.length} katalógus)`);
