@@ -1,5 +1,5 @@
 const assert = require('node:assert/strict');
-const { getTmdbGenreId, getEnabledManifestCatalogs } = require('../src/catalogs');
+const { getTmdbGenreId, getEnabledManifestCatalogs, STREAMING_PROVIDER_DEFINITIONS, normalizeStreamingCatalogIds, getStreamingCatalogSpec } = require('../src/catalogs');
 const { searchJobbMintAtv } = require('../src/catalog');
 for (const [type, name, id] of [
   ['movie','Akció',28],['movie','Action',28],['movie','Sci-Fi',878],
@@ -13,6 +13,30 @@ assert.equal(searchable.length,1);
 assert.equal(searchable[0].id,'hu-unified-search');
 assert.equal(searchable[0].extra.find(e => e.name === 'search').isRequired,true);
 assert.ok(catalogs.filter(c=>c.id!=='hu-unified-search').every(c=>!c.extra.some(e=>e.name==='search')));
+const streamingCatalogs = catalogs.filter(c => c.id.startsWith('hu-stream-'));
+assert.equal(STREAMING_PROVIDER_DEFINITIONS.length, 24, 'exactly 24 streaming catalog definitions');
+assert.equal(streamingCatalogs.length, 24, 'all 24 streaming catalogs enabled by default');
+for (const provider of ['netflix','max','disney','skyshowtime','prime','appletv']) {
+  for (const [variant,type,nameSuffix] of [
+    ['popular-movies','movie','Népszerű'],
+    ['popular-series','series','Népszerű'],
+    ['new-movies','movie','Újdonságok'],
+    ['new-series','series','Újdonságok']
+  ]) {
+    const id = `hu-stream-${provider}-${variant}`;
+    const entry = streamingCatalogs.find(c => c.id === id);
+    assert.ok(entry, `missing ${id}`);
+    assert.equal(entry.type,type);
+    assert.ok(entry.name.endsWith(nameSuffix));
+    assert.ok(entry.extra.some(extra => extra.name === 'genre'), `${id} must support genre`);
+    assert.ok(getStreamingCatalogSpec(id,type));
+  }
+}
+assert.deepEqual(
+  normalizeStreamingCatalogIds(['hu-stream-netflix','hu-stream-appletv']),
+  ['hu-stream-netflix-popular-movies','hu-stream-appletv-popular-movies']
+);
+
 console.log('Catalog tests passed');
 
 async function testUnifiedSearchKeepsMovieAndSeriesResults() {
