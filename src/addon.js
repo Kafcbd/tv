@@ -220,6 +220,14 @@ function hasEphemeralDMDAMediaStream(streams) {
   return streams.some(stream => {
     if (!stream?.url) return false;
     if (stream.source === 'sorozatcc' && String(stream.url).includes('/proxy/sorozatcc?')) return true;
+    if (stream.source === 'sorozatcc-videa') {
+      try {
+        const url = new URL(stream.url);
+        if ((url.hostname === 'videa.hu' || url.hostname.endsWith('.videa.hu')) &&
+            url.pathname.startsWith('/static/') &&
+            url.searchParams.has('md5') && url.searchParams.has('expires')) return true;
+      } catch {}
+    }
     if (stream.source !== 'dmdamedia') return false;
     try {
       const url = new URL(stream.url);
