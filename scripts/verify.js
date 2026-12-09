@@ -1,10 +1,29 @@
 const assert = require('node:assert/strict');
 const { isTitleMatch } = require('../src/scrapers/videa');
+const { decodeVoePayload, isHungarianDub } = require('../src/scrapers/sorozat_cc');
 const { extractDMDAMediaVideaCode, extractDMDAMediaIframeUrls, inspectDMDAMediaVideoTitle, formatDMDAMediaHosterStream, isSupportedDMDAMediaHosterUrl, isByseHosterUrl } = require('../src/scrapers/dmdamedia');
 const http = require('node:http');
 const app = require('../server');
 
 async function runVerification() {
+  // Sorozat.cc VOE payload decoding and strict Hungarian-dub language gate.
+  const voeJson = JSON.stringify({
+    source: 'https://ugc-cdn-caching.example.cloudwindow-route.com/engine/hls2/master.m3u8?t=1&s=2&e=14400&i=176.77',
+    title: 'deliberately misleading uploader filename'
+  });
+  const rot13 = value => value.replace(/[a-z]/gi, ch => {
+    const code = ch.charCodeAt(0);
+    return String.fromCharCode(code + (code <= 90 ? (code <= 77 ? 13 : -13) : (code <= 109 ? 13 : -13)));
+  });
+  const secondB64 = Buffer.from(voeJson, 'utf8').toString('base64');
+  const shifted = secondB64.split('').reverse().map(ch => String.fromCharCode(ch.charCodeAt(0) + 3)).join('');
+  const firstB64 = Buffer.from(shifted, 'latin1').toString('base64');
+  const obfuscated = rot13(firstB64.split('').join('~@'));
+  assert.deepEqual(decodeVoePayload(obfuscated), JSON.parse(voeJson));
+  assert.equal(isHungarianDub('Magyar szinkron'), true);
+  assert.equal(isHungarianDub('Magyar szinkronos'), true);
+  assert.equal(isHungarianDub('Magyar szinkron feliratos'), false);
+  assert.equal(isHungarianDub('Magyar felirat'), false);
   // DMDAMedia Videa iframe parsing: query parameter order must not matter.
   assert.equal(extractDMDAMediaVideaCode('https://videa.hu/player?v=oicZMWQOshjLqyAY'), 'oicZMWQOshjLqyAY');
   assert.equal(extractDMDAMediaVideaCode('https://videa.hu/player?autoplay=1&v=oicZMWQOshjLqyAY'), 'oicZMWQOshjLqyAY');
