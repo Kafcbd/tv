@@ -1,4 +1,5 @@
 const { cfRequest } = require('../utils/http');
+const { extractVideaStreams } = require('../utils/videa_indavideo');
 const crypto = require('node:crypto');
 const dns = require('node:dns').promises;
 const net = require('node:net');
@@ -980,6 +981,66 @@ async function scrapeSorozatCC(meta) {
           embedUrl: safeSourceUrl(playbackResult?.data?.embedUrl || ''),
           iframe: safeSourceUrl(playbackResult?.data?.iframe || ''),
           iframeVideo: safeSourceUrl(playbackResult?.data?.iframeVideo || '')
+        });
+
+        const availableLinks = playbackResult?.data?.availableLinks;
+        const availableLinkSummary = Array.isArray(availableLinks)
+          ? availableLinks.slice(0, 12).map(item => {
+              if (!item || typeof item !== 'object') return { value: String(item).slice(0, 100) };
+              const summary = {};
+              for (const [key, value] of Object.entries(item)) {
+                if (/url|link|embed/i.test(key) && typeof value === 'string') summary[key] = safeSourceUrl(value);
+                else if (['language', 'quality', 'storage', 'name', 'title', 'id', 'episode_id', 'video_id'].includes(key.toLowerCase())) summary[key] = String(value ?? '').slice(0, 120);
+                else if (value == null || ['string','number','boolean'].includes(typeof value)) summary[key] = String(value).slice(0, 80);
+              }
+              return summary;
+            })
+          : { type: typeof availableLinks, keys: Object.keys(availableLinks || {}).slice(0, 20) };
+        const playerUrl = String(playbackResult?.data?.iframeVideo || '');
+        const episodeLabel = String(meta.hungarianTitle || meta.englishTitle || '') + ' S' +
+          String(meta.season || 1).padStart(2, '0') + 'E' + String(meta.episode || 1).padStart(2, '0');
+        let videoaStreams = [];
+        if (/^https:\/\/(?:www\.)?videa\.hu\/player\?/i.test(playerUrl)) {
+          videoaStreams = await extractVideaStreams(playerUrl, 'Videa.hu', episodeLabel);
+        }
+        const directProbeResults = [];
+        for (const stream of videoaStreams.slice(0, 3)) {
+          const probes = [
+            { label: 'referer+ua', headers: stream.headers || {} },
+            { label: 'no-headers', headers: {} }
+          ];
+          for (const probe of probes) {
+            let status = 0, contentType = '', contentRange = '';
+            try {
+              const response = await fetch(stream.url, {
+                method: 'GET',
+                headers: { ...probe.headers, Range: 'bytes=0-0' },
+                signal: AbortSignal.timeout(6500)
+              });
+              status = response.status;
+              contentType = response.headers.get('content-type') || '';
+              contentRange = response.headers.get('content-range') || '';
+              await response.body?.cancel();
+            } catch (error) {
+              contentType = String(error?.message || error).slice(0, 120);
+            }
+            directProbeResults.push({ quality: stream.quality, label: probe.label, status, contentType, contentRange });
+          }
+        }
+        logSorozat('videa_embed_probe', {
+          iframeVideo: safeSourceUrl(playerUrl),
+          embedVideoName: String(playbackResult?.data?.embedVideoName || ''),
+          currentEmbedId: String(playbackResult?.data?.currentEmbedId || ''),
+          availableLinks: availableLinkSummary,
+          extractedCount: videoaStreams.length,
+          extracted: videoaStreams.slice(0, 8).map(stream => ({
+            name: stream.name,
+            quality: stream.quality,
+            host: (() => { try { return new URL(stream.url).hostname; } catch { return ''; } })(),
+            path: (() => { try { return new URL(stream.url).pathname; } catch { return ''; } })(),
+            headers: Object.keys(stream.headers || {})
+          })),
+          directProbeResults
         });
       } else {
         logSorozat('playback_action_not_found', {
