@@ -852,11 +852,13 @@ function isSupportedLegacySorozatRecord(record) {
 }
 
 function mapVideaStreams(videoStreams, meta, language = '') {
-  const title = meta.type === 'series'
-    ? String(meta.hungarianTitle || meta.englishTitle || 'Sorozat') +
-      ' S' + String(meta.season || 1).padStart(2, '0') +
+  // Keep the first title line identical to catalog metadata so rankStreams can
+  // match the episode; put SxxExx in the descriptive second line.
+  const title = String(meta.hungarianTitle || meta.englishTitle || (meta.type === 'series' ? 'Sorozat' : 'Film'));
+  const episodeTag = meta.type === 'series'
+    ? 'S' + String(meta.season || 1).padStart(2, '0') +
       'E' + String(meta.episode || 1).padStart(2, '0')
-    : String(meta.hungarianTitle || meta.englishTitle || 'Film');
+    : '';
   const languageLabel = String(language || '').trim() || 'Nyelv nincs megadva';
   const seen = new Set();
   return (Array.isArray(videoStreams) ? videoStreams : []).flatMap(stream => {
@@ -874,7 +876,7 @@ function mapVideaStreams(videoStreams, meta, language = '') {
     const languageKey = languageLabel.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'unknown';
     return [{
       name: '[HU] Sorozat.cc Videa ' + quality + ' • ' + languageLabel,
-      title: title + '\n🇭🇺 Sorozat.cc • Videa.hu • ' + quality + ' • ' + languageLabel,
+      title: title + (episodeTag ? '\n' + episodeTag + ' • ' : '\n') + '🇭🇺 Sorozat.cc • Videa.hu • ' + quality + ' • ' + languageLabel,
       url,
       quality,
       height,
