@@ -850,7 +850,7 @@ app.all('/proxy/sorozatcc', async (req, res) => {
           }
           try {
             const candidate = new URL(value, baseUrl);
-            if (candidate.protocol === 'https:' && isAllowedSorozatCcHost(candidate.hostname)) return candidate.href;
+            if (candidate.protocol === 'https:' && isValidSorozatCcTarget(candidate, kind)) return candidate.href;
           } catch {}
         }
         return null;
@@ -946,7 +946,7 @@ app.all('/proxy/sorozatcc', async (req, res) => {
         try {
           const absolute = new URL(raw, finalUrl).href;
           const parsed = new URL(absolute);
-          if (!isAllowedSorozatCcHost(parsed.hostname)) return value;
+          if (!isValidSorozatCcTarget(parsed, kind)) return value;
           return makeSorozatCcProxyUrl(base, absolute, requestHeaders, kind);
         } catch { return value; }
       };
