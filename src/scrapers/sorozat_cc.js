@@ -1,4 +1,5 @@
 const { cfRequest } = require('../utils/http');
+const crypto = require('node:crypto');
 
 const BASE_URL = 'https://sorozat.cc';
 const SEARCH_URL = BASE_URL + '/';
@@ -188,6 +189,7 @@ function qualityInfo(rawQuality) {
 
 function isHungarianDub(language) {
   const value = normalizeTitle(language);
+  if (!value || /felirat|feliratos|subtitle/.test(value)) return false;
   return value.includes('magyar szinkron') || value === 'szinkron magyar';
 }
 
@@ -424,6 +426,399 @@ async function resolveVidaraPage(url) {
     return fail('embed_url_or_api_processing_error');
   }
 }
+
+const SOROZATCC_RESOLVER_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131 Safari/537.36';
+
+function decodeVoePayload(encoded) {
+  let value = String(encoded || '').replace(/[a-z]/gi, ch => {
+    const code = ch.charCodeAt(0);
+    return String.fromCharCode(code + (code >= 65 && code <= 90
+      ? (code <= 77 ? 13 : -13)
+      : (code <= 109 ? 13 : -13)));
+  });
+  for (const separator of ['@
+  const sourceUrl = String(record.link || '').trim();
+  let host = '';
+  try { host = new URL(sourceUrl).hostname.toLowerCase(); } catch { return null; }
+
+  if (host === 'streamruby.com' || host.endsWith('.streamruby.com') ||
+      host === 'nuvorel.top' || host.endsWith('.nuvorel.top')) {
+    const resolved = await resolveJwPlayerPage(sourceUrl);
+    return resolved ? { ...resolved, quality: '' } : null;
+  }
+
+  if (host === 'vidmoly.biz' || host.endsWith('.vidmoly.biz') ||
+      host === 'vidmoly.me' || host.endsWith('.vidmoly.me') ||
+      host === 'vidmoly.to' || host.endsWith('.vidmoly.to')) {
+    return resolveJwPlayerPage(sourceUrl);
+  }
+
+  if (/^(?:vidara\.(?:to|so)|vidvara\.fit|vidaraa\.cc)$/.test(host) || /\.(?:vidara\.(?:to|so)|vidvara\.fit|vidaraa\.cc)$/.test(host)) {
+    return resolveVidaraPage(sourceUrl);
+  }
+
+  return null;
+}
+
+function buildStream(record, meta, resolvedSource) {
+  const info = qualityInfo(record.quality);
+  const title = meta.type === 'series'
+    ? `${meta.hungarianTitle || meta.englishTitle} S${String(meta.season || 1).padStart(2, '0')}E${String(meta.episode || 1).padStart(2, '0')}`
+    : (meta.hungarianTitle || meta.englishTitle);
+
+  const host = (() => { try { return new URL(record.link).hostname; } catch { return 'Sorozat.cc'; } })();
+  const referer = (() => { try { return new URL(record.link).origin + '/'; } catch { return BASE_URL + '/'; } })();
+  const proxyKind = resolvedSource?.proxyKind || '';
+  const playbackUrl = proxyKind
+    ? buildSorozatCcProxyUrl(meta.hostUrl, resolvedSource.url, proxyKind)
+    : resolvedSource.url;
+  if (!playbackUrl) return null;
+  return {
+    name: `[HU] Sorozat.cc ${host} ${info.quality}`,
+    title: `${title}\n🇭🇺 Sorozat.cc • ${record.quality || info.quality} • Magyar szinkron`,
+    // Existing providers keep their direct playback path. VOE HLS and Dood MP4
+    // are served through the bounded server-side Sorozat.cc proxy.
+    url: playbackUrl,
+    quality: info.quality,
+    height: info.height,
+    source: 'sorozatcc',
+    yearVerified: true,
+    behaviorHints: {
+      notWebReady: true,
+      bingeGroup: `hu-sorozatcc-${host}-${info.quality}`,
+      proxyHeaders: {
+        request: {
+          Referer: referer,
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131 Safari/537.36',
+          ...(resolvedSource?.requestHeaders || {})
+        }
+      }
+    }
+  };
+}
+
+async function scrapeSorozatCC(meta) {
+  if (!meta || !['movie', 'series'].includes(meta.type)) return [];
+  if (meta.type === 'series' && (!meta.season || !meta.episode)) return [];
+
+  const titleKey = [
+    meta.type,
+    normalizeTitle(meta.hungarianTitle || meta.englishTitle),
+    String(meta.year || ''),
+    String(meta.season || ''),
+    String(meta.episode || '')
+  ].join(':');
+  try {
+    const path = await findTitlePath(meta);
+    if (!path) return [];
+
+    let records = [];
+    let pageUrl = BASE_URL + path;
+
+    if (meta.type === 'series') {
+      const season = Number(meta.season) || 1;
+      pageUrl = `${BASE_URL}${path.replace(/\/+$/, '')}/evad/${season}`;
+      const session = await openLivewirePage(pageUrl, 'series.episode-links');
+      if (!session) return [];
+
+      const seriesId = Number(path.match(/^\/sorozat\/(\d+)/)?.[1]) || 0;
+      const buttonPattern = /wire:click="getLinks\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\)"/g;
+      let episodeId = null;
+      for (const match of session.html.matchAll(buttonPattern)) {
+        if (Number(match[1]) === Number(meta.episode) && Number(match[3]) === seriesId) {
+          episodeId = Number(match[2]);
+          break;
+        }
+      }
+      if (!episodeId || !seriesId) return [];
+
+      const result = await callLivewire(session, {}, [{
+        path: '',
+        method: 'getLinks',
+        params: [Number(meta.episode), episodeId, seriesId]
+      }]);
+      if (!result) return [];
+
+      records = collectLinkRecords(result.data.links).filter(item => isHungarianDub(item.language));
+    } else {
+      const session = await openLivewirePage(pageUrl, 'movies.movie-links');
+      if (!session) return [];
+      const result = await callLivewire(session, {}, [{
+        path: '',
+        method: 'getLinks',
+        params: []
+      }]);
+      if (!result) return [];
+      records = extractMovieRows(result.html);
+    }
+
+    const uniqueRecords = [];
+    const seen = new Set();
+    for (const record of records) {
+      const key = String(record.link || '');
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      uniqueRecords.push(record);
+    }
+
+    lastSorozatCcDebug = {
+      title: meta.hungarianTitle || meta.englishTitle || '',
+      season: meta.season || null,
+      episode: meta.episode || null,
+      collectedCount: records.length,
+      uniqueCount: uniqueRecords.length,
+      records: uniqueRecords.slice(0, 40).map(record => {
+        let hostname = '';
+        try { hostname = new URL(record.link).hostname.toLowerCase(); } catch {}
+        return { hostname, storage: String(record.storage || ''), language: String(record.language || ''), quality: String(record.quality || '') };
+      })
+    };
+
+    globalThis.__sorozatResolverDebug = [];
+    const resolved = await Promise.allSettled(uniqueRecords.slice(0, 40).map(async record => {
+      const resolvedSource = await resolveSourceUrl(record);
+      return resolvedSource?.url ? buildStream({ ...record, quality: resolvedSource.quality || record.quality }, meta, resolvedSource) : null;
+    }));
+
+    const streams = resolved
+      .filter(item => item.status === 'fulfilled' && item.value)
+      .map(item => item.value);
+
+    if (lastSorozatCcDebug) {
+      lastSorozatCcDebug.resolvedCount = streams.length;
+      lastSorozatCcDebug.streams = streams.map(stream => stream.name);
+      lastSorozatCcDebug.resolverDiagnostics = globalThis.__sorozatResolverDebug || [];
+      lastSorozatCcDebug.vidara = lastVidaraDebug;
+    }
+
+    return streams;
+  } catch {
+    return [];
+  }
+}
+
+
+async function scrapeSorozatCCEmbeds(meta) {
+  if (!meta || !['movie', 'series'].includes(meta.type)) return [];
+  if (meta.type === 'series' && (!meta.season || !meta.episode)) return [];
+
+  const path = await findTitlePath(meta);
+  if (!path) return [];
+
+  let records = [];
+  let pageUrl = BASE_URL + path;
+  if (meta.type === 'series') {
+    const season = Number(meta.season) || 1;
+    pageUrl = BASE_URL + path.replace(/\/+$/, '') + '/evad/' + season;
+    const session = await openLivewirePage(pageUrl, 'series.episode-links');
+    if (!session) return [];
+
+    const seriesId = Number(path.match(/^\/sorozat\/(\d+)/)?.[1]) || 0;
+    const buttonPattern = /wire:click="getLinks\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\)"/g;
+    let episodeId = null;
+    for (const match of session.html.matchAll(buttonPattern)) {
+      if (Number(match[1]) === Number(meta.episode) && Number(match[3]) === seriesId) {
+        episodeId = Number(match[2]);
+        break;
+      }
+    }
+    if (!episodeId || !seriesId) return [];
+
+    const result = await callLivewire(session, {}, [{
+      path: '',
+      method: 'getLinks',
+      params: [Number(meta.episode), episodeId, seriesId]
+    }]);
+    if (!result) return [];
+    records = collectLinkRecords(result.data.links).filter(item => isHungarianDub(item.language));
+  } else {
+    const session = await openLivewirePage(pageUrl, 'movies.movie-links');
+    if (!session) return [];
+    const result = await callLivewire(session, {}, [{
+      path: '',
+      method: 'getLinks',
+      params: []
+    }]);
+    if (!result) return [];
+    records = extractMovieRows(result.html);
+  }
+
+  const seen = new Set();
+  return records.filter(record => {
+    const link = String(record.link || '').trim();
+    if (!link || seen.has(link)) return false;
+    seen.add(link);
+    try {
+      const host = new URL(link).hostname.toLowerCase();
+      return host === 'streamruby.com' || host.endsWith('.streamruby.com');
+    } catch {
+      return false;
+    }
+  }).map(record => ({
+    embedUrl: String(record.link).trim(),
+    quality: String(record.quality || ''),
+    language: String(record.language || 'Magyar szinkron'),
+    storage: String(record.storage || '')
+  }));
+}
+
+module.exports = {
+  scrapeSorozatCC,
+  scrapeSorozatCCEmbeds,
+  findTitlePath,
+  resolveSourceUrl,
+  getLastSorozatCcDebug,
+  getLastVidaraDebug: () => lastVidaraDebug,
+  decodeVoePayload,
+  isHungarianDub
+};
+, '^^', '~@', '%?', '*~', '!!', '#&']) {
+    value = value.split(separator).join('_');
+  }
+  value = value.split('_').join('');
+  const first = Buffer.from(value, 'base64').toString('latin1');
+  let shifted = '';
+  for (let i = 0; i < first.length; i++) shifted += String.fromCharCode(first.charCodeAt(i) - 3);
+  const decoded = Buffer.from(shifted.split('').reverse().join(''), 'base64').toString('utf8');
+  return JSON.parse(decoded);
+}
+
+function isVoeCdnUrl(value) {
+  try {
+    const url = new URL(value);
+    const host = url.hostname.toLowerCase();
+    return url.protocol === 'https:' && !url.username && !url.password &&
+      (host === 'cloudwindow-route.com' || host.endsWith('.cloudwindow-route.com')) &&
+      url.pathname.startsWith('/engine/hls2/');
+  } catch { return false; }
+}
+
+function isDoodCdnUrl(value) {
+  try {
+    const url = new URL(value);
+    const host = url.hostname.toLowerCase();
+    return url.protocol === 'https:' && !url.username && !url.password &&
+      (host === 'cloudatacdn.com' || host.endsWith('.cloudatacdn.com')) &&
+      /[A-Za-z0-9]{10}$/.test(url.pathname) &&
+      /^[A-Za-z0-9_-]{8,100}$/.test(url.searchParams.get('token') || '') &&
+      /^\\d{13}$/.test(url.searchParams.get('expiry') || '');
+  } catch { return false; }
+}
+
+function buildSorozatCcProxyUrl(hostUrl, target, kind) {
+  const base = String(hostUrl || '').trim().replace(/\\/+$/, '');
+  if (!/^https?:\\/\\//i.test(base)) return '';
+  const params = new URLSearchParams({ url: target, kind });
+  return base + '/proxy/sorozatcc?' + params.toString();
+}
+
+async function resolveVoePage(url) {
+  try {
+    const first = await cfRequest(url, {
+      timeoutMs: 9000,
+      headers: { Referer: BASE_URL + '/', 'User-Agent': SOROZATCC_RESOLVER_UA }
+    });
+    if (!first || first.status !== 200 || !first.text) return null;
+
+    const redirectMatch = first.text.match(/(?:window\\.)?location\\.href\\s*=\\s*['"]([^'"]+)['"]/i);
+    if (!redirectMatch) return null;
+    let secondUrl;
+    try {
+      secondUrl = new URL(decodeEntities(redirectMatch[1]), first.finalUrl || url);
+    } catch { return null; }
+    if (secondUrl.protocol !== 'https:' || secondUrl.username || secondUrl.password) return null;
+
+    const second = await cfRequest(secondUrl.href, {
+      timeoutMs: 10000,
+      headers: { Referer: first.finalUrl || url, 'User-Agent': SOROZATCC_RESOLVER_UA }
+    });
+    if (!second || second.status !== 200 || !second.text) return null;
+
+    const jsonMatch = second.text.match(/<script\\b[^>]*type=['"]application\\/json['"][^>]*>([\\s\\S]*?)<\\/script>/i);
+    if (!jsonMatch) return null;
+    const payload = JSON.parse(jsonMatch[1].trim());
+    if (!Array.isArray(payload) || typeof payload[0] !== 'string') return null;
+
+    const decoded = decodeVoePayload(payload[0]);
+    const hlsUrl = String(decoded?.source || '');
+    if (!isVoeCdnUrl(hlsUrl)) return null;
+
+    return { url: hlsUrl, proxyKind: 'voe', quality: '' };
+  } catch {
+    return null;
+  }
+}
+
+async function resolveDoodPage(url) {
+  try {
+    const landing = await cfRequest(url, {
+      timeoutMs: 10000,
+      headers: { Referer: BASE_URL + '/', 'User-Agent': SOROZATCC_RESOLVER_UA }
+    });
+    if (!landing || landing.status !== 200 || !landing.text) return null;
+
+    const landingUrl = new URL(landing.finalUrl || url);
+    if (landingUrl.protocol !== 'https:' || landingUrl.hostname !== 'playmogo.com') return null;
+    const iframeMatch = landing.text.match(/<iframe\\b[^>]*\\bsrc=['"]([^'"]*\\/e\\/[^'"]+)['"]/i);
+    if (!iframeMatch) return null;
+    const iframeUrl = new URL(decodeEntities(iframeMatch[1]), landingUrl);
+    if (iframeUrl.protocol !== 'https:' || iframeUrl.hostname !== 'playmogo.com') return null;
+
+    const cookieParts = ['dref_url=https://dood.pm/'];
+    const landingCookie = landing.headers?.['set-cookie'];
+    if (landingCookie) {
+      for (const part of String(landingCookie).split(';')) {
+        if (/^[A-Za-z0-9_]+=/.test(part.trim()) && !/^dref_url=/i.test(part.trim())) cookieParts.push(part.trim());
+      }
+    }
+    const embed = await cfRequest(iframeUrl.href, {
+      timeoutMs: 10000,
+      headers: {
+        Referer: landingUrl.href,
+        Cookie: cookieParts.join('; '),
+        'User-Agent': SOROZATCC_RESOLVER_UA
+      }
+    });
+    if (!embed || embed.status !== 200 || !embed.text) return null;
+    const finalEmbedUrl = new URL(embed.finalUrl || iframeUrl.href);
+    if (finalEmbedUrl.protocol !== 'https:' || finalEmbedUrl.hostname !== 'playmogo.com') return null;
+
+    const passMatch = embed.text.match(/\\/pass_md5\\/[A-Za-z0-9-]+\\/[A-Za-z0-9_-]+/i);
+    if (!passMatch) return null;
+    const passUrl = new URL(passMatch[0], 'https://playmogo.com');
+    const token = passUrl.pathname.split('/').filter(Boolean).pop();
+    if (!token || !/^[A-Za-z0-9_-]{8,100}$/.test(token)) return null;
+
+    const pass = await cfRequest(passUrl.href, {
+      timeoutMs: 9000,
+      headers: {
+        Referer: finalEmbedUrl.href,
+        Cookie: cookieParts.join('; '),
+        'User-Agent': SOROZATCC_RESOLVER_UA,
+        'X-Requested-With': 'XMLHttpRequest',
+        Accept: '*/*'
+      }
+    });
+    if (!pass || pass.status !== 200 || !pass.text) return null;
+    const cdnBase = String(pass.text).trim();
+    let cdnBaseUrl;
+    try { cdnBaseUrl = new URL(cdnBase); } catch { return null; }
+    if (cdnBaseUrl.protocol !== 'https:' ||
+        !(cdnBaseUrl.hostname === 'cloudatacdn.com' || cdnBaseUrl.hostname.endsWith('.cloudatacdn.com'))) return null;
+
+    const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+    let randomPath = '';
+    const randomBytes = crypto.randomBytes(10);
+    for (const byte of randomBytes) randomPath += alphabet[byte % alphabet.length];
+    const expiry = String(Date.now());
+    const mp4Url = cdnBase + randomPath + '?token=' + encodeURIComponent(token) + '&expiry=' + expiry;
+    if (!isDoodCdnUrl(mp4Url)) return null;
+    return { url: mp4Url, proxyKind: 'dood', quality: '', requestHeaders: { Referer: 'https://playmogo.com/', 'User-Agent': SOROZATCC_RESOLVER_UA } };
+  } catch {
+    return null;
+  }
+}
+
 async function resolveSourceUrl(record) {
   const sourceUrl = String(record.link || '').trim();
   let host = '';
