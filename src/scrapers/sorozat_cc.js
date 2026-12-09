@@ -13,6 +13,13 @@ let lastVidaraDebug = null;
 
 function getLastSorozatCcDebug() { return lastSorozatCcDebug; }
 function logSorozat(stage, details = {}) { try { console.log('[Sorozat.cc]', JSON.stringify({ stage, ...details })); } catch {} }
+function safeSourceUrl(value) {
+  try {
+    const url = new URL(String(value || ''));
+    const query = [...url.searchParams.keys()].map(key => key + '=[redacted]').join('&');
+    return url.origin + url.pathname + (query ? '?' + query : '');
+  } catch { return ''; }
+}
 
 function decodeEntities(value) {
   return String(value || '')
@@ -499,11 +506,76 @@ async function isPublicResolverHost(hostname) {
   } catch { return false; }
 }
 
+async function fetchVoeWithValidatedRedirects(url, options = {}) {
+  let current = new URL(url);
+  const redirectTrace = [];
+  let referer = options.headers?.Referer || BASE_URL + '/';
+  for (let hop = 0; hop <= 4; hop++) {
+    if (current.protocol !== 'https:' || current.username || current.password ||
+        (current.port && current.port !== '443') || !(await isPublicResolverHost(current.hostname))) {
+      return null;
+    }
+    let response;
+    try {
+      response = await fetch(current.href, {
+        method: 'GET',
+        headers: {
+          Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+          'Accept-Language': 'hu-HU,hu;q=0.9,en-US;q=0.8,en;q=0.7',
+          'User-Agent': SOROZATCC_RESOLVER_UA,
+          Referer: referer,
+          ...options.headers
+        },
+        redirect: 'manual',
+        signal: AbortSignal.timeout(options.timeoutMs || 10000)
+      });
+    } catch { return null; }
+
+    if ([301, 302, 303, 307, 308].includes(response.status)) {
+      const location = response.headers.get('location');
+      if (!location || hop === 4) return null;
+      let next;
+      try { next = new URL(location, current); } catch { return null; }
+      redirectTrace.push({
+        status: response.status,
+        fromHost: current.hostname.toLowerCase(),
+        toHost: next.hostname.toLowerCase()
+      });
+      referer = current.href;
+      current = next;
+      continue;
+    }
+
+    let text = '';
+    try { text = await response.text(); } catch { return null; }
+    return {
+      status: response.status,
+      text,
+      finalUrl: current.href,
+      headers: Object.fromEntries(response.headers.entries()),
+      redirectTrace
+    };
+  }
+  return null;
+}
+
+function extractDoodPassPath(html) {
+  const normalized = decodeEntities(String(html || ''))
+    .replace(/\\u002f/gi, '/')
+    .replace(/\\x2f/gi, '/')
+    .replace(/\\\//g, '/')
+    .replace(/\\u003d/gi, '=')
+    .replace(/\\x3d/gi, '=');
+  const match = normalized.match(/(?:https?:\/\/playmogo\.com)?(\/pass_md5\/([A-Za-z0-9_-]{8,160})\/([A-Za-z0-9_-]{8,160}))/i);
+  if (!match) return null;
+  return { path: match[1], hash: match[2], token: match[3] };
+}
+
 async function resolveVoePage(url) {
   const startedAt = Date.now();
   let stage = 'validate';
   const fail = (reason, extra = {}) => {
-    logSorozat('resolver_failed', { host: 'voe.sx', stage, reason, ...extra, elapsedMs: Date.now() - startedAt });
+    logSorozat('resolver_failed', { host: 'voe.sx', sourceUrl: safeSourceUrl(url), stage, reason, ...extra, elapsedMs: Date.now() - startedAt });
     return null;
   };
   try {
@@ -514,10 +586,25 @@ async function resolveVoePage(url) {
     }
 
     stage = 'voe_landing';
-    const first = await cfRequest(url, {
+    let first = await cfRequest(url, {
       timeoutMs: 9000,
       headers: { Referer: BASE_URL + '/', 'User-Agent': SOROZATCC_RESOLVER_UA }
     });
+    // VOE intermittently rejects the custom TLS client used by cfRequest from Vercel.
+    // Retry once with Node's native fetch and validate every HTTPS redirect target.
+    if (!first || first.status === 403 || first.status === 429) {
+      const fallback = await fetchVoeWithValidatedRedirects(url, {
+        timeoutMs: 10000,
+        headers: { Referer: BASE_URL + '/', 'User-Agent': SOROZATCC_RESOLVER_UA }
+      });
+      if (fallback && (fallback.status === 200 || !first || fallback.status !== first.status)) first = fallback;
+      logSorozat('voe_native_fetch_fallback', {
+        sourceUrl: safeSourceUrl(url),
+        status: fallback?.status || 0,
+        finalHost: (() => { try { return new URL(fallback?.finalUrl || '').hostname; } catch { return ''; } })(),
+        bodyLength: String(fallback?.text || '').length
+      });
+    }
     if (!first) return fail('landing_request_failed');
     const firstFinal = (() => { try { return new URL(first.finalUrl || url); } catch { return null; } })();
     const firstMeta = {
@@ -596,7 +683,7 @@ async function resolveDoodPage(url) {
   let stage = 'validate';
   let sourceHost = 'dood';
   const fail = (reason, extra = {}) => {
-    logSorozat('resolver_failed', { host: sourceHost, stage, reason, ...extra, elapsedMs: Date.now() - startedAt });
+    logSorozat('resolver_failed', { host: sourceHost, sourceUrl: safeSourceUrl(url), stage, reason, ...extra, elapsedMs: Date.now() - startedAt });
     return null;
   };
   try {
@@ -665,13 +752,23 @@ async function resolveDoodPage(url) {
       return fail('final_embed_host_rejected', embedMeta);
     }
 
-    const passMatch = embed.text.match(/\/pass_md5\/[A-Za-z0-9_-]{8,160}\/([A-Za-z0-9_-]{8,160})/i);
-    if (!passMatch) return fail('pass_md5_path_missing', { finalHost: finalEmbedUrl.hostname, bodyLength: embed.text.length });
-    const token = passMatch[1];
+    const passPath = extractDoodPassPath(embed.text);
+    if (!passPath) {
+      const plain = decodeEntities(embed.text).replace(/\\\//g, '/');
+      const title = plain.match(/<title[^>]*>([\\s\\S]*?)<\\/title>/i)?.[1]?.replace(/<[^>]+>/g, ' ').trim().slice(0, 120) || '';
+      return fail('pass_md5_path_missing', {
+        status: embed.status,
+        finalHost: finalEmbedUrl.hostname,
+        bodyLength: embed.text.length,
+        title,
+        markers: ['pass_md5', 'makePlay', 'Video not found', 'video not found', 'captcha', 'cloudflare'].filter(marker => plain.toLowerCase().includes(marker.toLowerCase()))
+      });
+    }
+    const token = passPath.token;
     if (!token || !/^[A-Za-z0-9_-]{8,100}$/.test(token)) return fail('pass_md5_token_invalid');
 
     stage = 'dood_pass_md5';
-    const passUrl = new URL(passMatch[0], 'https://playmogo.com');
+    const passUrl = new URL(passPath.path, 'https://playmogo.com');
     const pass = await cfRequest(passUrl.href, {
       timeoutMs: 9000,
       headers: {
@@ -861,7 +958,14 @@ async function scrapeSorozatCC(meta) {
     };
 
     globalThis.__sorozatResolverDebug = [];
-    logSorozat('resolve_start',{recordCount:uniqueRecords.length,hosts:uniqueRecords.map(x=>{try{return new URL(x.link).hostname}catch{return 'invalid'}}),elapsedMs:Date.now()-startedAt});
+    logSorozat('resolve_start', {
+      recordCount: uniqueRecords.length,
+      sources: uniqueRecords.map(record => ({
+        host: (() => { try { return new URL(record.link).hostname; } catch { return 'invalid'; } })(),
+        url: safeSourceUrl(record.link)
+      })),
+      elapsedMs: Date.now() - startedAt
+    });
     const resolved = await Promise.allSettled(uniqueRecords.slice(0, 40).map(async record => {
       const host=(()=>{try{return new URL(record.link).hostname}catch{return 'invalid'}})(); const t=Date.now();
       const resolvedSource = await resolveSourceUrl(record);
@@ -960,5 +1064,6 @@ module.exports = {
   getLastSorozatCcDebug,
   getLastVidaraDebug: () => lastVidaraDebug,
   decodeVoePayload,
+  extractDoodPassPath,
   isHungarianDub
 };
