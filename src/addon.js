@@ -576,7 +576,9 @@ async function getStreams(type, rawId, config = {}) {
 
     const fastPromises = fastScrapers.map(scraper => {
       const scraperTimeoutMs = scraper.id === 'sorozatcc'
-        ? Math.max(fastTimeoutMs, isVercelRuntime() ? 26000 : 20000)
+        // Keep the multi-stage Livewire + embed resolver inside the Vercel
+        // function budget while allowing substantially more time than fast providers.
+        ? Math.max(fastTimeoutMs, isVercelRuntime() ? 15000 : 15000)
         : (extendedFastScrapers.has(scraper.id) ? Math.max(fastTimeoutMs, 10000) : fastTimeoutMs);
       return Promise.race([
         scraper.fn(meta),
