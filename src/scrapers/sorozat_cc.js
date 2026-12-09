@@ -500,67 +500,140 @@ async function isPublicResolverHost(hostname) {
 }
 
 async function resolveVoePage(url) {
-  const startedAt=Date.now(); let stage='validate';
+  const startedAt = Date.now();
+  let stage = 'validate';
+  const fail = (reason, extra = {}) => {
+    logSorozat('resolver_failed', { host: 'voe.sx', stage, reason, ...extra, elapsedMs: Date.now() - startedAt });
+    return null;
+  };
   try {
     const source = new URL(url);
     if (source.protocol !== 'https:' || source.username || source.password ||
-        !(source.hostname === 'voe.sx' || source.hostname.endsWith('.voe.sx'))) return null;
-    stage='voe_landing';
+        !(source.hostname === 'voe.sx' || source.hostname.endsWith('.voe.sx'))) {
+      return fail('invalid_source_url', { protocol: source.protocol, sourceHost: source.hostname });
+    }
+
+    stage = 'voe_landing';
     const first = await cfRequest(url, {
       timeoutMs: 9000,
       headers: { Referer: BASE_URL + '/', 'User-Agent': SOROZATCC_RESOLVER_UA }
     });
-    if (!first || first.status !== 200 || !first.text) return null;
+    if (!first) return fail('landing_request_failed');
+    const firstFinal = (() => { try { return new URL(first.finalUrl || url); } catch { return null; } })();
+    const firstMeta = {
+      status: first.status,
+      finalHost: firstFinal?.hostname || '',
+      bodyLength: String(first.text || '').length,
+      redirects: (first.redirectTrace || []).map(item => ({ status: item.status, fromHost: item.fromHost, toHost: item.toHost }))
+    };
+    if (first.status !== 200 || !first.text) return fail('landing_http_not_200_or_empty', firstMeta);
 
-    const redirectMatch = first.text.match(/(?:window\.)?location\.href\s*=\s*['"]([^'"]+)['"]/i);
-    if (!redirectMatch) return null;
-    let secondUrl;
-    try {
-      secondUrl = new URL(decodeEntities(redirectMatch[1]), first.finalUrl || url);
-    } catch { return null; }
+    const redirectMatch =
+      first.text.match(/(?:window|document)?\.?location(?:\.href)?\s*=\s*['"]([^'"]+)['"]/i) ||
+      first.text.match(/(?:window\.)?location\.(?:replace|assign)\s*\(\s*['"]([^'"]+)['"]/i);
+    let secondUrl = null;
+    if (redirectMatch?.[1]) {
+      try { secondUrl = new URL(decodeEntities(redirectMatch[1]), first.finalUrl || url); }
+      catch { return fail('invalid_javascript_redirect_target', firstMeta); }
+    } else if (firstFinal && firstFinal.hostname.toLowerCase() !== source.hostname.toLowerCase()) {
+      // Some VOE edges perform an HTTP redirect before serving the JSON payload.
+      secondUrl = firstFinal;
+    } else {
+      return fail('redirect_target_not_found', firstMeta);
+    }
+
+    stage = 'voe_redirect_validation';
     if (secondUrl.protocol !== 'https:' || secondUrl.username || secondUrl.password ||
-        (secondUrl.port && secondUrl.port !== '443') || !(await isPublicResolverHost(secondUrl.hostname))) return null;
+        (secondUrl.port && secondUrl.port !== '443')) {
+      return fail('redirect_target_rejected', { targetProtocol: secondUrl.protocol, targetHost: secondUrl.hostname });
+    }
+    if (!(await isPublicResolverHost(secondUrl.hostname))) {
+      return fail('redirect_host_not_public_or_dns_failed', { targetHost: secondUrl.hostname });
+    }
 
-    stage='voe_payload_page';
+    stage = 'voe_payload_page';
     const second = await cfRequest(secondUrl.href, {
       timeoutMs: 10000,
       headers: { Referer: first.finalUrl || url, 'User-Agent': SOROZATCC_RESOLVER_UA }
     });
-    if (!second || second.status !== 200 || !second.text) return null;
+    if (!second) return fail('payload_request_failed', { targetHost: secondUrl.hostname });
+    const secondFinalHost = (() => { try { return new URL(second.finalUrl || secondUrl.href).hostname; } catch { return ''; } })();
+    if (second.status !== 200 || !second.text) {
+      return fail('payload_http_not_200_or_empty', { status: second.status, finalHost: secondFinalHost, bodyLength: String(second.text || '').length });
+    }
 
-    const jsonMatch = second.text.match(/<script\b[^>]*type=['"]application\/json['"][^>]*>([\s\S]*?)<\/script>/i);
-    if (!jsonMatch) return null;
-    const payload = JSON.parse(jsonMatch[1].trim());
-    if (!Array.isArray(payload) || typeof payload[0] !== 'string') return null;
+    const jsonMatch = second.text.match(/<script\b(?=[^>]*\btype=['"]application\/json['"])[^>]*>([\s\S]*?)<\/script>/i);
+    if (!jsonMatch) return fail('application_json_script_missing', { finalHost: secondFinalHost, bodyLength: second.text.length });
+    let payload;
+    try { payload = JSON.parse(jsonMatch[1].trim()); }
+    catch (error) { return fail('application_json_parse_failed', { message: String(error?.message || error) }); }
+    if (!Array.isArray(payload) || typeof payload[0] !== 'string') {
+      return fail('application_json_payload_shape_invalid', { payloadType: Array.isArray(payload) ? typeof payload[0] : typeof payload });
+    }
 
-    stage='voe_decode';
-    const decoded = decodeVoePayload(payload[0]);
+    stage = 'voe_decode';
+    let decoded;
+    try { decoded = decodeVoePayload(payload[0]); }
+    catch (error) { return fail('payload_decode_failed', { message: String(error?.message || error) }); }
     const hlsUrl = String(decoded?.source || '');
-    if (!isVoeCdnUrl(hlsUrl)) { logSorozat('resolver_failed',{host:'voe.sx',stage,reason:'invalid_cdn_url',elapsedMs:Date.now()-startedAt}); return null; }
-    logSorozat('resolver_ok',{host:'voe.sx',kind:'voe',elapsedMs:Date.now()-startedAt});
+    if (!isVoeCdnUrl(hlsUrl)) {
+      let cdnMeta = {};
+      try {
+        const parsed = new URL(hlsUrl);
+        cdnMeta = { cdnHost: parsed.hostname, cdnPath: parsed.pathname, queryKeys: [...parsed.searchParams.keys()] };
+      } catch { cdnMeta = { cdnUrlPresent: Boolean(hlsUrl) }; }
+      return fail('invalid_cdn_url', cdnMeta);
+    }
+    logSorozat('resolver_ok', { host: 'voe.sx', kind: 'voe', cdnHost: new URL(hlsUrl).hostname, elapsedMs: Date.now() - startedAt });
     return { url: hlsUrl, proxyKind: 'voe', quality: '' };
-  } catch (error) { logSorozat('resolver_failed',{host:'voe.sx',stage,reason:String(error?.message||error),elapsedMs:Date.now()-startedAt}); return null; }
+  } catch (error) {
+    return fail('unexpected_error', { message: String(error?.message || error) });
+  }
 }
 
 async function resolveDoodPage(url) {
-  const startedAt=Date.now(); let stage='validate';
+  const startedAt = Date.now();
+  let stage = 'validate';
+  let sourceHost = 'dood';
+  const fail = (reason, extra = {}) => {
+    logSorozat('resolver_failed', { host: sourceHost, stage, reason, ...extra, elapsedMs: Date.now() - startedAt });
+    return null;
+  };
   try {
     const source = new URL(url);
+    sourceHost = source.hostname.toLowerCase();
     if (source.protocol !== 'https:' || source.username || source.password ||
-        !['dood.pm', 'dood.to'].some(domain => source.hostname === domain || source.hostname.endsWith('.' + domain))) return null;
-    stage='dood_landing';
+        !['dood.pm', 'dood.to'].some(domain => source.hostname === domain || source.hostname.endsWith('.' + domain))) {
+      return fail('invalid_source_url', { protocol: source.protocol, sourceHost });
+    }
+
+    stage = 'dood_landing';
     const landing = await cfRequest(url, {
       timeoutMs: 10000,
       headers: { Referer: BASE_URL + '/', 'User-Agent': SOROZATCC_RESOLVER_UA }
     });
-    if (!landing || landing.status !== 200 || !landing.text) return null;
+    if (!landing) return fail('landing_request_failed');
+    const landingUrl = (() => { try { return new URL(landing.finalUrl || url); } catch { return null; } })();
+    const landingMeta = {
+      status: landing.status,
+      finalHost: landingUrl?.hostname || '',
+      bodyLength: String(landing.text || '').length,
+      redirects: (landing.redirectTrace || []).map(item => ({ status: item.status, fromHost: item.fromHost, toHost: item.toHost }))
+    };
+    if (landing.status !== 200 || !landing.text) return fail('landing_http_not_200_or_empty', landingMeta);
+    const isPlaymogoHost = host => host === 'playmogo.com' || host === 'www.playmogo.com';
+    if (!landingUrl || landingUrl.protocol !== 'https:' || !isPlaymogoHost(landingUrl.hostname.toLowerCase())) {
+      return fail('landing_redirect_not_playmogo', landingMeta);
+    }
 
-    const landingUrl = new URL(landing.finalUrl || url);
-    if (landingUrl.protocol !== 'https:' || landingUrl.hostname !== 'playmogo.com') return null;
     const iframeMatch = landing.text.match(/<iframe\b[^>]*\bsrc=['"]([^'"]*\/e\/[^'"]+)['"]/i);
-    if (!iframeMatch) return null;
-    const iframeUrl = new URL(decodeEntities(iframeMatch[1]), landingUrl);
-    if (iframeUrl.protocol !== 'https:' || iframeUrl.hostname !== 'playmogo.com') return null;
+    if (!iframeMatch) return fail('landing_iframe_missing', landingMeta);
+    let iframeUrl;
+    try { iframeUrl = new URL(decodeEntities(iframeMatch[1]), landingUrl); }
+    catch { return fail('landing_iframe_url_invalid'); }
+    if (iframeUrl.protocol !== 'https:' || !isPlaymogoHost(iframeUrl.hostname.toLowerCase())) {
+      return fail('landing_iframe_host_rejected', { iframeHost: iframeUrl.hostname, protocol: iframeUrl.protocol });
+    }
 
     const cookieParts = ['dref_url=' + source.origin + '/'];
     const landingCookie = landing.headers?.['set-cookie'];
@@ -569,7 +642,8 @@ async function resolveDoodPage(url) {
         if (/^[A-Za-z0-9_]+=/.test(part.trim()) && !/^dref_url=/i.test(part.trim())) cookieParts.push(part.trim());
       }
     }
-    stage='dood_embed';
+
+    stage = 'dood_embed';
     const embed = await cfRequest(iframeUrl.href, {
       timeoutMs: 10000,
       headers: {
@@ -578,17 +652,26 @@ async function resolveDoodPage(url) {
         'User-Agent': SOROZATCC_RESOLVER_UA
       }
     });
-    if (!embed || embed.status !== 200 || !embed.text) return null;
-    const finalEmbedUrl = new URL(embed.finalUrl || iframeUrl.href);
-    if (finalEmbedUrl.protocol !== 'https:' || finalEmbedUrl.hostname !== 'playmogo.com') return null;
+    if (!embed) return fail('embed_request_failed', { iframeHost: iframeUrl.hostname });
+    const finalEmbedUrl = (() => { try { return new URL(embed.finalUrl || iframeUrl.href); } catch { return null; } })();
+    const embedMeta = {
+      status: embed.status,
+      finalHost: finalEmbedUrl?.hostname || '',
+      bodyLength: String(embed.text || '').length,
+      redirects: (embed.redirectTrace || []).map(item => ({ status: item.status, fromHost: item.fromHost, toHost: item.toHost }))
+    };
+    if (embed.status !== 200 || !embed.text) return fail('embed_http_not_200_or_empty', embedMeta);
+    if (!finalEmbedUrl || finalEmbedUrl.protocol !== 'https:' || !isPlaymogoHost(finalEmbedUrl.hostname.toLowerCase())) {
+      return fail('final_embed_host_rejected', embedMeta);
+    }
 
-    const passMatch = embed.text.match(/\/pass_md5\/[A-Za-z0-9-]+\/[A-Za-z0-9_-]+/i);
-    if (!passMatch) return null;
+    const passMatch = embed.text.match(/\/pass_md5\/[A-Za-z0-9_-]{8,160}\/([A-Za-z0-9_-]{8,160})/i);
+    if (!passMatch) return fail('pass_md5_path_missing', { finalHost: finalEmbedUrl.hostname, bodyLength: embed.text.length });
+    const token = passMatch[1];
+    if (!token || !/^[A-Za-z0-9_-]{8,100}$/.test(token)) return fail('pass_md5_token_invalid');
+
+    stage = 'dood_pass_md5';
     const passUrl = new URL(passMatch[0], 'https://playmogo.com');
-    const token = passUrl.pathname.split('/').filter(Boolean).pop();
-    if (!token || !/^[A-Za-z0-9_-]{8,100}$/.test(token)) return null;
-
-    stage='dood_pass_md5';
     const pass = await cfRequest(passUrl.href, {
       timeoutMs: 9000,
       headers: {
@@ -599,24 +682,35 @@ async function resolveDoodPage(url) {
         Accept: '*/*'
       }
     });
-    if (!pass || pass.status !== 200 || !pass.text ||
-        new URL(pass.finalUrl || passUrl.href).hostname !== 'playmogo.com') return null;
+    if (!pass) return fail('pass_md5_request_failed');
+    const passFinalHost = (() => { try { return new URL(pass.finalUrl || passUrl.href).hostname.toLowerCase(); } catch { return ''; } })();
+    if (pass.status !== 200 || !pass.text || !isPlaymogoHost(passFinalHost)) {
+      return fail('pass_md5_http_or_host_invalid', { status: pass.status, finalHost: passFinalHost, bodyLength: String(pass.text || '').length });
+    }
+
     const cdnBase = String(pass.text).trim();
     let cdnBaseUrl;
-    try { cdnBaseUrl = new URL(cdnBase); } catch { return null; }
-    if (cdnBaseUrl.protocol !== 'https:' ||
-        !(cdnBaseUrl.hostname === 'cloudatacdn.com' || cdnBaseUrl.hostname.endsWith('.cloudatacdn.com'))) return null;
+    try { cdnBaseUrl = new URL(cdnBase); }
+    catch { return fail('pass_md5_response_not_url', { responseLength: cdnBase.length }); }
+    const cdnHost = cdnBaseUrl.hostname.toLowerCase();
+    if (cdnBaseUrl.protocol !== 'https:' || cdnBaseUrl.username || cdnBaseUrl.password ||
+        (cdnBaseUrl.port && cdnBaseUrl.port !== '443') ||
+        !(cdnHost === 'cloudatacdn.com' || cdnHost.endsWith('.cloudatacdn.com'))) {
+      return fail('pass_md5_cdn_host_rejected', { cdnHost, protocol: cdnBaseUrl.protocol });
+    }
 
     const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
     let randomPath = '';
     const randomBytes = crypto.randomBytes(10);
     for (const byte of randomBytes) randomPath += alphabet[byte % alphabet.length];
     const expiry = String(Date.now());
-    const mp4Url = cdnBase + randomPath + '?token=' + encodeURIComponent(token) + '&expiry=' + expiry;
-    if (!isDoodCdnUrl(mp4Url)) return null;
-    logSorozat('resolver_ok',{host:'dood.pm',kind:'dood',elapsedMs:Date.now()-startedAt});
+    const mp4Url = cdnBase.href.replace(/\/?$/, '/') + randomPath + '?token=' + encodeURIComponent(token) + '&expiry=' + expiry;
+    if (!isDoodCdnUrl(mp4Url)) return fail('generated_cdn_url_rejected', { cdnHost, pathValid: /[A-Za-z0-9]{10}$/.test(new URL(mp4Url).pathname) });
+    logSorozat('resolver_ok', { host: sourceHost, kind: 'dood', cdnHost, elapsedMs: Date.now() - startedAt });
     return { url: mp4Url, proxyKind: 'dood', quality: '', requestHeaders: { Referer: 'https://playmogo.com/', 'User-Agent': SOROZATCC_RESOLVER_UA } };
-  } catch (error) { logSorozat('resolver_failed',{host:'dood.pm',stage,reason:String(error?.message||error),elapsedMs:Date.now()-startedAt}); return null; }
+  } catch (error) {
+    return fail('unexpected_error', { message: String(error?.message || error) });
+  }
 }
 
 async function resolveSourceUrl(record) {
