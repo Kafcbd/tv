@@ -895,7 +895,7 @@ app.all('/proxy/sorozatcc', async (req, res) => {
             const child = await fetch(childUrl, {
               method: 'GET',
               headers: childHeaders,
-              redirect: 'follow',
+              redirect: 'manual',
               signal: AbortSignal.timeout(15000)
             });
             const childFinal = new URL(child.url || childUrl);
