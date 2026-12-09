@@ -980,7 +980,9 @@ app.all('/proxy/sorozatcc', async (req, res) => {
       if (value) res.setHeader(name, value);
     }
     if (req.method === 'HEAD' || !upstream.body) return res.end();
-    return Readable.fromWeb(upstream.body).on('error', () => res.destroy()).pipe(res);
+    const bodyStream = Readable.fromWeb(upstream.body);
+    res.on('close', () => { if (!res.writableEnded) bodyStream.destroy(); });
+    return bodyStream.on('error', () => res.destroy()).pipe(res);
   } catch (error) {
     if (!res.headersSent) res.status(502).end('Sorozat.cc upstream request failed');
     else res.destroy();
