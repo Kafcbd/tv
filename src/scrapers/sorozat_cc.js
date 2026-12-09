@@ -438,7 +438,18 @@ function decodeVoePayload(encoded) {
       ? (code <= 77 ? 13 : -13)
       : (code <= 109 ? 13 : -13)));
   });
-  for (const separator of ['@
+  for (const separator of ['@$', '^^', '~@', '%?', '*~', '!!', '#&']) {
+    value = value.split(separator).join('_');
+  }
+  value = value.split('_').join('');
+  const first = Buffer.from(value, 'base64').toString('latin1');
+  let shifted = '';
+  for (let i = 0; i < first.length; i++) shifted += String.fromCharCode(first.charCodeAt(i) - 3);
+  const decoded = Buffer.from(shifted.split('').reverse().join(''), 'base64').toString('utf8');
+  return JSON.parse(decoded);
+}
+
+async function resolveSourceUrl(record) {
   const sourceUrl = String(record.link || '').trim();
   let host = '';
   try { host = new URL(sourceUrl).hostname.toLowerCase(); } catch { return null; }
@@ -669,26 +680,6 @@ async function scrapeSorozatCCEmbeds(meta) {
   }));
 }
 
-module.exports = {
-  scrapeSorozatCC,
-  scrapeSorozatCCEmbeds,
-  findTitlePath,
-  resolveSourceUrl,
-  getLastSorozatCcDebug,
-  getLastVidaraDebug: () => lastVidaraDebug,
-  decodeVoePayload,
-  isHungarianDub
-};
-, '^^', '~@', '%?', '*~', '!!', '#&']) {
-    value = value.split(separator).join('_');
-  }
-  value = value.split('_').join('');
-  const first = Buffer.from(value, 'base64').toString('latin1');
-  let shifted = '';
-  for (let i = 0; i < first.length; i++) shifted += String.fromCharCode(first.charCodeAt(i) - 3);
-  const decoded = Buffer.from(shifted.split('').reverse().join(''), 'base64').toString('utf8');
-  return JSON.parse(decoded);
-}
 
 function isVoeCdnUrl(value) {
   try {
