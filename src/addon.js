@@ -575,9 +575,9 @@ async function getStreams(type, rawId, config = {}) {
       : Promise.resolve([]);
 
     const fastPromises = fastScrapers.map(scraper => {
-      const scraperTimeoutMs = extendedFastScrapers.has(scraper.id)
-        ? Math.max(fastTimeoutMs, 10000)
-        : fastTimeoutMs;
+      const scraperTimeoutMs = scraper.id === 'sorozatcc'
+        ? Math.max(fastTimeoutMs, isVercelRuntime() ? 26000 : 20000)
+        : (extendedFastScrapers.has(scraper.id) ? Math.max(fastTimeoutMs, 10000) : fastTimeoutMs);
       return Promise.race([
         scraper.fn(meta),
         new Promise(resolve => setTimeout(() => resolve([]), scraperTimeoutMs))
