@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const { isTitleMatch } = require('../src/scrapers/videa');
-const { decodeVoePayload, isHungarianDub } = require('../src/scrapers/sorozat_cc');
+const { decodeVoePayload, isHungarianDub, mapVideaStreams, isSupportedLegacySorozatRecord } = require('../src/scrapers/sorozat_cc');
 const { extractDMDAMediaVideaCode, extractDMDAMediaIframeUrls, inspectDMDAMediaVideoTitle, formatDMDAMediaHosterStream, isSupportedDMDAMediaHosterUrl, isByseHosterUrl } = require('../src/scrapers/dmdamedia');
 const http = require('node:http');
 const app = require('../server');
@@ -26,6 +26,28 @@ async function runVerification() {
   assert.equal(isHungarianDub('Magyar szinkronos'), true);
   assert.equal(isHungarianDub('Magyar szinkron feliratos'), false);
   assert.equal(isHungarianDub('Magyar felirat'), false);
+  // Sorozat.cc Videa playback: dubbed and subtitled sources are both retained and labelled.
+  const videoaMeta = { type: 'series', hungarianTitle: 'A fiúk', season: 1, episode: 1 };
+  const dubbedVidea = mapVideaStreams([
+    { url: 'https://videa.hu/static/w1080p/test-dub', height: 1080, quality: 1080 }
+  ], videoaMeta, 'Magyar szinkron');
+  const subtitledVidea = mapVideaStreams([
+    { url: 'https://videa.hu/static/w720p/test-sub', height: 720, quality: 720 }
+  ], videoaMeta, 'Magyar feliratot tartalmaz');
+  assert.equal(dubbedVidea.length, 1);
+  assert.equal(subtitledVidea.length, 1);
+  assert.match(dubbedVidea[0].name, /Magyar szinkron/);
+  assert.match(subtitledVidea[0].title, /Magyar feliratot tartalmaz/);
+  assert.equal(mapVideaStreams([
+    { url: 'https://videa.hu/static/uhd/test', height: 2160 }
+  ], videoaMeta, 'Magyar szinkron').length, 0);
+  assert.equal(mapVideaStreams([
+    { url: 'https://example.com/static/w1080p/not-videa', height: 1080 }
+  ], videoaMeta, 'Magyar szinkron').length, 0);
+  assert.equal(isSupportedLegacySorozatRecord({ link: 'https://streamruby.com/embed/abc' }), true);
+  assert.equal(isSupportedLegacySorozatRecord({ link: 'https://voe.sx/abc' }), false);
+  assert.equal(isSupportedLegacySorozatRecord({ link: 'https://dood.pm/d/abc' }), false);
+  assert.equal(isSupportedLegacySorozatRecord({ link: 'https://indavideo.hu/video/abc' }), false);
   // DMDAMedia Videa iframe parsing: query parameter order must not matter.
   assert.equal(extractDMDAMediaVideaCode('https://videa.hu/player?v=oicZMWQOshjLqyAY'), 'oicZMWQOshjLqyAY');
   assert.equal(extractDMDAMediaVideaCode('https://videa.hu/player?autoplay=1&v=oicZMWQOshjLqyAY'), 'oicZMWQOshjLqyAY');
