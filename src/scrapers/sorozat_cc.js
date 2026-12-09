@@ -840,6 +840,54 @@ async function resolveSourceUrl(record) {
   return null;
 }
 
+function isSupportedLegacySorozatRecord(record) {
+  try {
+    const host = new URL(String(record?.link || '')).hostname.toLowerCase();
+    return host === 'streamruby.com' || host.endsWith('.streamruby.com') ||
+      host === 'nuvorel.top' || host.endsWith('.nuvorel.top') ||
+      ['vidmoly.biz', 'vidmoly.me', 'vidmoly.to'].some(domain => host === domain || host.endsWith('.' + domain)) ||
+      /^(?:vidara\.(?:to|so)|vidvara\.fit|vidaraa\.cc)$/.test(host) ||
+      /\.(?:vidara\.(?:to|so)|vidvara\.fit|vidaraa\.cc)$/.test(host);
+  } catch { return false; }
+}
+
+function mapVideaStreams(videoStreams, meta, language = '') {
+  const title = meta.type === 'series'
+    ? String(meta.hungarianTitle || meta.englishTitle || 'Sorozat') +
+      ' S' + String(meta.season || 1).padStart(2, '0') +
+      'E' + String(meta.episode || 1).padStart(2, '0')
+    : String(meta.hungarianTitle || meta.englishTitle || 'Film');
+  const languageLabel = String(language || '').trim() || 'Nyelv nincs megadva';
+  const seen = new Set();
+  return (Array.isArray(videoStreams) ? videoStreams : []).flatMap(stream => {
+    const url = String(stream?.url || '').trim();
+    const height = Number(stream?.height || stream?.quality || 0);
+    if (!url || !Number.isFinite(height) || height <= 0 || height > 1080 || seen.has(url)) return [];
+    try {
+      const parsed = new URL(url);
+      if (parsed.protocol !== 'https:' ||
+          !(parsed.hostname === 'videa.hu' || parsed.hostname.endsWith('.videa.hu')) ||
+          !parsed.pathname.startsWith('/static/')) return [];
+    } catch { return []; }
+    seen.add(url);
+    const quality = height >= 1080 ? '1080p' : height >= 720 ? '720p' : height + 'p';
+    const languageKey = languageLabel.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'unknown';
+    return [{
+      name: '[HU] Sorozat.cc Videa ' + quality + ' • ' + languageLabel,
+      title: title + '\n🇭🇺 Sorozat.cc • Videa.hu • ' + quality + ' • ' + languageLabel,
+      url,
+      quality,
+      height,
+      source: 'sorozatcc-videa',
+      yearVerified: true,
+      behaviorHints: {
+        notWebReady: false,
+        bingeGroup: 'hu-sorozatcc-videa-' + height + '-' + languageKey
+      }
+    }];
+  });
+}
+
 function buildStream(record, meta, resolvedSource) {
   const info = qualityInfo(record.quality);
   const title = meta.type === 'series'
@@ -847,6 +895,7 @@ function buildStream(record, meta, resolvedSource) {
     : (meta.hungarianTitle || meta.englishTitle);
 
   const host = (() => { try { return new URL(record.link).hostname; } catch { return 'Sorozat.cc'; } })();
+  const language = String(record.language || '').trim() || 'Nyelv nincs megadva';
   const referer = (() => { try { return new URL(record.link).origin + '/'; } catch { return BASE_URL + '/'; } })();
   const proxyKind = resolvedSource?.proxyKind || '';
   const playbackUrl = proxyKind
@@ -854,8 +903,8 @@ function buildStream(record, meta, resolvedSource) {
     : resolvedSource.url;
   if (!playbackUrl) return null;
   return {
-    name: `[HU] Sorozat.cc ${host} ${info.quality}`,
-    title: `${title}\n🇭🇺 Sorozat.cc • ${record.quality || info.quality} • Magyar szinkron`,
+    name: `[HU] Sorozat.cc ${host} ${info.quality} • ${language}`,
+    title: `${title}\n🇭🇺 Sorozat.cc • ${record.quality || info.quality} • ${language}`,
     // Existing providers keep their direct playback path. VOE HLS and Dood MP4
     // are served through the bounded server-side Sorozat.cc proxy.
     url: playbackUrl,
@@ -915,36 +964,11 @@ async function scrapeSorozatCC(meta) {
       if (!episodeId || !seriesId) { logSorozat('episode_id_not_found',{seriesId,requestedEpisode:Number(meta.episode)}); return []; }
       logSorozat('episode_id_found',{seriesId,episodeId,episode:Number(meta.episode)});
 
-      // The episode row has separate "Megnyitás" and "Lejátszás" actions.
-      // Capture the exact row-level Livewire calls before invoking getLinks.
       const selectedEpisodeRow = [...session.html.matchAll(/<tr\b[^>]*>[\s\S]*?<\/tr>/gi)]
         .map(match => match[0])
-        .find(row => [...row.matchAll(/wire:click(?:\.[\w-]+)?=["']([^"']+)["']/gi)]
-          .some(actionMatch => {
-            const action = actionMatch[1];
-            const args = action.match(/getLinks\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\)/i);
-            return args && Number(args[1]) === Number(meta.episode) &&
-              Number(args[2]) === episodeId && Number(args[3]) === seriesId;
-          }));
-      const playbackActionDiagnostics = selectedEpisodeRow
-        ? [...selectedEpisodeRow.matchAll(/wire:click(?:\.[\w-]+)?=["']([^"']+)["']/gi)]
-            .map(actionMatch => ({
-              action: actionMatch[1].slice(0, 240),
-              target: selectedEpisodeRow.match(/wire:target=["']([^"']+)["']/i)?.[1] || '',
-              label: stripHtml(selectedEpisodeRow.slice(
-                Math.max(0, actionMatch.index - 180),
-                Math.min(selectedEpisodeRow.length, actionMatch.index + 300)
-              )).slice(0, 180)
-            }))
-        : [];
-      logSorozat('episode_row_actions', {
-        episode: Number(meta.episode),
-        episodeId,
-        seriesId,
-        rowFound: Boolean(selectedEpisodeRow),
-        actions: playbackActionDiagnostics
-      });
-
+        .find(row => [...row.matchAll(/wire:click(?:\.[\w-]+)?=["']getLinks\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\)["']/gi)]
+          .some(match => Number(match[1]) === Number(meta.episode) &&
+            Number(match[3]) === seriesId && Number(match[2]) === episodeId));
       const result = await callLivewire(session, {}, [{
         path: '',
         method: 'getLinks',
@@ -952,104 +976,71 @@ async function scrapeSorozatCC(meta) {
       }]);
       if (!result) { logSorozat('episode_links_livewire_empty',{episodeId,seriesId}); return []; }
 
-      const playbackActionMatch = selectedEpisodeRow?.match(/wire:click(?:\.[\w-]+)?=["']setIframeUrl\(\s*(\d+)\s*,\s*(\d+)\s*\)["']/i);
-      let playbackResult = null;
-      if (playbackActionMatch) {
-        const playbackParams = playbackActionMatch.slice(1).map(Number);
-        playbackResult = await callLivewire(session, {}, [{
+      const allRecords = collectLinkRecords(result.data.links);
+      // Do not filter by dub/subtitle language. Keep only the still-supported
+      // legacy hosts here; VOE, Dood/Playmogo, Videzz, Mega, Indavideo, D.Tube and VK
+      // are intentionally not resolved by this server-side path.
+      records = allRecords.filter(isSupportedLegacySorozatRecord);
+
+      const playbackActions = selectedEpisodeRow
+        ? [...selectedEpisodeRow.matchAll(/wire:click(?:\.[\w-]+)?=["']setIframeUrl\(\s*(\d+)\s*,\s*(\d+)\s*\)["']/gi)]
+        : [];
+      const episodeTitle = String(meta.hungarianTitle || meta.englishTitle || 'Sorozat') +
+        ' S' + String(meta.season || 1).padStart(2, '0') +
+        'E' + String(meta.episode || 1).padStart(2, '0');
+      const playbackStreams = [];
+      const seenPlaybackUrls = new Set();
+
+      for (const action of playbackActions) {
+        const params = action.slice(1).map(Number);
+        const playbackResult = await callLivewire(session, {}, [{
           path: '',
           method: 'setIframeUrl',
-          params: playbackParams
+          params
         }]);
-        const playbackRecords = collectLinkRecords(playbackResult?.data || {});
-        const iframeUrls = [...String(playbackResult?.html || '').matchAll(/<iframe\b[^>]*\bsrc=["']([^"']+)["']/gi)]
-          .map(match => safeSourceUrl(decodeEntities(match[1])))
-          .slice(0, 12);
-        logSorozat('playback_action_result', {
-          action: 'setIframeUrl',
-          params: playbackParams,
-          ok: Boolean(playbackResult),
-          dataKeys: Object.keys(playbackResult?.data || {}),
-          linkRecords: playbackRecords.map(item => ({
-            host: (() => { try { return new URL(item.link).hostname.toLowerCase(); } catch { return 'invalid'; } })(),
-            url: safeSourceUrl(item.link),
-            language: String(item.language || ''),
-            quality: String(item.quality || ''),
-            storage: String(item.storage || '')
-          })).slice(0, 20),
-          iframeUrls,
-          embedUrl: safeSourceUrl(playbackResult?.data?.embedUrl || ''),
-          iframe: safeSourceUrl(playbackResult?.data?.iframe || ''),
-          iframeVideo: safeSourceUrl(playbackResult?.data?.iframeVideo || '')
-        });
+        const playerUrl = String(playbackResult?.data?.iframeVideo || '').trim();
+        if (!/^https:\/\/(?:www\.)?videa\.hu\/player\?/i.test(playerUrl)) continue;
 
-        const availableLinks = playbackResult?.data?.availableLinks;
-        const availableLinkSummary = Array.isArray(availableLinks)
-          ? availableLinks.slice(0, 12).map(item => {
-              if (!item || typeof item !== 'object') return { value: String(item).slice(0, 100) };
-              const summary = {};
-              for (const [key, value] of Object.entries(item)) {
-                if (/url|link|embed/i.test(key) && typeof value === 'string') summary[key] = safeSourceUrl(value);
-                else if (['language', 'quality', 'storage', 'name', 'title', 'id', 'episode_id', 'video_id'].includes(key.toLowerCase())) summary[key] = String(value ?? '').slice(0, 120);
-                else if (value == null || ['string','number','boolean'].includes(typeof value)) summary[key] = String(value).slice(0, 80);
-              }
-              return summary;
-            })
-          : { type: typeof availableLinks, keys: Object.keys(availableLinks || {}).slice(0, 20) };
-        const playerUrl = String(playbackResult?.data?.iframeVideo || '');
-        const episodeLabel = String(meta.hungarianTitle || meta.englishTitle || '') + ' S' +
-          String(meta.season || 1).padStart(2, '0') + 'E' + String(meta.episode || 1).padStart(2, '0');
-        let videoaStreams = [];
-        if (/^https:\/\/(?:www\.)?videa\.hu\/player\?/i.test(playerUrl)) {
-          videoaStreams = await extractVideaStreams(playerUrl, 'Videa.hu', episodeLabel);
+        const extracted = await extractVideaStreams(playerUrl, 'Videa.hu', episodeTitle);
+        const actionLanguage = [
+          playbackResult?.data?.language,
+          playbackResult?.data?.embedLanguage,
+          playbackResult?.data?.videoLanguage,
+          playbackResult?.data?.embedVideoName
+        ].map(value => String(value || '').trim()).find(value =>
+          /magyar.*(?:szinkron|felirat)|(?:szinkron|felirat).*magyar/i.test(value)
+        ) || 'Nyelv nincs megadva';
+        const mapped = mapVideaStreams(extracted, meta, actionLanguage);
+        for (const stream of mapped) {
+          if (seenPlaybackUrls.has(stream.url)) continue;
+          seenPlaybackUrls.add(stream.url);
+          playbackStreams.push(stream);
         }
-        const directProbeResults = [];
-        for (const stream of videoaStreams.slice(0, 3)) {
-          const probes = [
-            { label: 'referer+ua', headers: stream.headers || {} },
-            { label: 'no-headers', headers: {} }
-          ];
-          for (const probe of probes) {
-            let status = 0, contentType = '', contentRange = '';
-            try {
-              const response = await fetch(stream.url, {
-                method: 'GET',
-                headers: { ...probe.headers, Range: 'bytes=0-0' },
-                signal: AbortSignal.timeout(6500)
-              });
-              status = response.status;
-              contentType = response.headers.get('content-type') || '';
-              contentRange = response.headers.get('content-range') || '';
-              await response.body?.cancel();
-            } catch (error) {
-              contentType = String(error?.message || error).slice(0, 120);
-            }
-            directProbeResults.push({ quality: stream.quality, label: probe.label, status, contentType, contentRange });
-          }
-        }
-        logSorozat('videa_embed_probe', {
-          iframeVideo: safeSourceUrl(playerUrl),
-          embedVideoName: String(playbackResult?.data?.embedVideoName || ''),
-          currentEmbedId: String(playbackResult?.data?.currentEmbedId || ''),
-          availableLinks: availableLinkSummary,
-          extractedCount: videoaStreams.length,
-          extracted: videoaStreams.slice(0, 8).map(stream => ({
-            name: stream.name,
-            quality: stream.quality,
-            host: (() => { try { return new URL(stream.url).hostname; } catch { return ''; } })(),
-            path: (() => { try { return new URL(stream.url).pathname; } catch { return ''; } })(),
-            headers: Object.keys(stream.headers || {})
-          })),
-          directProbeResults
-        });
-      } else {
-        logSorozat('playback_action_not_found', {
-          actions: playbackActionDiagnostics.map(item => item.action)
+        logSorozat('videa_playback_resolved', {
+          episodeId,
+          embedId: params[1],
+          playerHost: 'videa.hu',
+          extractedCount: extracted.length,
+          streamCount: mapped.length,
+          language: actionLanguage
         });
       }
-      const allRecords=collectLinkRecords(result.data.links);
-      records=allRecords.filter(item=>isHungarianDub(item.language));
-      logSorozat('episode_links_collected',{total:allRecords.length,hungarianDub:records.length,hosts:allRecords.map(x=>{try{return new URL(x.link).hostname}catch{return 'invalid'}}),languages:[...new Set(allRecords.map(x=>String(x.language||'')))].slice(0,12)});
+
+      logSorozat('episode_links_collected', {
+        total: allRecords.length,
+        supportedLegacy: records.length,
+        videoaStreams: playbackStreams.length,
+        hosts: allRecords.map(item => {
+          try { return new URL(item.link).hostname.toLowerCase(); } catch { return 'invalid'; }
+        }),
+        languages: [...new Set(allRecords.map(item => String(item.language || '')))].slice(0, 12)
+      });
+      records.push(...playbackStreams.map(stream => ({
+        link: stream.url,
+        language: stream.title.split(' • ').slice(-1)[0],
+        quality: stream.quality,
+        resolvedVideaStream: stream
+      })));
     } else {
       const session = await openLivewirePage(pageUrl, 'movies.movie-links');
       if (!session) return [];
@@ -1094,6 +1085,7 @@ async function scrapeSorozatCC(meta) {
       elapsedMs: Date.now() - startedAt
     });
     const resolved = await Promise.allSettled(uniqueRecords.slice(0, 40).map(async record => {
+      if (record.resolvedVideaStream) return record.resolvedVideaStream;
       const host=(()=>{try{return new URL(record.link).hostname}catch{return 'invalid'}})(); const t=Date.now();
       const resolvedSource = await resolveSourceUrl(record);
       logSorozat('resolve_record',{host,resolved:Boolean(resolvedSource?.url),kind:resolvedSource?.proxyKind||'direct',elapsedMs:Date.now()-t});
@@ -1192,5 +1184,7 @@ module.exports = {
   getLastVidaraDebug: () => lastVidaraDebug,
   decodeVoePayload,
   extractDoodPassPath,
-  isHungarianDub
+  isHungarianDub,
+  mapVideaStreams,
+  isSupportedLegacySorozatRecord
 };
