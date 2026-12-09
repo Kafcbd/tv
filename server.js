@@ -716,7 +716,7 @@ function isValidSorozatCcTarget(target, kind) {
         (url.port && url.port !== '443') || net.isIP(url.hostname) ||
         /(?:^|\/)\.\.(?:\/|$)/.test(url.pathname) ||
         !isAllowedSorozatCcHost(url.hostname, kind)) return false;
-    if (kind === 'voe') return url.pathname.startsWith('/engine/hls2/');
+    if (kind === 'voe') return url.pathname.startsWith('/engine/hls2/') && ['t', 's', 'e', 'i'].every(key => url.searchParams.has(key));
     if (kind === 'dood') {
       return /[A-Za-z0-9]{10}$/.test(url.pathname) &&
         /^[A-Za-z0-9_-]{8,100}$/.test(url.searchParams.get('token') || '') &&
@@ -952,8 +952,13 @@ app.all('/proxy/sorozatcc', async (req, res) => {
         try {
           const absolute = new URL(raw, finalUrl).href;
           const parsed = new URL(absolute);
+          if (kind === 'voe' && isAllowedSorozatCcHost(parsed.hostname, 'voe')) {
+            for (const [key, val] of finalUrl.searchParams.entries()) {
+              if (!parsed.searchParams.has(key)) parsed.searchParams.set(key, val);
+            }
+          }
           if (!isValidSorozatCcTarget(parsed, kind)) return value;
-          return makeSorozatCcProxyUrl(base, absolute, requestHeaders, kind);
+          return makeSorozatCcProxyUrl(base, parsed.href, requestHeaders, kind);
         } catch { return value; }
       };
       const rewritten = playlist.split(/\r?\n/).map(line => {
