@@ -696,7 +696,7 @@ function isVoeCdnUrl(value) {
     const host = url.hostname.toLowerCase();
     return url.protocol === 'https:' && !url.username && !url.password &&
       (host === 'cloudwindow-route.com' || host.endsWith('.cloudwindow-route.com')) &&
-      url.pathname.startsWith('/engine/hls2/');
+      url.pathname.startsWith('/engine/hls2/') && ['t', 's', 'e', 'i'].every(key => url.searchParams.has(key));
   } catch { return false; }
 }
 
@@ -798,7 +798,7 @@ async function resolveDoodPage(url) {
     const iframeUrl = new URL(decodeEntities(iframeMatch[1]), landingUrl);
     if (iframeUrl.protocol !== 'https:' || iframeUrl.hostname !== 'playmogo.com') return null;
 
-    const cookieParts = ['dref_url=https://dood.pm/'];
+    const cookieParts = ['dref_url=' + source.origin + '/'];
     const landingCookie = landing.headers?.['set-cookie'];
     if (landingCookie) {
       for (const part of String(landingCookie).split(';')) {
