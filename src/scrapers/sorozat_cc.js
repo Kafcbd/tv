@@ -907,8 +907,7 @@ function buildStream(record, meta, resolvedSource) {
   return {
     name: `[HU] Sorozat.cc ${host} ${info.quality} • ${language}`,
     title: `${title}\n🇭🇺 Sorozat.cc • ${record.quality || info.quality} • ${language}`,
-    // Existing providers keep their direct playback path. VOE HLS and Dood MP4
-    // are served through the bounded server-side Sorozat.cc proxy.
+    // Supported legacy providers keep their existing direct playback path.
     url: playbackUrl,
     quality: info.quality,
     height: info.height,
@@ -1055,6 +1054,7 @@ async function scrapeSorozatCC(meta) {
       }]);
       if (!result) return [];
       records = extractMovieRows(result.html);
+      records = records.filter(isSupportedLegacySorozatRecord);
     }
 
     const uniqueRecords = [];
