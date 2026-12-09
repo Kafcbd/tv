@@ -38,6 +38,7 @@ async function runVerification() {
   assert.equal(subtitledVidea.length, 1);
   assert.match(dubbedVidea[0].name, /Magyar szinkron/);
   assert.match(subtitledVidea[0].title, /Magyar feliratot tartalmaz/);
+  assert.equal(subtitledVidea[0].title.split('\n')[0], 'A fiúk');
   assert.equal(mapVideaStreams([
     { url: 'https://videa.hu/static/uhd/test', height: 2160 }
   ], videoaMeta, 'Magyar szinkron').length, 0);
