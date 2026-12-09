@@ -1,5 +1,7 @@
 const { cfRequest } = require('../utils/http');
 const crypto = require('node:crypto');
+const dns = require('node:dns').promises;
+const net = require('node:net');
 
 const BASE_URL = 'https://sorozat.cc';
 const SEARCH_URL = BASE_URL + '/';
@@ -717,8 +719,31 @@ function buildSorozatCcProxyUrl(hostUrl, target, kind) {
   return base + '/proxy/sorozatcc?' + params.toString();
 }
 
+async function isPublicResolverHost(hostname) {
+  const host = String(hostname || '').toLowerCase();
+  if (!host || net.isIP(host)) return false;
+  try {
+    const rows = await dns.lookup(host, { all: true, verbatim: true });
+    return rows.length > 0 && rows.every(({ address }) => {
+      if (net.isIP(address) === 4) {
+        const [a,b] = address.split('.').map(Number);
+        return !(a === 0 || a === 10 || a === 127 || a >= 224 ||
+          (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) ||
+          (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127));
+      }
+      const ip = address.toLowerCase();
+      return net.isIP(address) === 6 && ip !== '::' && ip !== '::1' &&
+        !/^f[cd]/.test(ip) && !/^fe[89ab]/.test(ip) && !ip.startsWith('ff') &&
+        !ip.startsWith('2001:db8:');
+    });
+  } catch { return false; }
+}
+
 async function resolveVoePage(url) {
   try {
+    const source = new URL(url);
+    if (source.protocol !== 'https:' || source.username || source.password ||
+        !(source.hostname === 'voe.sx' || source.hostname.endsWith('.voe.sx'))) return null;
     const first = await cfRequest(url, {
       timeoutMs: 9000,
       headers: { Referer: BASE_URL + '/', 'User-Agent': SOROZATCC_RESOLVER_UA }
@@ -731,7 +756,8 @@ async function resolveVoePage(url) {
     try {
       secondUrl = new URL(decodeEntities(redirectMatch[1]), first.finalUrl || url);
     } catch { return null; }
-    if (secondUrl.protocol !== 'https:' || secondUrl.username || secondUrl.password) return null;
+    if (secondUrl.protocol !== 'https:' || secondUrl.username || secondUrl.password ||
+        (secondUrl.port && secondUrl.port !== '443') || !(await isPublicResolverHost(secondUrl.hostname))) return null;
 
     const second = await cfRequest(secondUrl.href, {
       timeoutMs: 10000,
@@ -756,6 +782,9 @@ async function resolveVoePage(url) {
 
 async function resolveDoodPage(url) {
   try {
+    const source = new URL(url);
+    if (source.protocol !== 'https:' || source.username || source.password ||
+        !['dood.pm', 'dood.to'].some(domain => source.hostname === domain || source.hostname.endsWith('.' + domain))) return null;
     const landing = await cfRequest(url, {
       timeoutMs: 10000,
       headers: { Referer: BASE_URL + '/', 'User-Agent': SOROZATCC_RESOLVER_UA }
@@ -804,7 +833,8 @@ async function resolveDoodPage(url) {
         Accept: '*/*'
       }
     });
-    if (!pass || pass.status !== 200 || !pass.text) return null;
+    if (!pass || pass.status !== 200 || !pass.text ||
+        new URL(pass.finalUrl || passUrl.href).hostname !== 'playmogo.com') return null;
     const cdnBase = String(pass.text).trim();
     let cdnBaseUrl;
     try { cdnBaseUrl = new URL(cdnBase); } catch { return null; }
