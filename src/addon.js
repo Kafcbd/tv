@@ -732,7 +732,7 @@ async function getStreams(type, rawId, config = {}) {
         year: meta.year
       }
     };
-    // Do not cache short-lived signed DMDAMedia Byse URLs.
+    // Do not cache short-lived signed Sorozat.cc and DMDAMedia Byse URLs.
     if (hasEphemeralDMDAMediaStream(uniqueStreams)) {
       VOD_STREAM_CACHE.delete(vodCacheKey);
     } else {
