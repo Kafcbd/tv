@@ -706,13 +706,13 @@ function isDoodCdnUrl(value) {
       (host === 'cloudatacdn.com' || host.endsWith('.cloudatacdn.com')) &&
       /[A-Za-z0-9]{10}$/.test(url.pathname) &&
       /^[A-Za-z0-9_-]{8,100}$/.test(url.searchParams.get('token') || '') &&
-      /^\\d{13}$/.test(url.searchParams.get('expiry') || '');
+      /^\d{13}$/.test(url.searchParams.get('expiry') || '');
   } catch { return false; }
 }
 
 function buildSorozatCcProxyUrl(hostUrl, target, kind) {
-  const base = String(hostUrl || '').trim().replace(/\\/+$/, '');
-  if (!/^https?:\\/\\//i.test(base)) return '';
+  const base = String(hostUrl || '').trim().replace(/\/+$/, '');
+  if (!/^https?:\/\//i.test(base)) return '';
   const params = new URLSearchParams({ url: target, kind });
   return base + '/proxy/sorozatcc?' + params.toString();
 }
@@ -725,7 +725,7 @@ async function resolveVoePage(url) {
     });
     if (!first || first.status !== 200 || !first.text) return null;
 
-    const redirectMatch = first.text.match(/(?:window\\.)?location\\.href\\s*=\\s*['"]([^'"]+)['"]/i);
+    const redirectMatch = first.text.match(/(?:window\.)?location\.href\s*=\s*['"]([^'"]+)['"]/i);
     if (!redirectMatch) return null;
     let secondUrl;
     try {
@@ -739,7 +739,7 @@ async function resolveVoePage(url) {
     });
     if (!second || second.status !== 200 || !second.text) return null;
 
-    const jsonMatch = second.text.match(/<script\\b[^>]*type=['"]application\\/json['"][^>]*>([\\s\\S]*?)<\\/script>/i);
+    const jsonMatch = second.text.match(/<script\b[^>]*type=['"]application\/json['"][^>]*>([\s\S]*?)<\/script>/i);
     if (!jsonMatch) return null;
     const payload = JSON.parse(jsonMatch[1].trim());
     if (!Array.isArray(payload) || typeof payload[0] !== 'string') return null;
@@ -764,7 +764,7 @@ async function resolveDoodPage(url) {
 
     const landingUrl = new URL(landing.finalUrl || url);
     if (landingUrl.protocol !== 'https:' || landingUrl.hostname !== 'playmogo.com') return null;
-    const iframeMatch = landing.text.match(/<iframe\\b[^>]*\\bsrc=['"]([^'"]*\\/e\\/[^'"]+)['"]/i);
+    const iframeMatch = landing.text.match(/<iframe\b[^>]*\bsrc=['"]([^'"]*\/e\/[^'"]+)['"]/i);
     if (!iframeMatch) return null;
     const iframeUrl = new URL(decodeEntities(iframeMatch[1]), landingUrl);
     if (iframeUrl.protocol !== 'https:' || iframeUrl.hostname !== 'playmogo.com') return null;
@@ -788,7 +788,7 @@ async function resolveDoodPage(url) {
     const finalEmbedUrl = new URL(embed.finalUrl || iframeUrl.href);
     if (finalEmbedUrl.protocol !== 'https:' || finalEmbedUrl.hostname !== 'playmogo.com') return null;
 
-    const passMatch = embed.text.match(/\\/pass_md5\\/[A-Za-z0-9-]+\\/[A-Za-z0-9_-]+/i);
+    const passMatch = embed.text.match(/\/pass_md5\/[A-Za-z0-9-]+\/[A-Za-z0-9_-]+/i);
     if (!passMatch) return null;
     const passUrl = new URL(passMatch[0], 'https://playmogo.com');
     const token = passUrl.pathname.split('/').filter(Boolean).pop();
