@@ -695,21 +695,72 @@ app.get(configuredStreamRoutes, handleStream);
 // 7b. Sorozat.cc HLS proxy: keep rotating StreamRuby CDN DNS resolution server-side.
 const { Readable } = require('node:stream');
 const STREAMRUBY_PROXY_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131 Safari/537.36';
-function isAllowedSorozatCcHost(hostname) {
+const SOROZAT_CC_PUBLIC_HOST_CACHE = new Map();
+
+function isAllowedSorozatCcHost(hostname, kind = 'streamruby') {
   const host = String(hostname || '').toLowerCase().replace(/\.$/, '');
+  if (kind === 'voe') {
+    return host === 'cloudwindow-route.com' || host.endsWith('.cloudwindow-route.com');
+  }
+  if (kind === 'dood') {
+    return host === 'cloudatacdn.com' || host.endsWith('.cloudatacdn.com');
+  }
   return host === 'streamruby.com' || host.endsWith('.streamruby.com') ||
     host === 'streamruby.net' || host.endsWith('.streamruby.net');
 }
-function makeSorozatCcProxyUrl(base, target, headers) {
-  const params = new URLSearchParams({
-    url: target,
-    headers: Buffer.from(JSON.stringify(headers)).toString('base64url')
-  });
+
+function isValidSorozatCcTarget(target, kind) {
+  try {
+    const url = target instanceof URL ? target : new URL(String(target || ''));
+    if (url.protocol !== 'https:' || url.username || url.password ||
+        (url.port && url.port !== '443') || net.isIP(url.hostname) ||
+        /(?:^|\/)\.\.(?:\/|$)/.test(url.pathname) ||
+        !isAllowedSorozatCcHost(url.hostname, kind)) return false;
+    if (kind === 'voe') return url.pathname.startsWith('/engine/hls2/');
+    if (kind === 'dood') {
+      return /[A-Za-z0-9]{10}$/.test(url.pathname) &&
+        /^[A-Za-z0-9_-]{8,100}$/.test(url.searchParams.get('token') || '') &&
+        /^\d{13}$/.test(url.searchParams.get('expiry') || '');
+    }
+    return kind === 'streamruby';
+  } catch { return false; }
+}
+
+async function isPublicSorozatCcHost(hostname) {
+  const host = String(hostname || '').toLowerCase();
+  const cached = SOROZAT_CC_PUBLIC_HOST_CACHE.get(host);
+  if (cached && cached.until > Date.now()) return cached.ok;
+  let ok = false;
+  try {
+    const rows = await dns.lookup(host, { all: true, verbatim: true });
+    ok = rows.length > 0 && rows.every(({ address }) => {
+      if (net.isIP(address) === 4) {
+        const [a,b] = address.split('.').map(Number);
+        return !(a === 0 || a === 10 || a === 127 || a >= 224 ||
+          (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) ||
+          (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127));
+      }
+      const ip = address.toLowerCase();
+      return net.isIP(address) === 6 && ip !== '::' && ip !== '::1' &&
+        !/^f[cd]/.test(ip) && !/^fe[89ab]/.test(ip) && !ip.startsWith('ff') &&
+        !ip.startsWith('2001:db8:');
+    });
+  } catch {}
+  SOROZAT_CC_PUBLIC_HOST_CACHE.set(host, { ok, until: Date.now() + 300000 });
+  return ok;
+}
+
+function makeSorozatCcProxyUrl(base, target, headers, kind = 'streamruby') {
+  const params = new URLSearchParams({ url: target, kind });
+  if (headers && Object.keys(headers).length) {
+    params.set('headers', Buffer.from(JSON.stringify(headers)).toString('base64url'));
+  }
   return `${base}/proxy/sorozatcc?${params.toString()}`;
 }
 app.all('/proxy/sorozatcc', async (req, res) => {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Headers', 'Range, Accept, Content-Type');
+  res.setHeader('Access-Control-Expose-Headers', 'Content-Length, Content-Range, Accept-Ranges');
   res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS');
   res.setHeader('Cache-Control', 'no-store');
   if (req.method === 'OPTIONS') return res.status(204).end();
@@ -717,12 +768,12 @@ app.all('/proxy/sorozatcc', async (req, res) => {
 
   let target;
   let requestHeaders = {};
+  const kind = String(req.query.kind || 'streamruby').toLowerCase();
+  if (!['streamruby', 'voe', 'dood'].includes(kind)) return res.status(400).end('Invalid source kind');
   try {
     target = new URL(String(req.query.url || ''));
-    if (target.protocol !== 'https:' || !isAllowedSorozatCcHost(target.hostname)) {
-      return res.status(403).end('Forbidden upstream host');
-    }
-    const encoded = String(req.query.headers || '');
+    if (!isValidSorozatCcTarget(target, kind)) return res.status(403).end('Forbidden upstream URL');
+    const encoded = kind === 'streamruby' ? String(req.query.headers || '') : '';
     if (encoded.length > 8192) return res.status(400).end('Invalid headers');
     if (encoded) {
       requestHeaders = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8'));
@@ -733,12 +784,15 @@ app.all('/proxy/sorozatcc', async (req, res) => {
   }
 
   const headers = {
-    'User-Agent': String(requestHeaders['User-Agent'] || STREAMRUBY_PROXY_UA),
+    'User-Agent': kind === 'dood' ? STREAMRUBY_PROXY_UA : String(requestHeaders['User-Agent'] || STREAMRUBY_PROXY_UA),
     'Accept': req.get('accept') || '*/*'
   };
-  if (requestHeaders.Referer) headers.Referer = String(requestHeaders.Referer);
-  if (requestHeaders.Origin) headers.Origin = String(requestHeaders.Origin);
-  if (requestHeaders.Cookie) headers.Cookie = String(requestHeaders.Cookie).slice(0, 4096);
+  if (kind === 'dood') headers.Referer = 'https://playmogo.com/';
+  else if (kind === 'streamruby') {
+    if (requestHeaders.Referer) headers.Referer = String(requestHeaders.Referer);
+    if (requestHeaders.Origin) headers.Origin = String(requestHeaders.Origin);
+    if (requestHeaders.Cookie) headers.Cookie = String(requestHeaders.Cookie).slice(0, 4096);
+  }
   if (req.get('range')) headers.Range = req.get('range');
 
   try {
@@ -750,7 +804,14 @@ app.all('/proxy/sorozatcc', async (req, res) => {
     });
     let finalUrl;
     try { finalUrl = new URL(upstream.url || target.href); } catch { return res.status(502).end('Invalid upstream response'); }
-    if (!isAllowedSorozatCcHost(finalUrl.hostname)) return res.status(502).end('Blocked upstream redirect');
+    if (!isValidSorozatCcTarget(finalUrl, kind) || !(await isPublicSorozatCcHost(finalUrl.hostname))) {
+      await upstream.body?.cancel().catch(() => {});
+      return res.status(502).end('Blocked upstream redirect');
+    }
+    if (!(await isPublicSorozatCcHost(target.hostname))) {
+      await upstream.body?.cancel().catch(() => {});
+      return res.status(403).end('Blocked non-public upstream host');
+    }
 
     // Safe, opt-in diagnostics: expose status and a short body preview without URLs or request headers.
     res.setHeader('X-Sorozat-Proxy', 'hit');
@@ -776,7 +837,7 @@ app.all('/proxy/sorozatcc', async (req, res) => {
             if (match) {
               try {
                 const candidate = new URL(match[1], baseUrl);
-                if (candidate.protocol === 'https:' && isAllowedSorozatCcHost(candidate.hostname)) return candidate.href;
+                if (candidate.protocol === 'https:' && isValidSorozatCcTarget(candidate, kind)) return candidate.href;
               } catch {}
             }
             continue;
@@ -826,7 +887,7 @@ app.all('/proxy/sorozatcc', async (req, res) => {
               signal: AbortSignal.timeout(15000)
             });
             const childFinal = new URL(child.url || childUrl);
-            if (!isAllowedSorozatCcHost(childFinal.hostname)) {
+            if (!isValidSorozatCcTarget(childFinal, kind) || !(await isPublicSorozatCcHost(childFinal.hostname))) {
               report.push('child' + depth + '_blocked_host=true');
               break;
             }
@@ -880,7 +941,7 @@ app.all('/proxy/sorozatcc', async (req, res) => {
           const absolute = new URL(raw, finalUrl).href;
           const parsed = new URL(absolute);
           if (!isAllowedSorozatCcHost(parsed.hostname)) return value;
-          return makeSorozatCcProxyUrl(base, absolute, requestHeaders);
+          return makeSorozatCcProxyUrl(base, absolute, requestHeaders, kind);
         } catch { return value; }
       };
       const rewritten = playlist.split(/\r?\n/).map(line => {
@@ -904,7 +965,7 @@ app.all('/proxy/sorozatcc', async (req, res) => {
     if (req.method === 'HEAD' || !upstream.body) return res.end();
     return Readable.fromWeb(upstream.body).on('error', () => res.destroy()).pipe(res);
   } catch (error) {
-    if (!res.headersSent) res.status(502).end('StreamRuby upstream request failed');
+    if (!res.headersSent) res.status(502).end('Sorozat.cc upstream request failed');
     else res.destroy();
   }
 });
