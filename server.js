@@ -803,12 +803,18 @@ app.all('/proxy/sorozatcc', async (req, res) => {
           !(await isPublicSorozatCcHost(currentUrl.hostname))) {
         return res.status(403).end('Blocked upstream URL or non-public host');
       }
-      upstream = await fetch(currentUrl.href, {
-        method: req.method,
-        headers,
-        redirect: 'manual',
-        signal: AbortSignal.timeout(25000)
-      });
+      const upstreamController = new AbortController();
+      const headerTimeout = setTimeout(() => upstreamController.abort(), 15000);
+      try {
+        upstream = await fetch(currentUrl.href, {
+          method: req.method,
+          headers,
+          redirect: 'manual',
+          signal: upstreamController.signal
+        });
+      } finally {
+        clearTimeout(headerTimeout);
+      }
       if (![301, 302, 303, 307, 308].includes(upstream.status)) break;
       const location = upstream.headers.get('location');
       await upstream.body?.cancel().catch(() => {});
