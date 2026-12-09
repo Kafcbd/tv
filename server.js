@@ -796,22 +796,28 @@ app.all('/proxy/sorozatcc', async (req, res) => {
   if (req.get('range')) headers.Range = req.get('range');
 
   try {
-    const upstream = await fetch(target.href, {
-      method: req.method,
-      headers,
-      redirect: 'follow',
-      signal: AbortSignal.timeout(25000)
-    });
-    let finalUrl;
-    try { finalUrl = new URL(upstream.url || target.href); } catch { return res.status(502).end('Invalid upstream response'); }
-    if (!isValidSorozatCcTarget(finalUrl, kind) || !(await isPublicSorozatCcHost(finalUrl.hostname))) {
+    let currentUrl = target;
+    let upstream = null;
+    for (let redirect = 0; redirect <= 5; redirect++) {
+      if (!isValidSorozatCcTarget(currentUrl, kind) ||
+          !(await isPublicSorozatCcHost(currentUrl.hostname))) {
+        return res.status(403).end('Blocked upstream URL or non-public host');
+      }
+      upstream = await fetch(currentUrl.href, {
+        method: req.method,
+        headers,
+        redirect: 'manual',
+        signal: AbortSignal.timeout(25000)
+      });
+      if (![301, 302, 303, 307, 308].includes(upstream.status)) break;
+      const location = upstream.headers.get('location');
       await upstream.body?.cancel().catch(() => {});
-      return res.status(502).end('Blocked upstream redirect');
+      if (!location || redirect === 5) return res.status(502).end('Invalid upstream redirect');
+      try { currentUrl = new URL(location, currentUrl); }
+      catch { return res.status(502).end('Invalid upstream redirect URL'); }
     }
-    if (!(await isPublicSorozatCcHost(target.hostname))) {
-      await upstream.body?.cancel().catch(() => {});
-      return res.status(403).end('Blocked non-public upstream host');
-    }
+    if (!upstream) return res.status(502).end('Missing upstream response');
+    const finalUrl = currentUrl;
 
     // Safe, opt-in diagnostics: expose status and a short body preview without URLs or request headers.
     res.setHeader('X-Sorozat-Proxy', 'hit');
