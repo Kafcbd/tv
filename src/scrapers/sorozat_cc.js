@@ -457,6 +457,11 @@ function decodeVoePayload(encoded) {
     return resolveVidaraPage(sourceUrl);
   }
 
+  if (host === 'voe.sx' || host.endsWith('.voe.sx')) return resolveVoePage(sourceUrl);
+  if (host === 'dood.pm' || host.endsWith('.dood.pm') || host === 'dood.to' || host.endsWith('.dood.to')) {
+    return resolveDoodPage(sourceUrl);
+  }
+
   return null;
 }
 
