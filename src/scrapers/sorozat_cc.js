@@ -916,17 +916,17 @@ async function scrapeSorozatCC(meta) {
 
       // The episode row has separate "Megnyitás" and "Lejátszás" actions.
       // Capture the exact row-level Livewire calls before invoking getLinks.
-      const selectedEpisodeRow = [...session.html.matchAll(/<tr\\b[^>]*>[\\s\\S]*?<\\/tr>/gi)]
+      const selectedEpisodeRow = [...session.html.matchAll(/<tr\b[^>]*>[\s\S]*?<\/tr>/gi)]
         .map(match => match[0])
-        .find(row => [...row.matchAll(/wire:click(?:\\.[\\w-]+)?=["']([^"']+)["']/gi)]
+        .find(row => [...row.matchAll(/wire:click(?:\.[\w-]+)?=["']([^"']+)["']/gi)]
           .some(actionMatch => {
             const action = actionMatch[1];
-            const args = action.match(/getLinks\\(\\s*(\\d+)\\s*,\\s*(\\d+)\\s*,\\s*(\\d+)\\s*\\)/i);
+            const args = action.match(/getLinks\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\)/i);
             return args && Number(args[1]) === Number(meta.episode) &&
               Number(args[2]) === episodeId && Number(args[3]) === seriesId;
           }));
       const playbackActionDiagnostics = selectedEpisodeRow
-        ? [...selectedEpisodeRow.matchAll(/wire:click(?:\\.[\\w-]+)?=["']([^"']+)["']/gi)]
+        ? [...selectedEpisodeRow.matchAll(/wire:click(?:\.[\w-]+)?=["']([^"']+)["']/gi)]
             .map(actionMatch => ({
               action: actionMatch[1].slice(0, 240),
               target: selectedEpisodeRow.match(/wire:target=["']([^"']+)["']/i)?.[1] || '',
