@@ -4,8 +4,10 @@ const { decodeVoePayload, isHungarianDub } = require('../src/scrapers/sorozat_cc
 const { extractDMDAMediaVideaCode, extractDMDAMediaIframeUrls, inspectDMDAMediaVideoTitle, formatDMDAMediaHosterStream, isSupportedDMDAMediaHosterUrl, isByseHosterUrl } = require('../src/scrapers/dmdamedia');
 const http = require('node:http');
 const app = require('../server');
+const { ALL_SCRAPERS } = require('../src/addon');
 
 async function runVerification() {
+  assert.equal(ALL_SCRAPERS.some(scraper => scraper.id === 'sorozatcc'), true);
   // Sorozat.cc VOE payload decoding and strict Hungarian-dub language gate.
   const voeJson = JSON.stringify({
     source: 'https://ugc-cdn-caching.example.cloudwindow-route.com/engine/hls2/master.m3u8?t=1&s=2&e=14400&i=176.77',
@@ -142,6 +144,12 @@ async function runVerification() {
     if (brokenGradetv) {
       fail(`GradeTV RTL stream still uses dual TYPE=AUDIO wrapper instead of clean muxed faixa=video: ${brokenGradetv.url}`);
     }
+
+    // 4a. Sorozat.cc proxy must reject arbitrary hosts and malformed signed CDN URLs.
+    const rejectedSorozatHost = await fetch(`${base}/proxy/sorozatcc?kind=voe&url=${encodeURIComponent('https://evil.example/engine/hls2/master.m3u8')}`);
+    const rejectedDoodUrl = await fetch(`${base}/proxy/sorozatcc?kind=dood&url=${encodeURIComponent('https://edge.cloudatacdn.com/not-a-signed-file.mp4')}`);
+    if (rejectedSorozatHost.status !== 403) fail(`Sorozat.cc proxy accepted an unapproved host (HTTP ${rejectedSorozatHost.status})`);
+    if (rejectedDoodUrl.status !== 403) fail(`Sorozat.cc proxy accepted a malformed Dood URL (HTTP ${rejectedDoodUrl.status})`);
 
     // 4b. Zero-Proxy 302 Redirect Check
     const redirectCheck = await fetch(`${base}/proxy/hls?url=${encodeURIComponent('https://example.com/test.m3u8')}`, { redirect: 'manual' });
