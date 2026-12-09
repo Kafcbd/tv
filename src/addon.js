@@ -19,6 +19,7 @@ const { getChannelEpg, formatEpgStreamBanner } = require('./epg');
 const { scrapeVideakid } = require('./scrapers/videakid');
 const { scrapeSorozatokNet } = require('./scrapers/sorozatok_net');
 const { scrapeOnianime } = require('./scrapers/onianime');
+const { scrapeSorozatCC } = require('./scrapers/sorozat_cc');
 
 const FAST_SCRAPER_IDS = new Set([
   'videa',
@@ -34,7 +35,8 @@ const FAST_SCRAPER_IDS = new Set([
   'videakid',
   'sorozatoknet',
   'onlinestream',
-  'onianime'
+  'onianime',
+  'sorozatcc'
 ]);
 
 const ALL_SCRAPERS = [
@@ -52,6 +54,7 @@ const ALL_SCRAPERS = [
   { id: 'videakid', name: 'Videakid', fn: scrapeVideakid, fast: true },
   { id: 'sorozatoknet', name: 'Sorozatok.net', fn: scrapeSorozatokNet, fast: true },
   { id: 'onianime', name: 'OniAnime', fn: scrapeOnianime, fast: true },
+  { id: 'sorozatcc', name: 'Sorozat.cc', fn: scrapeSorozatCC, fast: true },
   { id: 'onlinestream', name: 'OnlineStream IPTV', fn: async () => [], fast: true },
   { id: 'onlinestream_local', name: 'OnlineStream Helyi TV-k', fn: async () => [], fast: true }
 ];
@@ -215,7 +218,9 @@ function getVodCacheKey(type, id, activeScrapers, config) {
 function hasEphemeralDMDAMediaStream(streams) {
   if (!Array.isArray(streams)) return false;
   return streams.some(stream => {
-    if (stream?.source !== 'dmdamedia' || !stream.url) return false;
+    if (!stream?.url) return false;
+    if (stream.source === 'sorozatcc' && String(stream.url).includes('/proxy/sorozatcc?')) return true;
+    if (stream.source !== 'dmdamedia') return false;
     try {
       const url = new URL(stream.url);
       // Byse links are proxied for playback, but the nested upstream URL is still signed/ephemeral.
@@ -557,7 +562,7 @@ async function getStreams(type, rawId, config = {}) {
     const otherScrapers = activeScrapers.filter(s => !s.fast && s.id !== 'dmdamedia');
     const allStreams = [];
     const fastTimeoutMs = Math.min(timeoutMs, isVercelRuntime() ? 5200 : 6000);
-    const extendedFastScrapers = new Set(['filmvilag2', 'sorozatoknet']);
+    const extendedFastScrapers = new Set(['filmvilag2', 'sorozatoknet', 'sorozatcc']);
 
     // DMDAMedia must not depend on other providers returning zero results.
     // Run it alongside the fast providers so its source can appear even when
@@ -643,7 +648,7 @@ async function getStreams(type, rawId, config = {}) {
         parsedPath = parsed.pathname.toLowerCase();
       } catch {}
 
-      const isInternalProxy = parsedPath.startsWith('/proxy/hls') || parsedPath.startsWith('/proxy/byse');
+      const isInternalProxy = parsedPath.startsWith('/proxy/hls') || parsedPath.startsWith('/proxy/byse') || parsedPath.startsWith('/proxy/sorozatcc');
       const isDirectMediaFile = parsedPath.endsWith('.m3u8') || parsedPath.endsWith('.mp4');
 
       if (
