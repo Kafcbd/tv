@@ -950,6 +950,42 @@ async function scrapeSorozatCC(meta) {
         params: [Number(meta.episode), episodeId, seriesId]
       }]);
       if (!result) { logSorozat('episode_links_livewire_empty',{episodeId,seriesId}); return []; }
+
+      const playbackActionMatch = selectedEpisodeRow?.match(/wire:click(?:\.[\w-]+)?=["']setIframeUrl\(\s*(\d+)\s*,\s*(\d+)\s*\)["']/i);
+      let playbackResult = null;
+      if (playbackActionMatch) {
+        const playbackParams = playbackActionMatch.slice(1).map(Number);
+        playbackResult = await callLivewire(session, {}, [{
+          path: '',
+          method: 'setIframeUrl',
+          params: playbackParams
+        }]);
+        const playbackRecords = collectLinkRecords(playbackResult?.data || {});
+        const iframeUrls = [...String(playbackResult?.html || '').matchAll(/<iframe\b[^>]*\bsrc=["']([^"']+)["']/gi)]
+          .map(match => safeSourceUrl(decodeEntities(match[1])))
+          .slice(0, 12);
+        logSorozat('playback_action_result', {
+          action: 'setIframeUrl',
+          params: playbackParams,
+          ok: Boolean(playbackResult),
+          dataKeys: Object.keys(playbackResult?.data || {}),
+          linkRecords: playbackRecords.map(item => ({
+            host: (() => { try { return new URL(item.link).hostname.toLowerCase(); } catch { return 'invalid'; } })(),
+            url: safeSourceUrl(item.link),
+            language: String(item.language || ''),
+            quality: String(item.quality || ''),
+            storage: String(item.storage || '')
+          })).slice(0, 20),
+          iframeUrls,
+          embedUrl: safeSourceUrl(playbackResult?.data?.embedUrl || ''),
+          iframe: safeSourceUrl(playbackResult?.data?.iframe || ''),
+          iframeVideo: safeSourceUrl(playbackResult?.data?.iframeVideo || '')
+        });
+      } else {
+        logSorozat('playback_action_not_found', {
+          actions: playbackActionDiagnostics.map(item => item.action)
+        });
+      }
       const allRecords=collectLinkRecords(result.data.links);
       records=allRecords.filter(item=>isHungarianDub(item.language));
       logSorozat('episode_links_collected',{total:allRecords.length,hungarianDub:records.length,hosts:allRecords.map(x=>{try{return new URL(x.link).hostname}catch{return 'invalid'}}),languages:[...new Set(allRecords.map(x=>String(x.language||'')))].slice(0,12)});
