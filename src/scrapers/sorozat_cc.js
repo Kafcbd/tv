@@ -1003,12 +1003,13 @@ async function scrapeSorozatCC(meta) {
         const playerUrl = String(playbackResult?.data?.iframeVideo || '').trim();
         if (!/^https:\/\/(?:www\.)?videa\.hu\/player\?/i.test(playerUrl)) continue;
 
-        const extracted = await extractVideaStreams(playerUrl, 'Videa.hu', episodeTitle);
+        const extracted = await extractVideaStreams(playerUrl, 'Videa.hu');
         const actionLanguage = [
           playbackResult?.data?.language,
           playbackResult?.data?.embedLanguage,
           playbackResult?.data?.videoLanguage,
-          playbackResult?.data?.embedVideoName
+          playbackResult?.data?.embedVideoName,
+          extracted[0]?.videoTitle
         ].map(value => String(value || '').trim()).find(value =>
           /magyar.*(?:szinkron|felirat)|(?:szinkron|felirat).*magyar/i.test(value)
         ) || 'Nyelv nincs megadva';
@@ -1024,6 +1025,7 @@ async function scrapeSorozatCC(meta) {
           playerHost: 'videa.hu',
           extractedCount: extracted.length,
           streamCount: mapped.length,
+          videaTitle: String(extracted[0]?.videoTitle || '').slice(0, 180),
           language: actionLanguage
         });
       }
