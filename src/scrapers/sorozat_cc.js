@@ -12,6 +12,7 @@ let lastSorozatCcDebug = null;
 let lastVidaraDebug = null;
 
 function getLastSorozatCcDebug() { return lastSorozatCcDebug; }
+function logSorozat(stage, details = {}) { try { console.log('[Sorozat.cc]', JSON.stringify({ stage, ...details })); } catch {} }
 
 function decodeEntities(value) {
   return String(value || '')
@@ -56,15 +57,17 @@ function getSnapshots(html) {
 }
 
 async function openLivewirePage(url, componentName) {
+  const startedAt = Date.now();
+  let host = ''; try { host = new URL(url).hostname; } catch {}
   const page = await cfRequest(url, { timeoutMs: 10000 });
-  if (!page || page.status !== 200 || !page.text) return null;
-
+  if (!page || page.status !== 200 || !page.text) { logSorozat('livewire_page_failed', { host, componentName, status: page?.status || 0, elapsedMs: Date.now()-startedAt }); return null; }
   const csrf = page.text.match(/<meta name="csrf-token" content="([^"]+)"/i)?.[1];
   const cookie = page.headers?.['set-cookie'] || '';
-  if (!csrf) return null;
-
-  const component = getSnapshots(page.text).find(item => item.parsed?.memo?.name === componentName);
-  if (!component) return null;
+  if (!csrf) { logSorozat('livewire_csrf_missing', { host, componentName, bodyLength: page.text.length }); return null; }
+  const snapshots = getSnapshots(page.text);
+  const component = snapshots.find(item => item.parsed?.memo?.name === componentName);
+  if (!component) { logSorozat('livewire_component_missing', { host, componentName, snapshotCount: snapshots.length, bodyLength: page.text.length }); return null; }
+  logSorozat('livewire_page_ok', { host, componentName, bodyLength: page.text.length, elapsedMs: Date.now()-startedAt });
 
   return {
     url,
@@ -102,21 +105,18 @@ async function callLivewire(session, updates = {}, calls = []) {
     }
   });
 
-  if (!response || response.status !== 200 || !response.text) return null;
+  const startedAt = Date.now();
+  if (!response || response.status !== 200 || !response.text) { logSorozat('livewire_update_failed', { status: response?.status || 0 }); return null; }
   try {
     const payload = JSON.parse(response.text);
     const component = payload.components?.[0];
-    if (!component) return null;
+    if (!component) { logSorozat('livewire_update_empty', { bodyLength: response.text.length }); return null; }
     const snapshot = JSON.parse(component.snapshot);
     session.snapshot = component.snapshot;
-    return {
-      data: snapshot.data || {},
-      html: component.effects?.html || '',
-      component
-    };
-  } catch {
-    return null;
-  }
+    const html = component.effects?.html || '';
+    logSorozat('livewire_update_ok', { htmlLength: html.length, dataKeys: Object.keys(snapshot.data || {}), elapsedMs: Date.now()-startedAt });
+    return { data: snapshot.data || {}, html, component };
+  } catch (error) { logSorozat('livewire_update_parse_error', { message: String(error?.message || error), bodyLength: response.text.length }); return null; }
 }
 
 function extractSearchResults(html, expectedType) {
@@ -162,15 +162,15 @@ async function findTitlePath(meta) {
   const cached = searchCache.get(cacheKey);
   if (cached && Date.now() - cached.ts < CACHE_TTL_MS) return cached.path;
 
+  logSorozat('search_start', { type, titles: titles.slice(0,4), year: meta.year || null });
   const session = await openLivewirePage(SEARCH_URL, 'search');
-  if (!session) return null;
-
+  if (!session) { logSorozat('search_session_unavailable', { type }); return null; }
   for (const title of titles.slice(0, 4)) {
     const result = await callLivewire(session, { searchkeyword: title }, []);
-    if (!result?.html) continue;
-
+    if (!result?.html) { logSorozat('search_query_empty', { title }); continue; }
     const candidates = extractSearchResults(result.html, type);
     const matched = candidates.find(item => isExactTitleResult(item, title, meta.year));
+    logSorozat('search_results', { title, candidateCount: candidates.length, candidates: candidates.slice(0,8).map(x=>({path:x.path,title:x.text.slice(0,90)})), matched: matched?.path || null });
     if (matched) {
       searchCache.set(cacheKey, { path: matched.path, ts: Date.now() });
       if (searchCache.size > 200) searchCache.delete(searchCache.keys().next().value);
@@ -178,6 +178,7 @@ async function findTitlePath(meta) {
     }
   }
 
+  logSorozat('search_no_match', { type, titles: titles.slice(0,4), year: meta.year || null });
   return null;
 }
 
@@ -499,10 +500,12 @@ async function isPublicResolverHost(hostname) {
 }
 
 async function resolveVoePage(url) {
+  const startedAt=Date.now(); let stage='validate';
   try {
     const source = new URL(url);
     if (source.protocol !== 'https:' || source.username || source.password ||
         !(source.hostname === 'voe.sx' || source.hostname.endsWith('.voe.sx'))) return null;
+    stage='voe_landing';
     const first = await cfRequest(url, {
       timeoutMs: 9000,
       headers: { Referer: BASE_URL + '/', 'User-Agent': SOROZATCC_RESOLVER_UA }
@@ -518,6 +521,7 @@ async function resolveVoePage(url) {
     if (secondUrl.protocol !== 'https:' || secondUrl.username || secondUrl.password ||
         (secondUrl.port && secondUrl.port !== '443') || !(await isPublicResolverHost(secondUrl.hostname))) return null;
 
+    stage='voe_payload_page';
     const second = await cfRequest(secondUrl.href, {
       timeoutMs: 10000,
       headers: { Referer: first.finalUrl || url, 'User-Agent': SOROZATCC_RESOLVER_UA }
@@ -529,21 +533,22 @@ async function resolveVoePage(url) {
     const payload = JSON.parse(jsonMatch[1].trim());
     if (!Array.isArray(payload) || typeof payload[0] !== 'string') return null;
 
+    stage='voe_decode';
     const decoded = decodeVoePayload(payload[0]);
     const hlsUrl = String(decoded?.source || '');
-    if (!isVoeCdnUrl(hlsUrl)) return null;
-
+    if (!isVoeCdnUrl(hlsUrl)) { logSorozat('resolver_failed',{host:'voe.sx',stage,reason:'invalid_cdn_url',elapsedMs:Date.now()-startedAt}); return null; }
+    logSorozat('resolver_ok',{host:'voe.sx',kind:'voe',elapsedMs:Date.now()-startedAt});
     return { url: hlsUrl, proxyKind: 'voe', quality: '' };
-  } catch {
-    return null;
-  }
+  } catch (error) { logSorozat('resolver_failed',{host:'voe.sx',stage,reason:String(error?.message||error),elapsedMs:Date.now()-startedAt}); return null; }
 }
 
 async function resolveDoodPage(url) {
+  const startedAt=Date.now(); let stage='validate';
   try {
     const source = new URL(url);
     if (source.protocol !== 'https:' || source.username || source.password ||
         !['dood.pm', 'dood.to'].some(domain => source.hostname === domain || source.hostname.endsWith('.' + domain))) return null;
+    stage='dood_landing';
     const landing = await cfRequest(url, {
       timeoutMs: 10000,
       headers: { Referer: BASE_URL + '/', 'User-Agent': SOROZATCC_RESOLVER_UA }
@@ -564,6 +569,7 @@ async function resolveDoodPage(url) {
         if (/^[A-Za-z0-9_]+=/.test(part.trim()) && !/^dref_url=/i.test(part.trim())) cookieParts.push(part.trim());
       }
     }
+    stage='dood_embed';
     const embed = await cfRequest(iframeUrl.href, {
       timeoutMs: 10000,
       headers: {
@@ -582,6 +588,7 @@ async function resolveDoodPage(url) {
     const token = passUrl.pathname.split('/').filter(Boolean).pop();
     if (!token || !/^[A-Za-z0-9_-]{8,100}$/.test(token)) return null;
 
+    stage='dood_pass_md5';
     const pass = await cfRequest(passUrl.href, {
       timeoutMs: 9000,
       headers: {
@@ -607,10 +614,9 @@ async function resolveDoodPage(url) {
     const expiry = String(Date.now());
     const mp4Url = cdnBase + randomPath + '?token=' + encodeURIComponent(token) + '&expiry=' + expiry;
     if (!isDoodCdnUrl(mp4Url)) return null;
+    logSorozat('resolver_ok',{host:'dood.pm',kind:'dood',elapsedMs:Date.now()-startedAt});
     return { url: mp4Url, proxyKind: 'dood', quality: '', requestHeaders: { Referer: 'https://playmogo.com/', 'User-Agent': SOROZATCC_RESOLVER_UA } };
-  } catch {
-    return null;
-  }
+  } catch (error) { logSorozat('resolver_failed',{host:'dood.pm',stage,reason:String(error?.message||error),elapsedMs:Date.now()-startedAt}); return null; }
 }
 
 async function resolveSourceUrl(record) {
@@ -680,9 +686,10 @@ function buildStream(record, meta, resolvedSource) {
 }
 
 async function scrapeSorozatCC(meta) {
+  const startedAt=Date.now();
   if (!meta || !['movie', 'series'].includes(meta.type)) return [];
   if (meta.type === 'series' && (!meta.season || !meta.episode)) return [];
-
+  logSorozat('scrape_start',{type:meta.type,hungarianTitle:meta.hungarianTitle||'',englishTitle:meta.englishTitle||'',year:meta.year||null,season:meta.season||null,episode:meta.episode||null});
   const titleKey = [
     meta.type,
     normalizeTitle(meta.hungarianTitle || meta.englishTitle),
@@ -692,7 +699,8 @@ async function scrapeSorozatCC(meta) {
   ].join(':');
   try {
     const path = await findTitlePath(meta);
-    if (!path) return [];
+    if (!path) { logSorozat('scrape_no_title_path',{title:meta.hungarianTitle||meta.englishTitle,elapsedMs:Date.now()-startedAt}); return []; }
+    logSorozat('scrape_title_path',{path});
 
     let records = [];
     let pageUrl = BASE_URL + path;
@@ -701,7 +709,7 @@ async function scrapeSorozatCC(meta) {
       const season = Number(meta.season) || 1;
       pageUrl = `${BASE_URL}${path.replace(/\/+$/, '')}/evad/${season}`;
       const session = await openLivewirePage(pageUrl, 'series.episode-links');
-      if (!session) return [];
+      if (!session) { logSorozat('episode_page_unavailable',{path}); return []; }
 
       const seriesId = Number(path.match(/^\/sorozat\/(\d+)/)?.[1]) || 0;
       const buttonPattern = /wire:click="getLinks\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\)"/g;
@@ -712,16 +720,18 @@ async function scrapeSorozatCC(meta) {
           break;
         }
       }
-      if (!episodeId || !seriesId) return [];
+      if (!episodeId || !seriesId) { logSorozat('episode_id_not_found',{seriesId,requestedEpisode:Number(meta.episode)}); return []; }
+      logSorozat('episode_id_found',{seriesId,episodeId,episode:Number(meta.episode)});
 
       const result = await callLivewire(session, {}, [{
         path: '',
         method: 'getLinks',
         params: [Number(meta.episode), episodeId, seriesId]
       }]);
-      if (!result) return [];
-
-      records = collectLinkRecords(result.data.links).filter(item => isHungarianDub(item.language));
+      if (!result) { logSorozat('episode_links_livewire_empty',{episodeId,seriesId}); return []; }
+      const allRecords=collectLinkRecords(result.data.links);
+      records=allRecords.filter(item=>isHungarianDub(item.language));
+      logSorozat('episode_links_collected',{total:allRecords.length,hungarianDub:records.length,hosts:allRecords.map(x=>{try{return new URL(x.link).hostname}catch{return 'invalid'}}),languages:[...new Set(allRecords.map(x=>String(x.language||'')))].slice(0,12)});
     } else {
       const session = await openLivewirePage(pageUrl, 'movies.movie-links');
       if (!session) return [];
@@ -757,8 +767,11 @@ async function scrapeSorozatCC(meta) {
     };
 
     globalThis.__sorozatResolverDebug = [];
+    logSorozat('resolve_start',{recordCount:uniqueRecords.length,hosts:uniqueRecords.map(x=>{try{return new URL(x.link).hostname}catch{return 'invalid'}}),elapsedMs:Date.now()-startedAt});
     const resolved = await Promise.allSettled(uniqueRecords.slice(0, 40).map(async record => {
+      const host=(()=>{try{return new URL(record.link).hostname}catch{return 'invalid'}})(); const t=Date.now();
       const resolvedSource = await resolveSourceUrl(record);
+      logSorozat('resolve_record',{host,resolved:Boolean(resolvedSource?.url),kind:resolvedSource?.proxyKind||'direct',elapsedMs:Date.now()-t});
       return resolvedSource?.url ? buildStream({ ...record, quality: resolvedSource.quality || record.quality }, meta, resolvedSource) : null;
     }));
 
@@ -773,10 +786,9 @@ async function scrapeSorozatCC(meta) {
       lastSorozatCcDebug.vidara = lastVidaraDebug;
     }
 
+    logSorozat('scrape_complete',{streamCount:streams.length,elapsedMs:Date.now()-startedAt});
     return streams;
-  } catch {
-    return [];
-  }
+  } catch (error) { logSorozat('scrape_exception',{message:String(error?.message||error),elapsedMs:Date.now()-startedAt}); return []; }
 }
 
 
