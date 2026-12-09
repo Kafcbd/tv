@@ -755,7 +755,7 @@ async function resolveDoodPage(url) {
     const passPath = extractDoodPassPath(embed.text);
     if (!passPath) {
       const plain = decodeEntities(embed.text).replace(/\\\//g, '/');
-      const title = plain.match(/<title[^>]*>([\\s\\S]*?)<\\/title>/i)?.[1]?.replace(/<[^>]+>/g, ' ').trim().slice(0, 120) || '';
+      const title = plain.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1]?.replace(/<[^>]+>/g, ' ').trim().slice(0, 120) || '';
       return fail('pass_md5_path_missing', {
         status: embed.status,
         finalHost: finalEmbedUrl.hostname,
