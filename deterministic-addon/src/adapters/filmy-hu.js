@@ -12,17 +12,23 @@ function blocks(html,tagName,predicate) {
 }
 function yearOf(v){const m=String(v||'').match(/\b(18\d{2}|19\d{2}|20\d{2}|2100)\b/);return m?Number(m[1]):null;}
 function parseCards(html) {
- return blocks(html,'div',tag=>{const c=attr(tag,'class').split(/\s+/);return c.includes('card')&&c.includes('tip');}).map(block=>{
-  const tm=block.match(/<div\b[^>]*class=["'][^"']*\bcard-title\b[^"']*["'][^>]*>[\s\S]*?<a\b[^>]*>([\s\S]*?)<\/a>/i);
-  const am=block.match(/<a\b[^>]*href=["']([^"']+)["'][^>]*>/i);
-  const im=block.match(/<small\b[^>]*class=["'][^"']*float-right[^"']*text-white[^"']*["'][^>]*>([\s\S]*?)<\/small>/i);
-  const ym=block.match(/<small\b[^>]*class=["'][^"']*float-right[^"']*font-weight-normal[^"']*["'][^>]*>([\s\S]*?)<\/small>/i);
-  const title=tm?textOf(tm[1]):'', year=yearOf(ym?textOf(ym[1]):'');
-  const imdb=im&&textOf(im[1]).match(/\btt\d{5,12}\b/i);
-  if(!title||!am||!year)return null;
-  const href=attr(am[0],'href'), detailId=new URL(href,BASE).toString();
-  return {id:href,detailId,titles:[title],year,type:/SOROZAT/i.test(block)?'series':'movie',...(imdb?{externalId:imdb[0]}:{}),source:'filmy-hu'};
- }).filter(Boolean);
+ const source=String(html||''), out=[];
+ const cards=source.matchAll(/<div\b[^>]*class=["'][^"']*\bcard\b[^"']*\btip\b[^"']*["'][^>]*>([\s\S]*?)<\/div>\s*<\/div>/gi);
+ for(const match of cards){
+  const block=match[1];
+  const titleMatch=block.match(/<div\b[^>]*class=["'][^"']*\bcard-title\b[^"']*["'][^>]*>[\s\S]*?<a\b[^>]*>([\s\S]*?)<\/a>/i);
+  const anchor=block.match(/<a\b[^>]*href=["']([^"']+)["'][^>]*>/i);
+  const imdbTag=block.match(/<small\b[^>]*class=["'][^"']*\btext-white\b[^"']*["'][^>]*>([\s\S]*?)<\/small>/i);
+  const yearTag=block.match(/<small\b[^>]*>([\s\S]*?)<\/small>/gi);
+  const title=titleMatch?textOf(titleMatch[1]):'';
+  const yearText=yearTag&&yearTag.map(textOf).find(value=>yearOf(value));
+  const releaseYear=yearOf(yearText||'');
+  const imdb=imdbTag&&textOf(imdbTag[1]).match(/\btt\d{5,12}\b/i);
+  if(!title||!anchor||!releaseYear)continue;
+  const href=attr(anchor[0],'href'),detailId=new URL(href,BASE).toString();
+  out.push({id:href,detailId,titles:[title],year:releaseYear,type:/SOROZAT/i.test(block)?'series':'movie',...(imdb?{externalId:imdb[0]}:{}),source:'filmy-hu'});
+ }
+ return out;
 }
 async function requestText(url,fetchImpl){const r=await fetchImpl(url,{headers:HEADERS,redirect:'follow'});if(!r.ok)throw new Error('Filmy HU HTTP '+r.status);return r.text();}
 function createFilmyHuAdapter(fetchImpl=globalThis.fetch){
