@@ -1,0 +1,4 @@
+const assert=require('assert');const {createFilmkingAdapter}=require('../src/adapters/filmking-eu');
+const pages=new Map([['https://filmking.eu/?post_type=page&s=Teszt','<article><a class="elementor-post__thumbnail__link" href="/film/teszt"></a><div class="elementor-post__badge">2021</div><h3 class="elementor-post__title">Teszt Film 2021</h3></article>'],['https://filmking.eu/film/teszt','<iframe src="//player.example/embed"></iframe>']]);
+const fetchMock=async url=>({ok:true,text:async()=>pages.get(String(url))||''});
+(async()=>{const a=createFilmkingAdapter(fetchMock),r=await a.search({titles:['Teszt']});assert.strictEqual(r.length,1);assert.strictEqual(r[0].year,2021);assert.strictEqual(r[0].type,'movie');const s=await a.sources(r[0]);assert.strictEqual(s[0].url,'https://player.example/embed');console.log('filmking adapter tests passed');})().catch(e=>{console.error(e);process.exitCode=1;});
