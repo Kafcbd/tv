@@ -4,7 +4,7 @@ const { runSource } = require('./pipeline');
 
 const manifest = {
   id: 'hu.deterministic.addon',
-  version: '0.2.0',
+  version: '0.3.0',
   name: 'Deterministic Addon',
   description: 'Hungarian source adapter prototype with strict title/year/type selection.',
   resources: ['stream'],
