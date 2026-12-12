@@ -1,0 +1,4 @@
+const assert=require('assert');const {createFilmsarokAdapter}=require('../src/adapters/filmsarok');
+const pages=new Map([['https://www.filmsarok.hu/?s=Teszt','<article class="item movies"><h3>Teszt Film</h3><a href="/filmek/teszt"></a><span>2020</span></article>'],['https://www.filmsarok.hu/filmek/teszt','<div id="videos"><table><tr><td><a href="/provider/1">Link</a></td></tr></table></div>'],['https://www.filmsarok.hu/provider/1','<a class="btn" id="link" href="https://player.example/video"></a>']]);
+const fetchMock=async url=>({ok:true,text:async()=>pages.get(String(url))||''});
+(async()=>{const a=createFilmsarokAdapter(fetchMock),r=await a.search({titles:['Teszt']});assert.strictEqual(r.length,1);assert.strictEqual(r[0].year,2020);assert.strictEqual(r[0].type,'movie');const s=await a.sources(r[0]);assert.strictEqual(s[0].url,'https://player.example/video');console.log('filmsarok adapter tests passed');})().catch(e=>{console.error(e);process.exitCode=1;});
