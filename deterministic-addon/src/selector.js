@@ -28,7 +28,7 @@ function selectCandidate(request, candidates) {
     return { accepted: null, ambiguous: false, rejected: [], error: 'invalid-request' };
   }
 
-  const titles = new Set(request.titles.map(t => normalizeTitle(t)).filter(Boolean));
+  const titles = new Set(request.titles.map(t => normalizeTitle(t, request.year)).filter(Boolean));
   const accepted = [];
   const rejected = [];
 
