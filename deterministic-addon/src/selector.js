@@ -4,9 +4,9 @@ const TAGS = new Set([
 ]);
 
 function normalizeTitle(value, stripYear) {
-  let s = String(value || '').normalize('NFKD').replace(/[\\u0300-\\u036f]/g, '').toLowerCase();
+  let s = String(value || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
   s = s.replace(/[^a-z0-9]+/g, ' ').trim();
-  const words = s ? s.split(/\\s+/) : [];
+  const words = s ? s.split(/\s+/) : [];
   while (words.length && TAGS.has(words[words.length - 1])) words.pop();
   if (stripYear && words.length && words[words.length - 1] === String(stripYear)) words.pop();
   return words.join(' ');
