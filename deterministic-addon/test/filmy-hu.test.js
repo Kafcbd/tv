@@ -2,9 +2,9 @@ const assert = require('assert');
 const { createFilmyHuAdapter, parseCards } = require('../src/adapters/filmy-hu');
 function card(title, year, imdb, type) {
   return '<div class="card tip"><div class="card-title"><a href="/video/123">' + title +
-    '</a></div><small class="float-right text-white font-weight-normal">' + imdb +
+    '</a></div><div class="card-meta"><small class="float-right text-white font-weight-normal">' + imdb +
     '</small><small class="float-right font-weight-normal">' + year +
-    '</small>' + (type || 'FILM') + '</div>';
+    '</small>' + (type || 'FILM') + '</div></div>';
 }
 const parsed = parseCards(card('Teszt Film','2022','IMDb tt1234567') + card('Teszt Sorozat','2020','tt7654321','SOROZAT'));
 assert.strictEqual(parsed.length,2);
