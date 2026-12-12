@@ -1,28 +1,62 @@
-const TAGS = new Set(['szinkronos','feliratos','magyar','hd','fullhd','bluray','webrip']);
+const TAGS = new Set([
+  'szinkronos', 'feliratos', 'magyar', 'hd', 'fullhd', 'bluray', 'webrip',
+  '1080p', '720p', '2160p', '4k'
+]);
+
 function normalizeTitle(value, stripYear) {
-  let s = String(value || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  let s = String(value || '').normalize('NFKD').replace(/[\\u0300-\\u036f]/g, '').toLowerCase();
   s = s.replace(/[^a-z0-9]+/g, ' ').trim();
-  const words = s ? s.split(' ') : [];
+  const words = s ? s.split(/\\s+/) : [];
   while (words.length && TAGS.has(words[words.length - 1])) words.pop();
   if (stripYear && words.length && words[words.length - 1] === String(stripYear)) words.pop();
   return words.join(' ');
 }
+
+function validRequest(request) {
+  if (!request || !['movie', 'series'].includes(request.type)) return false;
+  if (!Number.isInteger(request.year) || request.year < 1888 || request.year > 2100) return false;
+  if (!Array.isArray(request.titles) || !request.titles.some(t => normalizeTitle(t, request.year))) return false;
+  if (request.type === 'series') {
+    if (!Number.isInteger(request.season) || request.season < 1) return false;
+    if (!Number.isInteger(request.episode) || request.episode < 1) return false;
+  }
+  return true;
+}
+
 function selectCandidate(request, candidates) {
-  const titles = new Set((request.titles || []).map(t => normalizeTitle(t)));
+  if (!validRequest(request)) {
+    return { accepted: null, ambiguous: false, rejected: [], error: 'invalid-request' };
+  }
+
+  const titles = new Set(request.titles.map(t => normalizeTitle(t)).filter(Boolean));
   const accepted = [];
   const rejected = [];
-  for (const c of candidates || []) {
+
+  for (const c of Array.isArray(candidates) ? candidates : []) {
     const reasons = [];
-    if (!(c.titles || []).some(t => titles.has(normalizeTitle(t, request.year)))) reasons.push('title');
-    if (c.year !== request.year) reasons.push('year');
+    if (!c || typeof c !== 'object') {
+      rejected.push({ id: null, reasons: ['invalid-candidate'] });
+      continue;
+    }
+    if (typeof c.id !== 'string' || !c.id.trim()) reasons.push('missing-detail-id');
+    if (!Array.isArray(c.titles) || !c.titles.some(t => titles.has(normalizeTitle(t, request.year)))) reasons.push('title');
+    if (!Number.isInteger(c.year) || c.year !== request.year) reasons.push('year');
     if (c.type !== request.type) reasons.push('type');
     if (request.type === 'series') {
       if (c.season !== request.season) reasons.push('season');
       if (c.episode !== request.episode) reasons.push('episode');
     }
     if (request.externalId && c.externalId && c.externalId !== request.externalId) reasons.push('externalId');
-    if (reasons.length) rejected.push({ id: c.id, reasons }); else accepted.push(c);
+
+    if (reasons.length) rejected.push({ id: c.id || null, reasons });
+    else accepted.push(c);
   }
-  return { accepted: accepted.length === 1 ? accepted[0] : null, ambiguous: accepted.length > 1, rejected };
+
+  return {
+    accepted: accepted.length === 1 ? accepted[0] : null,
+    ambiguous: accepted.length > 1,
+    rejected
+  };
 }
-module.exports = { normalizeTitle, selectCandidate };
+
+module.exports = { normalizeTitle, validRequest, selectCandidate };
