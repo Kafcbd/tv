@@ -1,6 +1,5 @@
-// Source registry: design status only. No source modules are enabled here.
 module.exports = [
-  { id:'moviedrive', name:'Moviedrive', phase:1, status:'planned' },
+  { id:'moviedrive', name:'Moviedrive', phase:1, status:'enabled', adapter:'./adapters/moviedrive' },
   { id:'jobbmintatv', name:'JobbMintATV', phase:1, status:'planned' },
   { id:'filmezek', name:'Filmezek', phase:1, status:'planned' },
   { id:'filmy-hu', name:'Filmy HU', phase:1, status:'planned' },
