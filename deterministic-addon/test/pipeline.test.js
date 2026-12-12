@@ -32,7 +32,7 @@ const { runSource } = require('../src/pipeline');
   const series = {
     id: 'demo-series',
     async search() { return [{ id: 'show', titles: ['Teszt Sorozat'], year: 2020, type: 'series' }]; },
-    async episodes() { return [{ id: 'ep1', season: 1, episode: 1 }]; },
+    async episodes() { return [{ id: 'ep1', season: 1, episode: 1 }, { id: 'ep2', season: 1, episode: 2 }]; },
     async sources(detail, episode) { return [{ url: 'https://example.test/' + detail.id + '/' + episode.id }]; }
   };
   const seriesOk = await runSource(series, { type: 'series', titles: ['Teszt Sorozat'], year: 2020, season: 1, episode: 1 });
