@@ -1,1 +1,1 @@
-{"name":"deterministic-addon","version":"0.1.0","private":true,"type":"commonjs","scripts":{"start":"node src/server.js","test":"node test/selector.test.js && node test/pipeline.test.js && node test/moviedrive.test.js"}}
+{"name":"deterministic-addon","version":"0.2.0","private":true,"type":"commonjs","scripts":{"start":"node src/server.js","test":"node test/selector.test.js && node test/pipeline.test.js && node test/moviedrive.test.js"}}
