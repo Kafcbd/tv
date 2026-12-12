@@ -15,19 +15,16 @@ assert.strictEqual(selectCandidate(movie(['Teszt Film'], 2022), [cand('a', ['Tes
 assert.strictEqual(selectCandidate({ type: 'movie', titles: [], year: 2022 }, [cand('a', ['Teszt'], 2022)]).error, 'invalid-request');
 
 const show = cand('show-1', ['Teszt Sorozat'], 2020, 'series');
-const showSelection = selectCandidate({ type: 'series', titles: ['Teszt Sorozat'], year: 2020, season: 2, episode: 5 }, [show]);
-assert.strictEqual(showSelection.accepted.id, 'show-1', 'show selection must not require episode metadata');
-const epRequest = { season: 2, episode: 5 };
-assert.strictEqual(selectEpisodeCandidate(epRequest, show, [
+assert.strictEqual(selectCandidate({ type: 'series', titles: ['Teszt Sorozat'], year: 2020, season: 2, episode: 5 }, [show]).accepted.id, 'show-1');
+assert.strictEqual(selectEpisodeCandidate({ season: 2, episode: 5 }, show, [
   { id: 's02e05', season: 2, episode: 5 },
   { id: 's02e06', season: 2, episode: 6 }
 ]).accepted.id, 's02e05');
-assert.strictEqual(selectEpisodeCandidate(epRequest, show, [
+assert.strictEqual(selectEpisodeCandidate({ season: 2, episode: 5 }, show, [
   { id: 's02e06', season: 2, episode: 6 }
 ]).accepted, null);
-assert.strictEqual(selectEpisodeCandidate(epRequest, show, [
+assert.strictEqual(selectEpisodeCandidate({ season: 2, episode: 5 }, show, [
   { id: 'a', season: 2, episode: 5 },
   { id: 'b', season: 2, episode: 5 }
 ]).accepted, null);
-
 console.log('selector tests passed');
