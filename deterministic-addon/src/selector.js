@@ -23,8 +23,14 @@ function validRequest(request) {
   return true;
 }
 
-function selectCandidate(request, candidates) {
-  if (!validRequest(request)) {
+function selectCandidate(request, candidates, options = {}) {
+  const requireEpisode = options.requireEpisode === true;
+  if (!request || !['movie', 'series'].includes(request.type) ||
+      !Number.isInteger(request.year) || request.year < 1888 || request.year > 2100 ||
+      !Array.isArray(request.titles) || !request.titles.some(t => normalizeTitle(t, request.year)) ||
+      (requireEpisode && request.type === 'series' &&
+        (!Number.isInteger(request.season) || request.season < 1 ||
+         !Number.isInteger(request.episode) || request.episode < 1))) {
     return { accepted: null, ambiguous: false, rejected: [], error: 'invalid-request' };
   }
 
@@ -42,7 +48,7 @@ function selectCandidate(request, candidates) {
     if (!Array.isArray(c.titles) || !c.titles.some(t => titles.has(normalizeTitle(t, request.year)))) reasons.push('title');
     if (!Number.isInteger(c.year) || c.year !== request.year) reasons.push('year');
     if (c.type !== request.type) reasons.push('type');
-    if (request.type === 'series') {
+    if (requireEpisode && request.type === 'series') {
       if (c.season !== request.season) reasons.push('season');
       if (c.episode !== request.episode) reasons.push('episode');
     }
@@ -59,4 +65,17 @@ function selectCandidate(request, candidates) {
   };
 }
 
-module.exports = { normalizeTitle, validRequest, selectCandidate };
+function selectEpisodeCandidate(request, show, episodes) {
+  if (!show || show.type !== 'series') {
+    return { accepted: null, ambiguous: false, rejected: [], error: 'invalid-show' };
+  }
+  return selectCandidate({
+    type: 'series',
+    titles: show.titles,
+    year: show.year,
+    season: request.season,
+    episode: request.episode
+  }, episodes, { requireEpisode: true });
+}
+
+module.exports = { normalizeTitle, validRequest, selectCandidate, selectEpisodeCandidate };
