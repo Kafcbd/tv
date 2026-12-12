@@ -6,7 +6,9 @@ assert.deepStrictEqual(parseVideoSources("src: 'https:\\/\\/cdn.example/video.m3
   { url: 'https://cdn.example/video.m3u8', title: '1080p', quality: 1080 }
 ]);
 
+let searchCalls = 0;
 const fetchMock = async (url) => {
+  if (url.includes('req=search')) searchCalls += 1;
   if (url.includes('req=search')) return { ok: true, json: async () => ({
     0: { id: 12, title: 'Teszt Film', release: '2022', type: 'Film' },
     1: { id: 13, title: 'Teszt Sorozat', release: '2020', type: 'Sorozat' },
@@ -20,7 +22,8 @@ const fetchMock = async (url) => {
 
 (async () => {
   const adapter = createMoviedriveAdapter(fetchMock);
-  const results = await adapter.search({ titles: ['Teszt Film'] });
+  const results = await adapter.search({ titles: ['Teszt Film', 'Test Movie'] });
+  assert.strictEqual(searchCalls, 2, 'every title alias must be searched');
   assert.strictEqual(results.length, 2);
   assert.strictEqual(results[0].year, 2022);
   assert.strictEqual(results[0].type, 'movie');
