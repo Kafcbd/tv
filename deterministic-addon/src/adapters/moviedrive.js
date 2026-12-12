@@ -77,4 +77,4 @@ function createMoviedriveAdapter(fetchImpl = globalThis.fetch) {
   };
 }
 
-module.exports = { createMoviedriveAdapter, parseYear, parseVideoSources };
+module.exports = { createAdapter: createMoviedriveAdapter, createMoviedriveAdapter, parseYear, parseVideoSources };
