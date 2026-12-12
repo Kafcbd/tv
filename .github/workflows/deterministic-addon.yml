@@ -1,0 +1,28 @@
+name: Deterministic Addon Tests
+
+on:
+  push:
+    branches:
+      - design/deterministic-addon
+    paths:
+      - 'deterministic-addon/**'
+      - '.github/workflows/deterministic-addon.yml'
+  pull_request:
+    paths:
+      - 'deterministic-addon/**'
+      - '.github/workflows/deterministic-addon.yml'
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: deterministic-addon
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.ref || github.ref }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm test
