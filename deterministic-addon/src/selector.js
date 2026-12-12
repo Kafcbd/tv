@@ -13,14 +13,11 @@ function normalizeTitle(value, stripYear) {
 }
 
 function validRequest(request) {
-  if (!request || !['movie', 'series'].includes(request.type)) return false;
-  if (!Number.isInteger(request.year) || request.year < 1888 || request.year > 2100) return false;
-  if (!Array.isArray(request.titles) || !request.titles.some(t => normalizeTitle(t, request.year))) return false;
-  if (request.type === 'series') {
-    if (!Number.isInteger(request.season) || request.season < 1) return false;
-    if (!Number.isInteger(request.episode) || request.episode < 1) return false;
-  }
-  return true;
+  return !!request && ['movie', 'series'].includes(request.type) &&
+    Number.isInteger(request.year) && request.year >= 1888 && request.year <= 2100 &&
+    Array.isArray(request.titles) && request.titles.some(t => normalizeTitle(t, request.year)) &&
+    (request.type !== 'series' || (Number.isInteger(request.season) && request.season > 0 &&
+      Number.isInteger(request.episode) && request.episode > 0));
 }
 
 function selectCandidate(request, candidates, options = {}) {
@@ -37,7 +34,6 @@ function selectCandidate(request, candidates, options = {}) {
   const titles = new Set(request.titles.map(t => normalizeTitle(t, request.year)).filter(Boolean));
   const accepted = [];
   const rejected = [];
-
   for (const c of Array.isArray(candidates) ? candidates : []) {
     const reasons = [];
     if (!c || typeof c !== 'object') {
@@ -53,29 +49,29 @@ function selectCandidate(request, candidates, options = {}) {
       if (c.episode !== request.episode) reasons.push('episode');
     }
     if (request.externalId && c.externalId && c.externalId !== request.externalId) reasons.push('externalId');
-
     if (reasons.length) rejected.push({ id: c.id || null, reasons });
     else accepted.push(c);
   }
-
-  return {
-    accepted: accepted.length === 1 ? accepted[0] : null,
-    ambiguous: accepted.length > 1,
-    rejected
-  };
+  return { accepted: accepted.length === 1 ? accepted[0] : null, ambiguous: accepted.length > 1, rejected };
 }
 
 function selectEpisodeCandidate(request, show, episodes) {
   if (!show || show.type !== 'series') {
     return { accepted: null, ambiguous: false, rejected: [], error: 'invalid-show' };
   }
+  const normalizedEpisodes = (Array.isArray(episodes) ? episodes : []).map(episode => ({
+    ...episode,
+    titles: show.titles,
+    year: show.year,
+    type: 'series'
+  }));
   return selectCandidate({
     type: 'series',
     titles: show.titles,
     year: show.year,
     season: request.season,
     episode: request.episode
-  }, episodes, { requireEpisode: true });
+  }, normalizedEpisodes, { requireEpisode: true });
 }
 
 module.exports = { normalizeTitle, validRequest, selectCandidate, selectEpisodeCandidate };
