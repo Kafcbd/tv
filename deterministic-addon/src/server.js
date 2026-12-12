@@ -69,7 +69,8 @@ async function collectStreams(request) {
   const enabled = registry.filter(item => item.status === 'enabled' && item.adapter);
   const results = await Promise.allSettled(enabled.map(async item => {
     const adapterModule = require(item.adapter);
-    const adapter = adapterModule.createMoviedriveAdapter();
+    if (typeof adapterModule.createAdapter !== 'function') throw new Error('Adapter factory missing: ' + item.id);
+    const adapter = adapterModule.createAdapter();
     return runSource(adapter, normalizedRequest);
   }));
   const streams = [];
