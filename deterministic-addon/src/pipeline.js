@@ -36,8 +36,8 @@ async function runSource(module, request) {
   const links = await module.sources(selection.accepted, episode);
   if (!Array.isArray(links)) return emptyResult(module.id, selection, { error: 'invalid-source-response' });
 
-  // Do not leak links that cannot be represented as playable Nuvio streams.
-  const streams = links.filter(link => link && typeof link.url === 'string' && /^https?:\\/\\//i.test(link.url));
+  // Only HTTP(S) URLs can be exposed as playable streams.
+  const streams = links.filter(link => link && typeof link.url === 'string' && /^https?:\/\//i.test(link.url));
   return { sourceId: module.id, streams, selection, ...(episodeSelection ? { episodeSelection } : {}) };
 }
 
