@@ -1,4 +1,5 @@
 const http = require('http');
+const sources = require('./sources');
 const manifest = {
   id: 'hu.deterministic.addon', version: '0.1.0', name: 'Deterministic Addon',
   description: 'Deterministic detail-page selection prototype. No source modules enabled yet.',
@@ -13,7 +14,8 @@ const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://localhost');
   if (url.pathname === '/manifest.json') return send(res, manifest);
   if (url.pathname.startsWith('/stream/')) return send(res, { streams: [] });
-  if (url.pathname === '/health') return send(res, { ok: true, version: manifest.version, sourcesEnabled: 0 });
+  if (url.pathname === '/sources') return send(res, { sources });
+  if (url.pathname === '/health') return send(res, { ok: true, version: manifest.version, sourcesEnabled: sources.filter(s => s.status === 'enabled').length, sourcesPlanned: sources.length });
   res.writeHead(404, { 'Content-Type': 'application/json' });
   res.end(JSON.stringify({ error: 'not found' }));
 });

@@ -1,0 +1,28 @@
+// Source registry: design status only. No source modules are enabled here.
+module.exports = [
+  { id:'moviedrive', name:'Moviedrive', phase:1, status:'planned' },
+  { id:'jobbmintatv', name:'JobbMintATV', phase:1, status:'planned' },
+  { id:'filmezek', name:'Filmezek', phase:1, status:'planned' },
+  { id:'filmy-hu', name:'Filmy HU', phase:1, status:'planned' },
+  { id:'sorozat-cc', name:'Sorozat.cc', phase:1, status:'planned' },
+  { id:'wofvideo', name:'wofvideo', phase:1, status:'planned' },
+  { id:'filmsarok', name:'Filmsarok', phase:1, status:'planned' },
+  { id:'mozikatalogus', name:'Mozikatalogus', phase:1, status:'planned' },
+  { id:'animedrive', name:'Animedrive', phase:1, status:'planned' },
+  { id:'ppcrn', name:'PPCRN', phase:1, status:'planned' },
+  { id:'filmking-eu', name:'Filmking.eu', phase:2, status:'planned' },
+  { id:'dmdamedia', name:'dmdamedia', phase:2, status:'planned' },
+  { id:'filmpapa-hd', name:'FilmPapa HD', phase:2, status:'planned' },
+  { id:'sorozatok-net', name:'Sorozatok.net', phase:2, status:'planned' },
+  { id:'onlinefilmekingyen', name:'Onlinefilmekingyen', phase:2, status:'planned' },
+  { id:'filmvilag2', name:'Filmvilag2', phase:2, status:'planned' },
+  { id:'filmecske', name:'Filmecske', phase:2, status:'planned' },
+  { id:'mozimix', name:'MoziMix', phase:3, status:'conditional', reason:'login-bound search in checked version' },
+  { id:'netmozi', name:'NetMozi', phase:3, status:'conditional', reason:'captcha/session' },
+  { id:'3728-hu', name:'3728 HU', phase:3, status:'conditional', reason:'cloudflare/captcha complexity' },
+  { id:'mozigo', name:'MoziGo', phase:3, status:'conditional', reason:'session, movie-only handling' },
+  { id:'stb-hu', name:'stb.hu', phase:3, status:'conditional', reason:'weak type metadata' },
+  { id:'indafilm', name:'IndaFilm', phase:3, status:'conditional', reason:'no dedicated search' },
+  { id:'indavideo', name:'Indavideó', phase:3, status:'conditional', reason:'video-sharing, extra checks required' },
+  { id:'scream', name:'Scream', phase:4, status:'excluded', reason:'account and Widevine DRM' }
+];
