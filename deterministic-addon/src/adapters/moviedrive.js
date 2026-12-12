@@ -27,23 +27,28 @@ function createMoviedriveAdapter(fetchImpl = globalThis.fetch) {
   return {
     id: 'moviedrive',
     async search(request) {
-      const query = encodeURIComponent(request.titles[0]);
-      const payload = await requestJson(API + 'search&q=' + query, fetchImpl);
-      const results = [];
-      for (const [key, entry] of Object.entries(payload || {})) {
-        if (key === 'oldal_max' || !entry || typeof entry !== 'object') continue;
-        const type = entry.type === 'Film' ? 'movie' : entry.type === 'Sorozat' ? 'series' : null;
-        if (!type) continue;
-        results.push({
-          id: String(entry.id || ''),
-          detailId: String(entry.id || ''),
-          titles: [String(entry.title || '')],
-          year: parseYear(entry.release),
-          type,
-          source: 'moviedrive'
-        });
+      const queries = [...new Set((request.titles || []).filter(title => typeof title === 'string' && title.trim()))];
+      const payloads = await Promise.all(queries.map(title =>
+        requestJson(API + 'search&q=' + encodeURIComponent(title), fetchImpl)
+      ));
+      const byId = new Map();
+      for (const payload of payloads) {
+        for (const [key, entry] of Object.entries(payload || {})) {
+          if (key === 'oldal_max' || !entry || typeof entry !== 'object' || entry.id == null) continue;
+          const type = entry.type === 'Film' ? 'movie' : entry.type === 'Sorozat' ? 'series' : null;
+          if (!type) continue;
+          const candidate = {
+            id: String(entry.id),
+            detailId: String(entry.id),
+            titles: [String(entry.title || '')],
+            year: parseYear(entry.release),
+            type,
+            source: 'moviedrive'
+          };
+          byId.set(candidate.id, candidate);
+        }
       }
-      return results;
+      return [...byId.values()];
     },
     async episodes(show) {
       const payload = await requestJson(API + 'details&id=' + encodeURIComponent(show.detailId), fetchImpl);
