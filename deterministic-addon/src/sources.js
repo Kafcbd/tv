@@ -22,6 +22,6 @@ module.exports = [
   { id:'mozigo', name:'MoziGo', phase:3, status:'conditional', reason:'session, movie-only handling' },
   { id:'stb-hu', name:'stb.hu', phase:3, status:'conditional', reason:'weak type metadata' },
   { id:'indafilm', name:'IndaFilm', phase:3, status:'conditional', reason:'no dedicated search' },
-  { id:'indavideo', name:'Indavideó', phase:3, status:'conditional', reason:'video-sharing, extra checks required' },
+  { id:'indavideo', name:'Indavideó', phase:0, status:'overlap', reason:'already present in FilmTár HU' },
   { id:'scream', name:'Scream', phase:4, status:'excluded', reason:'account and Widevine DRM' }
 ];
