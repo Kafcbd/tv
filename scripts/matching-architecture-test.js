@@ -31,4 +31,8 @@ test('Régi scraperformátum: adapteren keresztül továbbra is rangsorolható',
 });
 test('A központi processCandidates API működik', () => { const r = processCandidates({ hungarianTitle: 'Mátrix', type: 'movie' }, [{ title: 'Mátrix' }], { minScore: 65 }); assert.equal(r.length, 1); assert.equal(r[0].matchScore, 100); });
 test('Cím- és epizódeltérés egy tömör figyelmeztetést ad', () => { const c = normalizeCandidate(meta, { sourcePage: verifiedPage, embed: { title: 'Teljesen más S11E02' } }); const v = verifyCandidate(c, 0); assert.equal(v.warnings.length, 1); assert.match(v.warnings[0], /^⚠️ Videócím eltér:/); });
-console.log('\nArchitektúra tesztek: ' + passed + '/12 sikeres');
+test('Ellentmondó számszerű forrásoldali epizódadat felülírja a hibás verified jelölést', () => {
+ const c = normalizeCandidate(meta, { sourcePage: { ...verifiedPage, season: 11, episode: 6, verification: { pageLoaded: true, titleMatched: true, seasonMatched: true, episodeMatched: true } } });
+ assert.equal(verifyCandidate(c, 100).accepted, false);
+});
+console.log('\nArchitektúra tesztek: ' + passed + '/13 sikeres');
