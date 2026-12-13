@@ -13,7 +13,7 @@ module.exports = [
   { id:'dmdamedia', name:'dmdamedia', phase:2, status:'overlap' },
   { id:'filmpapa-hd', name:'FilmPapa HD', phase:2, status:'enabled', adapter:'./adapters/filmpapa', reason:'movie results only; series year not guaranteed' },
   { id:'sorozatok-net', name:'Sorozatok.net', phase:2, status:'overlap' },
-  { id:'onlinefilmekingyen', name:'Onlinefilmekingyen', phase:2, status:'planned' },
+  { id:'onlinefilmekingyen', name:'Onlinefilmekingyen', phase:1, status:'enabled', adapter:'./adapters/onlinefilmekingyen' },
   { id:'filmvilag2', name:'Filmvilag2', phase:2, status:'overlap' },
   { id:'filmecske', name:'Filmecske', phase:2, status:'enabled', adapter:'./adapters/filmecske', reason:'movie results only' },
   { id:'mozimix', name:'MoziMix', phase:3, status:'conditional', reason:'login-bound search in checked version' },
