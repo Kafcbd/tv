@@ -6,8 +6,8 @@ function verifySourcePage(page, requested) {
   if (proof.pageLoaded !== true || proof.titleMatched !== true) return { accepted: false, reason: 'source-page-proof-incomplete', warnings: [] };
   if (requested.type === 'series') {
     const season = page.season ?? proof.season, episode = page.episode ?? proof.episode;
-    const seasonOk = proof.seasonMatched === true || (Number.isInteger(season) && season === requested.season);
-    const episodeOk = proof.episodeMatched === true || (Number.isInteger(episode) && episode === requested.episode);
+    const seasonOk = Number.isInteger(season) ? season === requested.season : proof.seasonMatched === true;
+    const episodeOk = Number.isInteger(episode) ? episode === requested.episode : proof.episodeMatched === true;
     if (!seasonOk || !episodeOk) return { accepted: false, reason: 'source-page-episode-unverified', warnings: [] };
   }
   if (requested.type === 'movie' && requested.year && page.year && page.year !== requested.year) return { accepted: false, reason: 'source-page-year-mismatch', warnings: [] };
