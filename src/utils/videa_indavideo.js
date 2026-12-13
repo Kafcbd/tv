@@ -199,7 +199,7 @@ async function extractVideaStreams(vcodeOrUrl, sourceLabelOrContext = 'Videa.hu'
 async function extractIndavideoStreams(urlOrHash, sourceLabelOrContext = 'Indavideo.hu', customTitle = '') {
   const resolverContext = sourceLabelOrContext && typeof sourceLabelOrContext === 'object' ? sourceLabelOrContext : null;
   const sourceLabel = resolverContext?.sourceId || (typeof sourceLabelOrContext === 'string' ? sourceLabelOrContext : 'Indavideo.hu');
-  const displayTitle = resolverContext?.sourcePage?.title || (resolverContext ? '' : customTitle);
+  const displayTitle = resolverContext?.sourcePage?.title || resolverContext?.displayTitle || (resolverContext ? '' : customTitle);
   const streams = [];
   const input = String(urlOrHash || '').trim();
   if (!input) return streams;
