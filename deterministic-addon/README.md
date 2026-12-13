@@ -26,11 +26,11 @@ The service listens on `PORT` (default 7000).
 
 ## Source status
 
-Eight sources currently have adapters enabled: Moviedrive, Filmy HU, Animedrive, Filmsarok, FilmKing.eu (movies), FilmPapa HD (movies), Filmecske (movies), and Onlinefilmekingyen.
+Eleven sources currently have adapters registered as enabled: Moviedrive, JobbMintATV, Filmy HU, Sorozat.cc, Sorozatok.net, Animedrive, Filmsarok, FilmKing.eu (movies), FilmPapa HD (movies), Filmecske (movies), and Onlinefilmekingyen. JobbMintATV, Sorozat.cc and Sorozatok.net are newly wired into the standalone runtime.
 
-Seven entries are marked `overlap` because they already exist in FilmTár HU: JobbMintATV, Filmezek, Sorozat.cc, DMDAMedia, Sorozatok.net, Filmvilág2, and Indavideó.
+The seven former overlap entries have now been addressed in this addon: JobbMintATV, Sorozat.cc and Sorozatok.net have enabled adapters; DMDAMedia and Filmvilág2 have conservative adapters but remain conditional; Filmezek and Indavideó have explicit no-result adapters because the supplied Kodi build does not provide the metadata needed for strict matching.
 
-Nine entries remain `conditional` because the checked Kodi source does not reliably supply the year/type/episode metadata required by the strict selector, or has login/CAPTCHA/session constraints: wofvideo, Mozikatalógus, PPCRN, MoziMix, NetMozi, 3728 HU, MoziGo, stb.hu, and IndaFilm.
+Thirteen entries remain `conditional` because the checked Kodi source does not reliably supply the year/type/episode metadata required by the strict selector, or has login/CAPTCHA/session constraints: wofvideo, Mozikatalógus, PPCRN, DMDAMedia, Filmvilág2, Filmezek, Indavideó, MoziMix, NetMozi, 3728 HU, MoziGo, stb.hu, and IndaFilm.
 
 Scream is excluded because the Kodi source requires an account and Widevine DRM.
 
