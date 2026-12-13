@@ -41,7 +41,7 @@ async function scrapeJobbMintATV(meta) {
     if (baseEn && baseEn.length >= 3) addTerm(baseEn);
   }
 
-  const baseDomains = ['https://jobbmintatv.org', 'https://jobbmintatv.pro'];
+  const baseDomains = ['https://jobbmintatv.pro', 'https://jobbmintatv.org'];
   const seenUrls = new Set();
 
   for (const term of searchTerms) {
