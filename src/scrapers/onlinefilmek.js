@@ -295,7 +295,7 @@ async function scrapeOnlineFilmek(meta) {
         if ((!resolved || !resolved.length) && (embedUrl.includes('.mp4') || embedUrl.includes('.m3u8'))) {
           streams.push({
             name: '[HU] OnlineFilmek 720p HD',
-            title: \`\${sourceContext.sourcePage.title || hu}\n🇭🇺 OnlineFilmekIngyen • 720p HD • Szinkron\`,
+            title: (sourceContext.sourcePage.title || hu) + '\n🇭🇺 OnlineFilmekIngyen • 720p HD • Szinkron',
             url: embedUrl, quality: '720p', height: 720, source: 'onlinefilmek',
             sourcePage: { ...sourceContext.sourcePage },
             embed: { provider: 'direct', title: '', url: embedUrl }
