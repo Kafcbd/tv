@@ -30,4 +30,3 @@ jobs:
         continue-on-error: true
       - name: Run complete project test suite
         run: npm test
-        continue-on-error: true
