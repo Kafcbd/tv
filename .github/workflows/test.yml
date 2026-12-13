@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - test
+      - merge/optimized-magyar-addon
   pull_request:
     branches:
       - test
