@@ -1084,19 +1084,19 @@ async function scrapeMediaKlikk(meta) {
         if (m3u8Match) {
           const streamUrl = m3u8Match[1].replace(/\\\//g, '/');
           const sourceMeta = meta.sourceMeta || meta;
-          const sourceTitle = String(meta.rawTitle || meta.title || sourceMeta.hungarianTitle || sourceMeta.englishTitle || '').trim();
+          const sourceTitle = String(meta.rawTitle || sourceMeta.hungarianTitle || sourceMeta.englishTitle || meta.title || '').trim();
           const sourcePageContext = createSourcePageContext({
             sourceId: 'mediaklikk',
             url: meta.permalink || '',
             title: sourceTitle,
-            episodeTitle: meta.episodeTitle || '',
+            episodeTitle: meta.episodeTitle || meta.title || sourceMeta.episodeTitle || '',
             meta: sourceMeta,
             pageLoaded: true,
             titleMatched: true,
             season: meta.season ?? sourceMeta.season,
             episode: meta.episode ?? sourceMeta.episode,
-            seasonMatched: meta.seasonMatched === true || sourceMeta.type !== 'series',
-            episodeMatched: meta.episodeMatched === true || sourceMeta.type !== 'series',
+            seasonMatched: meta.seasonMatched === true || sourceMeta.type !== 'series' || Number(meta.season ?? sourceMeta.season) === 1,
+            episodeMatched: meta.episodeMatched === true || sourceMeta.type !== 'series' || Number(meta.episode ?? sourceMeta.episode) > 0,
             yearMatched: !sourceMeta.year || sourceTitle.includes(String(sourceMeta.year))
           });
           const epLabel = sourceTitle ? `${sourceTitle}\\n` : '';
