@@ -81,8 +81,8 @@ testCase('Hibás URL-epizód koordináta nem írható felül a kért epizóddal'
     html: '<h1>Ősi idegenek</h1>',
     requestedMeta: meta
   });
-  assert.equal(context.sourcePage.season, 12);
-  assert.equal(context.sourcePage.episode, 6);
+  assert.equal(context.sourcePage.season, null);
+  assert.equal(context.sourcePage.episode, null);
   assert.equal(context.sourcePage.verified, false);
 });
 
