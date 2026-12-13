@@ -1340,7 +1340,7 @@ async function scrapeMediaKlikk(meta) {
                       season,
                       episode,
                       seasonMatched: !isSeries || parsed.season === season || (parsed.season == null && season === 1),
-                      episodeMatched: !isSeries || parsed.episode === episode || (parsed.episode == null && Boolean(epTitle && normItemTitle.includes(epTitle)),
+                      episodeMatched: !isSeries || parsed.episode === episode || (parsed.episode == null && Boolean(epTitle && normItemTitle.includes(epTitle))),
                       yearMatched: !meta.year || rawTitle.includes(String(meta.year))
                     }).sourcePage,
                     playerUrl: permalink,
