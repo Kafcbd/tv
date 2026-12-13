@@ -28,8 +28,11 @@ async function scrapeJobbMintATV(meta) {
 
   const searchTerms = [];
   const addTerm = (t) => {
-    const n = normalize(t);
-    if (n && n.length >= 2 && !searchTerms.includes(n)) searchTerms.push(n);
+    const raw = String(t || '').trim().replace(/\s+/g, ' ');
+    const normalized = normalize(raw);
+    for (const term of [raw, normalized]) {
+      if (term && term.length >= 2 && !searchTerms.includes(term)) searchTerms.push(term);
+    }
   };
   addTerm(hu);
   const baseHu = hu.split(/[:\-–&]/)[0].trim();
@@ -65,10 +68,24 @@ async function scrapeJobbMintATV(meta) {
         }
         if (html.includes('Nincs')) continue;
 
-        const links = [...html.matchAll(/<a href=["']([^"']+)["'][^>]*><div[^>]*>([^<]+)<\/div><\/a>/gi)].map(m => ({
-          url: m[1].startsWith('//') ? 'https:' + m[1] : m[1],
-          title: m[2].trim()
-        }));
+        // AJAX markup varies: href is not always the first attribute and result titles
+        // may be wrapped in spans or other nested elements.
+        const links = [...html.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi)].map(m => {
+          const hrefMatch = m[1].match(/\bhref\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s>]+))/i);
+          const title = m[2]
+            .replace(/<[^>]*>/g, ' ')
+            .replace(/&nbsp;|&#160;/gi, ' ')
+            .replace(/&amp;/gi, '&')
+            .replace(/&quot;/gi, '"')
+            .replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n)))
+            .replace(/\s+/g, ' ')
+            .trim();
+          const href = hrefMatch && (hrefMatch[1] || hrefMatch[2] || hrefMatch[3]);
+          return href && title ? {
+            url: href.startsWith('//') ? 'https:' + href : href,
+            title
+          } : null;
+        }).filter(Boolean);
 
         if (links.length === 0) continue;
 
