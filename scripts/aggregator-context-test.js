@@ -1,5 +1,7 @@
 'use strict';
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 const { createSourcePageContext } = require('../src/matching/source-page');
 const { rankStreams } = require('../src/matching');
 let passed = 0;
@@ -21,4 +23,30 @@ testCase('nincs verified epizód-bizonyíték nélkül', () => {
  const c = createSourcePageContext({ sourceId: 'dmdamedia', title: 'Ősi idegenek', meta, pageLoaded: true, titleMatched: true, season: 13, episode: 6, seasonMatched: false, episodeMatched: true });
  assert.equal(c.sourcePage.verified, false);
 });
-console.log('\nAggregator context tesztek: ' + passed + '/6 sikeres');
+
+const scraperSources = {
+ jobbmintatv: fs.readFileSync(path.join(__dirname, '../src/scrapers/jobbmintatv.js'), 'utf8'),
+ filmezek: fs.readFileSync(path.join(__dirname, '../src/scrapers/filmezek.js'), 'utf8'),
+ filmvilag2: fs.readFileSync(path.join(__dirname, '../src/scrapers/filmvilag.js'), 'utf8'),
+ dmdamedia: fs.readFileSync(path.join(__dirname, '../src/scrapers/dmdamedia.js'), 'utf8')
+};
+testCase('JobbMintATV minden iframe-et a közös contextes dispatcherhez ad, kézi figyelmeztetés nélkül', () => {
+ assert.match(scraperSources.jobbmintatv, /resolveAnyEmbed\(iframeSrc, resolverContext\)/);
+ assert.doesNotMatch(scraperSources.jobbmintatv, /⚠️ Videócím eltér/);
+});
+testCase('Filmezek Videa és OK.ru útvonala ugyanazt a forrásoldali kontextust kapja', () => {
+ assert.match(scraperSources.filmezek, /resolveVideaEmbed\(embed, sourceContext\)/);
+ assert.match(scraperSources.filmezek, /extractOkRuStreams\(embed, sourceContext\)/);
+});
+testCase('Filmvilág2 Videa, Indavideo és OK.ru feloldása megőrzi a cikk kontextusát', () => {
+ assert.match(scraperSources.filmvilag2, /resolveVideaEmbed\(iframeSrc, sourceContext\)/);
+ assert.match(scraperSources.filmvilag2, /resolveAnyEmbed\(iframeSrc, sourceContext\)/);
+ assert.match(scraperSources.filmvilag2, /extractOkRuStreams\(iframeSrc, sourceContext\)/);
+});
+testCase('DMDAMedia Videa/Byse embed címét nem használja korai elutasításra', () => {
+ assert.match(scraperSources.dmdamedia, /sourcePage: \{ \.\.\.sourceContext\.sourcePage \}/);
+ assert.match(scraperSources.dmdamedia, /embed: \{ provider: 'byse', title: byseData\.videoTitle/);
+ assert.doesNotMatch(scraperSources.dmdamedia, /if \(!titleCheck\.accepted\)/);
+});
+
+console.log('\nAggregator context tesztek: ' + passed + '/10 sikeres');
