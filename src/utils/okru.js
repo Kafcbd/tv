@@ -1,4 +1,5 @@
 'use strict';
+const OKRU_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)';
 // Shared OK.ru metadata/stream extraction. Source-page provenance stays separate from embed metadata.
 async function extractOkRuStreams(embedUrl, providerNameOrContext = 'Filmezek', mediaMeta = null) {
   const legacy = typeof providerNameOrContext === 'string';
