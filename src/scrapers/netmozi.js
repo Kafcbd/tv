@@ -633,16 +633,6 @@ async function searchAndScrapeNetMozi(cleanTitle, targetYear, isSeries, season, 
       yearVerified
     };
 
-    // Fast-path: Directly resolve via unmetered Mindjart bypass if mid is known
-    if (best && best.mid) {
-      const s = season || 1;
-      const e = episode || 1;
-      const directStreams = await scrapeMindjartDirect(best.mid, best.isSeries, s, e, cleanTitle, scrapeOpts);
-      if (directStreams && directStreams.length > 0) {
-        return directStreams;
-      }
-    }
-
     // Step 3: Fetch details/episode page with automatic 301/302 redirect following
     let targetPageUrl = best.link.startsWith('http') ? best.link : (`https://netmozi.com${best.link}`);
     if (best.isSeries) {
@@ -766,7 +756,8 @@ async function scrapeNetMozi(metaOrTitle, year = null, season = null, episode = 
         : `https://netmozi.com/filmek/${mid}/${finalSlug}`;
 
       const cookieJar = new Map();
-      const fallbackStreams = await scrapeNetMoziDetailPage(pageUrl, cleanTitle || finalSlug.replace(/-/g, ' '), { ...scrapeOpts, mid }, cookieJar, s, e);
+      const pageRequestedMeta = { ...requestedMeta, type: isSer ? 'series' : 'movie', season: s, episode: e };
+      const fallbackStreams = await scrapeNetMoziDetailPage(pageUrl, cleanTitle || finalSlug.replace(/-/g, ' '), { ...scrapeOpts, requestedMeta: pageRequestedMeta, mid }, cookieJar, s, e);
       return fallbackStreams;
     }
   }
