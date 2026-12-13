@@ -416,13 +416,16 @@ function buildNetMoziSourcePageContext({ url, html, requestedMeta = {}, cleanTit
   const targetTitles = [requestedMeta.hungarianTitle, requestedMeta.englishTitle, cleanTitle].filter(Boolean);
   const titleMatched = Boolean(pageTitle && targetTitles.some(title => compareTitles(title, pageTitle) >= 0.65));
   const pathEpisode = String(url || '').match(/\\/s(\\d+)\\/e(\\d+)(?:[/?#]|$)/i);
-  const attrs = {};
-  for (const match of String(html || '').matchAll(/\\b(data-season|data-episode)=["'](\\d+)["']/gi)) attrs[match[1].toLowerCase()] = Number(match[2]);
-  const season = pathEpisode ? Number(pathEpisode[1]) : attrs['data-season'];
-  const episode = pathEpisode ? Number(pathEpisode[2]) : attrs['data-episode'];
   const isSeries = requestedMeta.type === 'series';
-  const seasonMatched = isSeries && Number.isInteger(season) && season === Number(requestedMeta.season);
-  const episodeMatched = isSeries && Number.isInteger(episode) && episode === Number(requestedMeta.episode);
+  const requestedSeason = Number(requestedMeta.season);
+  const requestedEpisode = Number(requestedMeta.episode);
+  const pairedEpisode = isSeries && Number.isInteger(requestedSeason) && Number.isInteger(requestedEpisode)
+    ? new RegExp('<[^>]*\\\\bdata-season=["\\\\']' + requestedSeason + '["\\\\'][^>]*\\\\bdata-episode=["\\\\']' + requestedEpisode + '["\\\\']|<[^>]*\\\\bdata-episode=["\\\\']' + requestedEpisode + '["\\\\'][^>]*\\\\bdata-season=["\\\\']' + requestedSeason + '["\\\\']', 'i').test(String(html || ''))
+    : false;
+  const season = pathEpisode ? Number(pathEpisode[1]) : (pairedEpisode ? requestedSeason : null);
+  const episode = pathEpisode ? Number(pathEpisode[2]) : (pairedEpisode ? requestedEpisode : null);
+  const seasonMatched = isSeries && Number.isInteger(season) && season === requestedSeason;
+  const episodeMatched = isSeries && Number.isInteger(episode) && episode === requestedEpisode;
   const yearMatch = pageTitle.match(/\\b(18\\d{2}|19\\d{2}|20\\d{2}|21\\d{2})\\b/);
   const yearMatched = !isSeries && Boolean(requestedMeta.year && yearMatch && Number(yearMatch[1]) === Number(requestedMeta.year));
   const episodeHeading = String(html || '').match(/<h2\\b[^>]*>([\\s\\S]*?)<\\/h2>/i);
