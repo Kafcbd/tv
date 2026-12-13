@@ -570,7 +570,7 @@ async function getStreams(type, rawId, config = {}) {
     const otherScrapers = activeScrapers.filter(s => !s.fast && s.id !== 'dmdamedia');
     const allStreams = [];
     const fastTimeoutMs = Math.min(timeoutMs, isVercelRuntime() ? 5200 : 6000);
-    const extendedFastScrapers = new Set(['filmvilag2', 'sorozatoknet', 'sorozatcc']);
+    const extendedFastScrapers = new Set(['filmvilag2', 'sorozatoknet', 'sorozatcc', 'jobbmintatv']);
 
     // DMDAMedia must not depend on other providers returning zero results.
     // Run it alongside the fast providers so its source can appear even when
