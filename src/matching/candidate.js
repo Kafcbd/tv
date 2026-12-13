@@ -28,7 +28,7 @@ function normalizeCandidate(meta, rawStream) {
     verified: explicitPage.verified === true,
     verification: explicitPage.verification && typeof explicitPage.verification === 'object' ? { ...explicitPage.verification } : {}
   } : null;
-  const embed = explicitEmbed ? { ...explicitEmbed, title: cleanText(explicitEmbed.title) } : { title: legacyTitle.split(/[\r\n]/, 1)[0], url: '' };
+  const embed = explicitEmbed ? { ...explicitEmbed, title: cleanText(explicitEmbed.title) } : explicitPage ? { title: '', url: '' } : { title: legacyTitle.split(/[\r\n]/, 1)[0], url: '' };
   const requested = {
     type: meta && meta.type === 'series' ? 'series' : 'movie',
     season: Number.isInteger(meta && meta.season) ? meta.season : null,
