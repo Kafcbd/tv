@@ -180,7 +180,7 @@ async function extractVideaStreams(vcode, diagnosticsOrContext = null, context =
   const diagnostics = Array.isArray(diagnosticsOrContext) ? diagnosticsOrContext : null;
   const resolverContext = diagnosticsOrContext && !Array.isArray(diagnosticsOrContext) && typeof diagnosticsOrContext === 'object' ? diagnosticsOrContext : context;
   if (!vcode) return null;
-  const withContext = data => data && resolverContext ? { ...data, resolverContext: { ...resolverContext, sourcePage: resolverContext.sourcePage ? { ...resolverContext.sourcePage } : null } } : data;
+  const withContext = data => data && resolverContext ? { ...data, sources: (data.sources || []).map(stream => ({ ...stream, ...(resolverContext.sourcePage ? { sourcePage: { ...resolverContext.sourcePage } } : {}), embed: { provider: 'videa', title: stream.videoTitle || data.videoTitle || '', url: String(vcode) } })), resolverContext: { ...resolverContext, sourcePage: resolverContext.sourcePage ? { ...resolverContext.sourcePage } : null } } : data;
   const diag = (event, details = {}) => { if (Array.isArray(diagnostics)) diagnostics.push({ event, ...details }); };
   const cached = VIDEA_EXTRACT_CACHE.get(vcode);
   if (cached && Date.now() - cached.ts < VIDEA_CACHE_TTL_MS) {
