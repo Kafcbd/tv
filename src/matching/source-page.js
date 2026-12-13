@@ -16,6 +16,7 @@ function createSourcePageContext(options = {}) {
     sourceId: String(options.sourceId || 'aggregator'),
     sourcePage: {
       url: String(options.url || ''), title: String(options.title || ''),
+      ...(options.episodeTitle ? { episodeTitle: String(options.episodeTitle) } : {}),
       season: seasonMatched ? Number(meta.season) : null,
       episode: episodeMatched ? Number(meta.episode) : null,
       year: yearMatched && Number.isInteger(Number(meta.year)) ? Number(meta.year) : null,
