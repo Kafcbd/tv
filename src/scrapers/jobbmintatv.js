@@ -123,7 +123,11 @@ async function scrapeJobbMintATV(meta) {
           if (meta.season && meta.episode) {
             const s = meta.season;
             const e = meta.episode;
-            const cleanUrl = targetUrl.replace(/\/+$/, '');
+            // AJAX search can return the series landing page as /0_oldal.
+            // Episode routes are siblings of that landing page, not children of it.
+            const cleanUrl = targetUrl
+              .replace(/\/-?\d+_oldal\/?$/i, '')
+              .replace(/\/+$/, '');
             targetUrl = `${cleanUrl}/${s}_evad/${e}_resz/`;
           }
 
