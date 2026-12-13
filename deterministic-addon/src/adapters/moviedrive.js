@@ -60,13 +60,17 @@ function createMoviedriveAdapter(fetchImpl = globalThis.fetch) {
         const season = Number(seasonMatch[1]);
         const ordered = Object.entries(episodeMap).sort((a, b) =>
           Number(String(a[0]).split('.')[0]) - Number(String(b[0]).split('.')[0]));
-        ordered.forEach(([episodeKey, episodeCode], index) => results.push({
-          id: String(episodeCode),
-          season,
-          episode: index + 1,
-          episodeKey,
-          url: API + 'watch&type=Sorozat&id=' + encodeURIComponent(episodeCode)
-        }));
+        ordered.forEach(([episodeKey, episodeCode]) => {
+          const episodeMatch = String(episodeKey).match(/(\\d+)/);
+          if (!episodeMatch) return;
+          results.push({
+            id: String(episodeCode),
+            season,
+            episode: Number(episodeMatch[1]),
+            episodeKey,
+            url: API + 'watch&type=Sorozat&id=' + encodeURIComponent(episodeCode)
+          });
+        });
       }
       return results;
     },
