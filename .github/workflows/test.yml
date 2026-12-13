@@ -36,5 +36,7 @@ jobs:
         continue-on-error: true
       - name: Run first aggregator context regressions
         run: node scripts/aggregator-context-test.js
+      - name: Run second aggregator context regressions
+        run: node scripts/aggregator-context-phase4-test.js
       - name: Run complete project test suite
         run: npm test

@@ -1,11 +1,10 @@
-const { extractVoeDirectStreams } = require('../utils/crypto_decoders');
+const { resolveAnyEmbed } = require('../utils/hosters');
+const { createSourcePageContext } = require('../matching/source-page');
 /**
  * OnlineFilmekIngyen1.com Scraper
  * Uses DooPlay search, REST API (dooplayer/v2) and AJAX player options to resolve video sources (Videa, VOE, Filemoon, etc.).
  */
 
-const { extractOkRuStreams, resolveVideaEmbed } = require('./filmezek');
-const { extractIndavideoStreams } = require('./indavideo');
 const { isValidRuntime, checkPageMetadata, isTitleMatch } = require('./videa');
 
 function normalize(str) {
@@ -108,14 +107,14 @@ function formatHosterStream(embedUrl, movieTitle, providerName = 'OnlineFilmek')
   };
 }
 
-async function resolveDooPlayPlayer(post, nume, type, referer) {
+async function resolveDooPlayPlayer(post, nume, type, referer, resolverContext = null) {
   // 1. Try modern wp-json/dooplayer/v2/ endpoint first (super fast)
   try {
     const v2Url = `https://www.onlinefilmekingyen1.com/wp-json/dooplayer/v2/${post}/${type}/${nume}`;
     const res = await fetch(v2Url, {
       headers: {
         'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
-        'Referer': referer
+        'Referer': resolverContext?.sourcePage?.url || referer
       },
       signal: AbortSignal.timeout(4000)
     });
@@ -178,6 +177,8 @@ async function scrapeOnlineFilmek(meta) {
     try {
       let itemUrl = null;
       let postTitle = '';
+      let postYear = null;
+      let searchMatched = false;
 
       // 1. DooPlay search API with title & year verification
       const apiUrl = `https://www.onlinefilmekingyen1.com/wp-json/dooplay/search/?keyword=${encodeURIComponent(term)}&nonce=7b089995bb`;
@@ -195,6 +196,8 @@ async function scrapeOnlineFilmek(meta) {
           if (matched) {
             itemUrl = matched.url;
             postTitle = matched.title;
+            postYear = matched.extra?.date ? parseInt(matched.extra.date, 10) : null;
+            searchMatched = true;
           }
         }
       } catch (e) {
@@ -232,6 +235,8 @@ async function scrapeOnlineFilmek(meta) {
             if (isTitleMatch(hu, mTitle, meta.year, Boolean(meta.season))) {
               itemUrl = mUrl;
               postTitle = mTitle;
+              postYear = mYear;
+              searchMatched = true;
               break;
             }
           }
@@ -259,10 +264,14 @@ async function scrapeOnlineFilmek(meta) {
       if (!pageRes.ok) continue;
 
       const pageHtml = await pageRes.text();
-      if (!meta.season) {
-        const pageCheck = checkPageMetadata(pageHtml, meta);
-        if (!pageCheck.match) continue;
-      }
+      const pageCheck = !meta.season ? checkPageMetadata(pageHtml, meta) : null;
+      if (!meta.season && !pageCheck.match) continue;
+      const titleTag = pageHtml.match(/<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)["']/i) || pageHtml.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+      const htmlTitle = titleTag ? titleTag[1].replace(/&amp;/gi, '&').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim() : '';
+      const sourceTitle = postTitle || htmlTitle;
+      const titleMatched = isTitleMatch(hu, sourceTitle, meta.year, Boolean(meta.season)) || (meta.englishTitle && isTitleMatch(meta.englishTitle, sourceTitle, meta.year, Boolean(meta.season)));
+      const episodeRoute = meta.season && meta.episode && new RegExp('/episodes/[^/]+-' + meta.season + 'x' + meta.episode + '/?', 'i').test(targetUrl);
+      const sourceContext = createSourcePageContext({ sourceId: 'onlinefilmek', url: targetUrl, title: sourceTitle, meta, pageLoaded: true, titleMatched: Boolean(titleMatched || searchMatched), season: meta.season, episode: meta.episode, seasonMatched: Boolean(episodeRoute), episodeMatched: Boolean(episodeRoute), yearMatched: Boolean(pageCheck?.match || (postYear && meta.year && Math.abs(postYear - Number(meta.year)) <= 1)) });
 
       // Resolve player options in parallel instead of sequentially
       const optionMatches = [...pageHtml.matchAll(/data-type=['"]([^'"]+)['"]\s+data-post=['"]([^'"]+)['"]\s+data-nume=['"]([^'"]+)['"]/g)];
@@ -270,75 +279,26 @@ async function scrapeOnlineFilmek(meta) {
         optionMatches
           .filter(m => m[3] !== 'trailer')
           .slice(0, 5)
-          .map(m => resolveDooPlayPlayer(m[2], m[3], m[1], targetUrl).catch(() => null))
+          .map(m => resolveDooPlayPlayer(m[2], m[3], m[1], targetUrl, sourceContext).catch(() => null))
       );
 
       await Promise.allSettled(embedUrls.map(async (embedUrl) => {
         if (!embedUrl || seenUrls.has(embedUrl)) return;
         seenUrls.add(embedUrl);
-
-        // 1. Check if Videa embed -> decode to direct MP4
-        if (embedUrl.includes('videa.hu')) {
-          const vSources = await resolveVideaEmbed(embedUrl);
-          for (const vs of vSources) {
-            const qualLabel = vs.height >= 1080 ? '1080p FHD' : vs.height >= 720 ? '720p HD' : `${vs.height}p`;
-            streams.push({
-              name: `[HU] OnlineFilmek (Videa) ${qualLabel}`,
-              title: `${postTitle || hu}\n🇭🇺 OnlineFilmekIngyen (Videa) • ${qualLabel} • Szinkron`,
-              url: vs.url,
-              quality: vs.height >= 1080 ? '1080p' : vs.height >= 720 ? '720p' : '480p',
-              height: vs.height,
-              source: 'onlinefilmek',
-              behaviorHints: { bingeGroup: `hu-onlinefilmek-videa-${qualLabel}` }
-            });
-          }
-          if (vSources.length > 0) return;
+        const resolved = await resolveAnyEmbed(embedUrl, sourceContext);
+        for (const stream of resolved || []) {
+          const key = stream.url || embedUrl;
+          if (seenUrls.has(key)) continue;
+          seenUrls.add(key);
+          streams.push({ ...stream, source: stream.source || 'onlinefilmek', sourcePage: stream.sourcePage || { ...sourceContext.sourcePage }, embed: stream.embed || { provider: (() => { try { return new URL(embedUrl).hostname; } catch { return 'embed'; } })(), title: '', url: embedUrl } });
         }
-
-        // 2. Check if Indavideo embed -> decode to direct MP4
-        if (embedUrl.includes('indavideo.hu')) {
-          const iMatch = embedUrl.match(/(?:video\/|v\/)([a-zA-Z0-9]+)/);
-          if (iMatch) {
-            const iData = await extractIndavideoStreams(iMatch[1]);
-            for (const is of (iData?.streams || [])) {
-              const qualLabel = is.height >= 1080 ? '1080p FHD' : is.height >= 720 ? '720p HD' : `${is.height}p`;
-              streams.push({
-                name: `[HU] OnlineFilmek (Indavideo) ${qualLabel}`,
-                title: `${postTitle || hu}\n🇭🇺 OnlineFilmekIngyen (Indavideo) • ${qualLabel} • Szinkron`,
-                url: is.url,
-                quality: is.height >= 1080 ? '1080p' : is.height >= 720 ? '720p' : '480p',
-                height: is.height,
-                source: 'onlinefilmek',
-                behaviorHints: { bingeGroup: `hu-onlinefilmek-indavideo-${qualLabel}` }
-              });
-            }
-          }
-          return;
-        }
-
-        // 3. Check if OK.ru embed -> decode to direct MP4/HLS
-        if (embedUrl.includes('ok.ru/videoembed/') || embedUrl.includes('ok.ru/video/')) {
-          const okStreams = await extractOkRuStreams(embedUrl, 'OnlineFilmek', meta);
-          streams.push(...okStreams);
-          return;
-        }
-
-        // 3b. Check if VOE embed -> decode direct HLS/MP4 on Self-Host
-        if (embedUrl.includes('voe.sx') || embedUrl.includes('voe.')) {
-          const voeStreams = await extractVoeDirectStreams(embedUrl, 'OnlineFilmek', postTitle || hu, 'onlinefilmek');
-          streams.push(...voeStreams);
-          return;
-        }
-
-        // 4. Direct video file (.mp4, .m3u8) only — never return HTML iframe embeds that cause infinite buffering in Nuvio
-        if (embedUrl.includes('.mp4') || embedUrl.includes('.m3u8')) {
+        if ((!resolved || !resolved.length) && (embedUrl.includes('.mp4') || embedUrl.includes('.m3u8'))) {
           streams.push({
-            name: `[HU] OnlineFilmek 720p HD`,
-            title: `${postTitle || hu}\n🇭🇺 OnlineFilmekIngyen • 720p HD • Szinkron`,
-            url: embedUrl,
-            quality: '720p',
-            height: 720,
-            source: 'onlinefilmek'
+            name: '[HU] OnlineFilmek 720p HD',
+            title: \`\${sourceContext.sourcePage.title || hu}\n🇭🇺 OnlineFilmekIngyen • 720p HD • Szinkron\`,
+            url: embedUrl, quality: '720p', height: 720, source: 'onlinefilmek',
+            sourcePage: { ...sourceContext.sourcePage },
+            embed: { provider: 'direct', title: '', url: embedUrl }
           });
         }
       }));

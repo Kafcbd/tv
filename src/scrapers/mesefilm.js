@@ -13,6 +13,7 @@ const {
   matchesEpisode
 } = require('./videa');
 const { extractIndavideoStreams } = require('./indavideo');
+const { createSourcePageContext } = require('../matching/source-page');
 
 async function searchMeseKincstar(query) {
   const results = [];
@@ -95,10 +96,11 @@ async function scrapeMeseFilm(meta) {
       if (!pageRes.ok) return;
 
       const pageHtml = await pageRes.text();
-      if (isMovie) {
-        const pageCheck = checkPageMetadata(pageHtml, meta);
-        if (!pageCheck.match) return;
-      }
+      const pageCheck = isMovie ? checkPageMetadata(pageHtml, meta) : null;
+      if (isMovie && !pageCheck.match) return;
+      const sourceTitleMatched = isTitleMatch(hu, item.title, meta.year, isSeries) || (meta.englishTitle && isTitleMatch(meta.englishTitle, item.title, meta.year, isSeries));
+      const episodeMatched = isSeries && matchesEpisode(item.title, meta.season, meta.episode, meta.episodeTitle);
+      const sourceContext = createSourcePageContext({ sourceId: 'mesefilm', url: item.url, title: item.title, meta, pageLoaded: true, titleMatched: Boolean(sourceTitleMatched), season: meta.season, episode: meta.episode, seasonMatched: episodeMatched, episodeMatched, yearMatched: Boolean(pageCheck?.match) });
 
       const videaMatches = [
         ...pageHtml.matchAll(/videa\.hu\/player\?v=([a-zA-Z0-9]{16})/g),
@@ -108,25 +110,15 @@ async function scrapeMeseFilm(meta) {
 
       await Promise.allSettled([
         ...videaMatches.map(async (vm) => {
-          const vData = await extractVideaStreams(vm[1]);
+          const vData = await extractVideaStreams(vm[1], sourceContext);
           if (!vData || !vData.sources || vData.sources.length === 0) return;
           if (!isValidRuntime(vData.duration, meta)) return;
           if (isMovie && targetYear && vData.uploadYear && vData.uploadYear < targetYear) return;
 
-          const vTitleMatches =
-            isTitleMatch(hu, vData.videoTitle, meta.year, isSeries) ||
-            (meta.englishTitle && isTitleMatch(meta.englishTitle, vData.videoTitle, meta.year, isSeries)) ||
-            isTitleMatch(item.title, vData.videoTitle, meta.year, isSeries);
-          if (!vTitleMatches) return;
-          if (isSeries && !matchesEpisode(vData.videoTitle, meta.season, meta.episode, meta.episodeTitle) && !matchesEpisode(item.title, meta.season, meta.episode, meta.episodeTitle)) {
-            return;
-          }
-
           const durationMins = Math.round((vData.duration || 0) / 60);
           const yearVerified = !isMovie || !targetYear ||
-            hasVerifiedYearInTitle(item.title, targetYear, hu) ||
-            hasVerifiedYearInTitle(vData.videoTitle, targetYear, hu) ||
-            (meta.englishTitle && hasVerifiedYearInTitle(vData.videoTitle, targetYear, meta.englishTitle));
+            Boolean(sourceContext.sourcePage.verification?.yearMatched) ||
+            hasVerifiedYearInTitle(item.title, targetYear, hu);
 
           for (const vs of vData.sources) {
             if (seenUrls.has(vs.url)) continue;
@@ -134,8 +126,10 @@ async function scrapeMeseFilm(meta) {
             const qualLabel = vs.height >= 1080 ? '1080p FHD' : vs.height >= 720 ? '720p HD' : `${vs.height}p`;
             streams.push({
               name: `[HU] MeseKincstár ${qualLabel}`,
-              title: `${item.title} (${vData.videoTitle})\n🇭🇺 MeseKincstár (Videa) • ${qualLabel}${durationMins ? ` • ${durationMins} perc` : ''} • Magyar mese`,
+              title: `${sourceContext.sourcePage.title}\n🇭🇺 MeseKincstár (Videa) • ${qualLabel}${durationMins ? ` • ${durationMins} perc` : ''} • Magyar mese`,
               url: vs.url,
+              sourcePage: { ...sourceContext.sourcePage },
+              embed: vs.embed || { provider: 'videa', title: vData.videoTitle || '', url: vm[1] },
               quality: vs.height >= 1080 ? '1080p' : vs.height >= 720 ? '720p' : '480p',
               height: vs.height,
               source: 'mesefilm',
@@ -145,19 +139,15 @@ async function scrapeMeseFilm(meta) {
           }
         }),
         ...indaMatches.map(async (im) => {
-          const iData = await extractIndavideoStreams(im[1]);
+          const iData = await extractIndavideoStreams(im[1], sourceContext);
           if (!iData || !iData.streams || iData.streams.length === 0) return;
           if (!isValidRuntime(iData.duration, meta)) return;
 
-          const iTitle = iData.videoTitle || item.title;
-          const iTitleMatches =
-            isTitleMatch(hu, iTitle, meta.year, isSeries) ||
-            (meta.englishTitle && isTitleMatch(meta.englishTitle, iTitle, meta.year, isSeries));
-          if (!iTitleMatches) return;
+          const iTitle = iData.videoTitle || '';
 
           const yearVerified = !isMovie || !targetYear ||
-            hasVerifiedYearInTitle(item.title, targetYear, hu) ||
-            hasVerifiedYearInTitle(iTitle, targetYear, hu);
+            Boolean(sourceContext.sourcePage.verification?.yearMatched) ||
+            hasVerifiedYearInTitle(item.title, targetYear, hu);
 
           for (const is of iData.streams) {
             if (seenUrls.has(is.url)) continue;
@@ -165,8 +155,10 @@ async function scrapeMeseFilm(meta) {
             const qualLabel = is.height >= 1080 ? '1080p FHD' : is.height >= 720 ? '720p HD' : `${is.height}p`;
             streams.push({
               name: `[HU] MeseKincstár (Inda) ${qualLabel}`,
-              title: `${item.title}\n🇭🇺 MeseKincstár (Indavideo) • ${qualLabel} • Magyar mese`,
+              title: `${sourceContext.sourcePage.title}\n🇭🇺 MeseKincstár (Indavideo) • ${qualLabel} • Magyar mese`,
               url: is.url,
+              sourcePage: { ...sourceContext.sourcePage },
+              embed: { provider: 'indavideo', title: iTitle, url: im[1] },
               quality: is.height >= 1080 ? '1080p' : is.height >= 720 ? '720p' : '480p',
               height: is.height,
               source: 'mesefilm',
