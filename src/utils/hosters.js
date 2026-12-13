@@ -256,7 +256,7 @@ async function extractOkRu(embedUrl, contextOrSourceLabel = 'OK.ru', customTitle
  * attempts to resolve direct HTTP streams (`.m3u8` / `.mp4`).
  */
 function normalizeResolverContext(contextOrSourceLabel, customTitle = '', clientIp = null) {
-  if (contextOrSourceLabel && typeof contextOrSourceLabel === 'object') return { ...contextOrSourceLabel, sourceId: contextOrSourceLabel.sourceId || 'Magyar' };
+  if (contextOrSourceLabel && typeof contextOrSourceLabel === 'object') return { ...contextOrSourceLabel, sourceId: contextOrSourceLabel.sourceId || 'Magyar', sourcePage: contextOrSourceLabel.sourcePage || null, requestedMeta: contextOrSourceLabel.requestedMeta || {}, clientIp: contextOrSourceLabel.clientIp || null };
   return { sourceId: contextOrSourceLabel || 'Magyar', sourcePage: null, requestedMeta: {}, clientIp, displayTitle: customTitle || '' };
 }
 function attachResolverContext(streams, context, provider) {
