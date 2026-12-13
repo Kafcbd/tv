@@ -512,6 +512,7 @@ async function scrapeDMDAMedia(meta) {
           const routePath = new URL(targetUrl).pathname.toLowerCase();
           const episodeRouteVerified = Boolean(isSeries &&
             routePath.includes('/' + Number(meta.season) + '.evad/' + Number(meta.episode) + '.resz'));
+          for (const ifr of iframes) {
             let iframeSrc = ifr.startsWith('//') ? 'https:' + ifr : ifr;
             if (seenUrls.has(iframeSrc)) continue;
             seenUrls.add(iframeSrc);
@@ -561,7 +562,7 @@ async function scrapeDMDAMedia(meta) {
                   yearVerified: Boolean(pageCheck?.match)
                 });
               }
-            } else if (/indavideo\\.hu|ok\\.ru|rpm(?:share|stream|vid)/i.test(iframeSrc) || isSupportedDMDAMediaHosterUrl(iframeSrc)) {
+            } else if (/videa\\.hu|videakid\\.hu|indavideo\\.hu|ok\\.ru|rpm(?:share|stream|vid)/i.test(iframeSrc) || isSupportedDMDAMediaHosterUrl(iframeSrc)) {
               if (isByseHosterUrl(iframeSrc)) {
                 const byseData = await extractByseStreams(iframeSrc, diagnostics);
                 if (byseData?.sources?.length) {
