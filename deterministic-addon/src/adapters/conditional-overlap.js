@@ -1,0 +1,2 @@
+function empty(id){return{id,async search(){return[]},async episodes(){return[]},async sources(){return[]}}}
+module.exports={createFilmezekAdapter:()=>empty('filmezek'),createIndavideoAdapter:()=>empty('indavideo')};
