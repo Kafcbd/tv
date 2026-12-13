@@ -245,61 +245,29 @@ async function extractPackerHoster(embedUrl, sourceLabel = 'Stream', customTitle
   return streams;
 }
 
-async function extractOkRu(embedUrl, sourceLabel = 'OK.ru', customTitle = '') {
-  const streams = [];
-  try {
-    const url = embedUrl.startsWith('//') ? 'https:' + embedUrl : embedUrl;
-    const html = await fetch(url, {
-      headers: { 'User-Agent': UA, Referer: 'https://ok.ru/' },
-      signal: AbortSignal.timeout(6000)
-    }).then((r) => r.text());
-
-    const optsMatch = html.match(/data-options="([^"]+)"/i);
-    if (!optsMatch) return streams;
-
-    const decodedOpts = optsMatch[1]
-      .replace(/&quot;/g, '"')
-      .replace(/&amp;/g, '&')
-      .replace(/&#39;/g, "'");
-    const opts = JSON.parse(decodedOpts);
-    const meta = opts?.flashvars?.metadata ? JSON.parse(opts.flashvars.metadata) : null;
-    if (!meta) return streams;
-
-    const headers = { Referer: 'https://ok.ru/', Origin: 'https://ok.ru', 'User-Agent': UA };
-    const qMap = { ultra: 2160, quad: 1440, full: 1080, hd: 720, sd: 480, low: 360, lowest: 240 };
-
-    if (Array.isArray(meta.videos)) {
-      for (const v of meta.videos) {
-        if (!v.url) continue;
-        const height = qMap[v.name] || 480;
-        streams.push({
-          name: `🇭🇺 ${sourceLabel}\n${height}p`,
-          title: `🎬 ${customTitle || meta.movie?.title || sourceLabel}\n📺 ${height}p MP4 • 🔊 Magyar • 🌐 OK.ru Direct`,
-          url: v.url,
-          quality: height,
-          headers
-        });
-      }
-    } else if (meta.hlsManifestUrl) {
-      streams.push({
-        name: `🇭🇺 ${sourceLabel}\nHD HLS`,
-        title: `🎬 ${customTitle || meta.movie?.title || sourceLabel}\n📺 HD HLS • 🔊 Magyar • 🌐 OK.ru Direct`,
-        url: meta.hlsManifestUrl,
-        quality: 1080,
-        isHls: true,
-        headers
-      });
-    }
-    streams.sort((a, b) => b.quality - a.quality);
-  } catch {}
-  return streams;
+async function extractOkRu(embedUrl, contextOrSourceLabel = 'OK.ru', customTitle = '') {
+  const { extractOkRuStreams } = require('./okru');
+  if (contextOrSourceLabel && typeof contextOrSourceLabel === 'object') return extractOkRuStreams(embedUrl, contextOrSourceLabel);
+  return extractOkRuStreams(embedUrl, { sourceId: contextOrSourceLabel, displayTitle: customTitle || '', requestedMeta: {} });
 }
 
 /**
  * Main dispatcher: Given any embed URL found on a Hungarian streaming site,
  * attempts to resolve direct HTTP streams (`.m3u8` / `.mp4`).
  */
-async function resolveAnyEmbed(rawUrl, sourceLabel = 'Magyar', customTitle = '', clientIp = null) {
+function normalizeResolverContext(contextOrSourceLabel, customTitle = '', clientIp = null) {
+  if (contextOrSourceLabel && typeof contextOrSourceLabel === 'object') return { ...contextOrSourceLabel, sourceId: contextOrSourceLabel.sourceId || 'Magyar' };
+  return { sourceId: contextOrSourceLabel || 'Magyar', sourcePage: null, requestedMeta: {}, clientIp, displayTitle: customTitle || '' };
+}
+function attachResolverContext(streams, context, provider) {
+  if (!Array.isArray(streams) || !context?.sourcePage) return streams;
+  return streams.map(stream => ({ ...stream, sourcePage: { ...context.sourcePage }, embed: stream.embed || { provider, title: stream.videoTitle || String(stream.title || '').split(/\\r?\\n/, 1)[0], url: stream.playerUrl || '' } }));
+}
+async function resolveAnyEmbed(rawUrl, contextOrSourceLabel = 'Magyar', customTitle = '', clientIp = null) {
+  const context = normalizeResolverContext(contextOrSourceLabel, customTitle, clientIp);
+  const sourceLabel = context.sourceId;
+  customTitle = context.sourcePage?.title || context.displayTitle || customTitle || '';
+  clientIp = context.clientIp || clientIp || null;
   if (!rawUrl || typeof rawUrl !== 'string') return [];
   let url = rawUrl.trim();
   if (url.startsWith('//')) url = 'https:' + url;
@@ -308,13 +276,13 @@ async function resolveAnyEmbed(rawUrl, sourceLabel = 'Magyar', customTitle = '',
   const lower = url.toLowerCase();
 
   if (lower.includes('videa.hu') || lower.includes('videakid.hu')) {
-    return extractVideaStreams(url, sourceLabel, customTitle);
+    return attachResolverContext(await extractVideaStreams(url, context), context, 'videa');
   }
   if (lower.includes('indavideo.hu')) {
-    return extractIndavideoStreams(url, sourceLabel, customTitle);
+    return attachResolverContext(await extractIndavideoStreams(url, context), context, 'indavideo');
   }
   if (lower.includes('rpmstream') || lower.includes('rpmvid') || lower.includes('rpmhub') || lower.includes('rpmshare')) {
-    const rpm = await resolveRpmStream(url);
+    const rpm = await resolveRpmStream(url, context);
     if (rpm) {
       return [{
         name: `🇭🇺 ${sourceLabel}\n1080p`,
@@ -357,14 +325,14 @@ async function resolveAnyEmbed(rawUrl, sourceLabel = 'Magyar', customTitle = '',
   );
   if (isVoeCandidate) {
     const voeStreams = await extractVoe(url, sourceLabel, customTitle, clientIp);
-    if (voeStreams && voeStreams.length > 0) return voeStreams;
+    if (voeStreams && voeStreams.length > 0) return attachResolverContext(voeStreams, context, 'voe');
   }
   if (lower.includes('ok.ru') || lower.includes('odnoklassniki.ru')) {
-    return extractOkRu(url, sourceLabel, customTitle);
+    return attachResolverContext(await extractOkRu(url, context), context, 'ok.ru');
   }
   if (lower.includes('vidmoly')) {
     const vidmolyStreams = await extractVidmoly(url, sourceLabel, customTitle, clientIp);
-    if (vidmolyStreams.length > 0) return vidmolyStreams;
+    if (vidmolyStreams.length > 0) return attachResolverContext(vidmolyStreams, context, 'vidmoly');
   }
   if (
     lower.includes('filemoon') ||
@@ -378,7 +346,7 @@ async function resolveAnyEmbed(rawUrl, sourceLabel = 'Magyar', customTitle = '',
     lower.includes('supervideo')
   ) {
     const hostDomain = new URL(url).hostname.replace(/^www\./, '');
-    return extractPackerHoster(url, sourceLabel, customTitle, hostDomain);
+    return attachResolverContext(await extractPackerHoster(url, sourceLabel, customTitle, hostDomain), context, hostDomain);
   }
 
   // Direct .m3u8 or .mp4 URL
@@ -395,9 +363,7 @@ async function resolveAnyEmbed(rawUrl, sourceLabel = 'Magyar', customTitle = '',
   }
   const { resolveExtraNetMoziHoster } = require('./netmozi_hosters');
   const extraStreams = await resolveExtraNetMoziHoster(url, sourceLabel, customTitle);
-  if (extraStreams !== null) {
-    return extraStreams;
-  }
+  if (extraStreams !== null) return attachResolverContext(extraStreams, context, 'netmozi');
 
   if (/\.mp4(\?|$)/i.test(lower)) {
     const origin = new URL(url).origin;
@@ -430,6 +396,8 @@ async function resolveAnyEmbed(rawUrl, sourceLabel = 'Magyar', customTitle = '',
 }
 
 module.exports = {
+  normalizeResolverContext,
+  attachResolverContext,
   extractVidmoly,
   extractVoe,
   extractPackerHoster,
