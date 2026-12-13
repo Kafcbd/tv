@@ -61,7 +61,7 @@ function createMoviedriveAdapter(fetchImpl = globalThis.fetch) {
         const ordered = Object.entries(episodeMap).sort((a, b) =>
           Number(String(a[0]).split('.')[0]) - Number(String(b[0]).split('.')[0]));
         ordered.forEach(([episodeKey, episodeCode]) => {
-          const episodeMatch = String(episodeKey).match(/(\\d+)/);
+          const episodeMatch = String(episodeKey).match(/(\d+)/);
           if (!episodeMatch) return;
           results.push({
             id: String(episodeCode),
