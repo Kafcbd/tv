@@ -14,6 +14,8 @@ const { extractVideaStreams } = require('./videa');
 const { extractIndavideoStreams } = require('./indavideo');
 const { extractOkRuStreams } = require('./filmezek');
 const { createBoundedMap } = require('../cache');
+const { createSourcePageContext } = require('../matching/source-page');
+const { compareTitles } = require('../matching/score');
 
 function escapeRegex(str) {
   return String(str || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -254,9 +256,9 @@ async function netmoziFetchWithRedirects(targetUrl, options = {}, cookieJar = ne
       currentUrl = loc;
       continue;
     }
-    return res;
+    return { ...res, url: currentUrl };
   }
-  return { statusCode: 0, headers: {}, body: '' };
+  return { statusCode: 0, headers: {}, body: '', url: currentUrl };
 }
 
 /**
@@ -383,6 +385,62 @@ function parseCandidatesFromHtml(html, isSeries, normTarget, targetYear) {
   }
 
   return candidates;
+}
+
+function extractNetMoziPageTitle(html) {
+  if (!html || typeof html !== 'string') return '';
+  const jsonLd = html.match(/<script[^>]*type=["']application\\/ld\\+json["'][^>]*>([\\s\\S]*?)<\\/script>/i);
+  if (jsonLd) {
+    try {
+      const data = JSON.parse(jsonLd[1]);
+      const name = Array.isArray(data) ? data.find(item => item && item.name)?.name : data.name;
+      if (typeof name === 'string' && name.trim()) return name.trim();
+    } catch {}
+  }
+  const heading = html.match(/<h1\\b[^>]*>([\\s\\S]*?)<\\/h1>/i);
+  if (heading) {
+    const title = heading[1].replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/\\s+/g, ' ').trim();
+    if (title) return title;
+  }
+  const titleTag = html.match(/<title[^>]*>([\\s\\S]*?)<\\/title>/i);
+  return titleTag ? titleTag[1].replace(/<[^>]+>/g, ' ').replace(/\\s*[-|:]\\s*(?:NetMozi).*$/i, '').replace(/\\s+/g, ' ').trim() : '';
+}
+
+/**
+ * Build provenance only from a successfully loaded NetMozi detail page.
+ * Season/episode proof comes from the actual page URL or page attributes,
+ * never merely from the requested metadata.
+ */
+function buildNetMoziSourcePageContext({ url, html, requestedMeta = {}, cleanTitle = '' } = {}) {
+  const pageTitle = extractNetMoziPageTitle(html);
+  const targetTitles = [requestedMeta.hungarianTitle, requestedMeta.englishTitle, cleanTitle].filter(Boolean);
+  const titleMatched = Boolean(pageTitle && targetTitles.some(title => compareTitles(title, pageTitle) >= 0.65));
+  const pathEpisode = String(url || '').match(/\\/s(\\d+)\\/e(\\d+)(?:[/?#]|$)/i);
+  const attrs = {};
+  for (const match of String(html || '').matchAll(/\\b(data-season|data-episode)=["'](\\d+)["']/gi)) attrs[match[1].toLowerCase()] = Number(match[2]);
+  const season = pathEpisode ? Number(pathEpisode[1]) : attrs['data-season'];
+  const episode = pathEpisode ? Number(pathEpisode[2]) : attrs['data-episode'];
+  const isSeries = requestedMeta.type === 'series';
+  const seasonMatched = isSeries && Number.isInteger(season) && season === Number(requestedMeta.season);
+  const episodeMatched = isSeries && Number.isInteger(episode) && episode === Number(requestedMeta.episode);
+  const yearMatch = pageTitle.match(/\\b(18\\d{2}|19\\d{2}|20\\d{2}|21\\d{2})\\b/);
+  const yearMatched = !isSeries && Boolean(requestedMeta.year && yearMatch && Number(yearMatch[1]) === Number(requestedMeta.year));
+  const episodeHeading = String(html || '').match(/<h2\\b[^>]*>([\\s\\S]*?)<\\/h2>/i);
+  const episodeTitle = episodeHeading ? episodeHeading[1].replace(/<[^>]+>/g, ' ').replace(/\\s+/g, ' ').trim() : '';
+  return createSourcePageContext({
+    sourceId: 'netmozi',
+    url,
+    title: pageTitle,
+    episodeTitle,
+    meta: requestedMeta,
+    pageLoaded: Boolean(html),
+    titleMatched,
+    season,
+    episode,
+    seasonMatched,
+    episodeMatched,
+    yearMatched
+  });
 }
 
 function formatNetMoziStream(loc, cleanTitle) {
@@ -621,7 +679,15 @@ async function scrapeNetMozi(metaOrTitle, year = null, season = null, episode = 
     cleanTitle = (metaOrTitle || '').trim();
   }
 
-  const scrapeOpts = { clientIp, hostUrl, yearVerified: true };
+  const requestedMeta = {
+    type: (metaOrTitle && typeof metaOrTitle === 'object' && (metaOrTitle.type === 'series' || metaOrTitle.season != null && metaOrTitle.episode != null)) ? 'series' : 'movie',
+    hungarianTitle: (metaOrTitle && typeof metaOrTitle === 'object' ? metaOrTitle.hungarianTitle : cleanTitle) || cleanTitle,
+    englishTitle: englishTitle || '',
+    year: Number.isInteger(Number(targetYear)) ? Number(targetYear) : null,
+    season: Number.isInteger(Number(targetSeason)) ? Number(targetSeason) : null,
+    episode: Number.isInteger(Number(targetEpisode)) ? Number(targetEpisode) : null
+  };
+  const scrapeOpts = { clientIp, hostUrl, yearVerified: true, requestedMeta };
 
   // Fast-path: If ID is directly a NetMozi identifier (e.g. netmozi:series:42579:1:1 or netmozi:movie:35134)
   if (imdbId && imdbId.startsWith('netmozi:')) {
@@ -673,11 +739,6 @@ async function scrapeNetMozi(metaOrTitle, year = null, season = null, episode = 
     }
 
     if (mid) {
-      const directStreams = await scrapeMindjartDirect(mid, isSer, s, e, cleanTitle || 'NetMozi Média', { ...scrapeOpts, mid });
-      if (directStreams && directStreams.length > 0) {
-        return directStreams;
-      }
-
       if (!slug || slug === 'film' || slug === 'sorozat') {
         try {
           const redirectCheck = await netmoziTlsRequest(`https://netmozi.com/${isSer ? 'sorozatok' : 'adatlap'}/${mid}`);
@@ -1013,7 +1074,8 @@ async function resolveMindjartHtml(html, mindjartUrl, cleanTitle, opts = {}, coo
       if (vidmolyWatchMatch) {
         targetEmbed = `https://vidmoly.biz/embed-${vidmolyWatchMatch[1]}.html`;
       }
-      const embeddedStreams = await resolveAnyEmbed(targetEmbed, 'NetMozi', cleanTitle, opts.clientIp);
+      const resolverContext = { sourceId: 'netmozi', sourcePage: opts.sourcePage || null, requestedMeta: opts.requestedMeta || {}, clientIp: opts.clientIp || null, displayTitle: cleanTitle };
+      const embeddedStreams = await resolveAnyEmbed(targetEmbed, resolverContext);
       if (Array.isArray(embeddedStreams)) {
         for (const s of embeddedStreams) {
           const fin = finalizeNetMoziStream(s, rowMeta, cleanTitle, opts);
@@ -1072,15 +1134,30 @@ async function scrapeNetMoziDetailPage(targetPageUrl, cleanTitle, optsOrClientIp
     const urlE = targetEpisode || (urlSMatch ? parseInt(urlSMatch[2], 10) : null);
     const urlIsSeries = Boolean(urlS && urlE) || targetPageUrl.includes('/sorozatok/');
 
-    if (urlMid) {
-      const directStreams = await scrapeMindjartDirect(urlMid, urlIsSeries, urlS, urlE, cleanTitle, { ...opts, mid: opts.mid || urlMid });
-      if (directStreams && directStreams.length > 0) {
-        return directStreams;
-      }
-    }
-
     const detailPageRes = await netmoziFetchWithRedirects(targetPageUrl, { referer: 'https://netmozi.com/', clientIp }, cookieJar);
     if (!detailPageRes.body) return streams;
+
+    const requestedMeta = opts.requestedMeta || {
+      type: urlIsSeries ? 'series' : 'movie',
+      hungarianTitle: cleanTitle,
+      season: urlS || null,
+      episode: urlE || null,
+      year: opts.year || null
+    };
+    const sourceContext = buildNetMoziSourcePageContext({
+      url: detailPageRes.url || targetPageUrl,
+      html: detailPageRes.body,
+      requestedMeta,
+      cleanTitle
+    });
+    const pageOpts = { ...opts, sourcePage: sourceContext.sourcePage, requestedMeta, mid: opts.mid || urlMid };
+
+    // Mindjart fast path is now downstream of the loaded detail page so every
+    // returned stream carries the same verified source-page provenance.
+    if (urlMid) {
+      const directStreams = await scrapeMindjartDirect(urlMid, urlIsSeries, urlS, urlE, cleanTitle, pageOpts);
+      if (directStreams && directStreams.length > 0) return directStreams;
+    }
 
     const attrs = {};
     for (const mMatch of detailPageRes.body.matchAll(/(data-movie-id|data-token|data-csrf|data-season|data-episode)="([^"]*)"/g)) {
@@ -1151,7 +1228,7 @@ async function scrapeNetMoziDetailPage(targetPageUrl, cleanTitle, optsOrClientIp
       mindjartRes.body,
       mindjartUrl,
       cleanTitle,
-      { ...opts, mid: opts.mid || movieId },
+      pageOpts,
       cookieJar,
       true
     );
@@ -1524,5 +1601,7 @@ module.exports = {
   netmoziTitleCache,
   netmoziSlugCache,
   netmoziTlsRequest,
-  netmoziFetchWithRedirects
+  netmoziFetchWithRedirects,
+  extractNetMoziPageTitle,
+  buildNetMoziSourcePageContext
 };
