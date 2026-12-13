@@ -996,8 +996,8 @@ async function scrapeSorozatCC(meta) {
         titleMatched: true,
         season,
         episode: Number(meta.episode),
-        seasonMatched: true,
-        episodeMatched: true
+        seasonMatched: Boolean(selectedEpisodeRow),
+        episodeMatched: Boolean(selectedEpisodeRow)
       });
 
       const allRecords = collectLinkRecords(result.data.links);
