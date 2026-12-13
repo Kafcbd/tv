@@ -2,6 +2,10 @@
 
 Standalone Nuvio/Stremio-compatible HTTP addon prototype. It is isolated under `deterministic-addon/` and does not change FilmTár HU or DiabloTorrent source files.
 
+## Dedicated Vercel project
+
+Create a separate Vercel project connected to `Kafcbd/tv` with **Root Directory** set to `deterministic-addon`. Do not change the existing FilmTár `tv` project root. The build command is `npm run build` (runs the full test suite). The manifest endpoint is `/manifest.json`.
+
 ## Local run
 
 ```sh
