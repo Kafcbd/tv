@@ -21,7 +21,7 @@ function normalizeCandidate(meta, rawStream) {
   const explicitEmbed = stream.embed && typeof stream.embed === 'object' ? stream.embed : (stream.embedTitle || stream.embedUrl ? { title: stream.embedTitle || '', url: stream.embedUrl || '' } : null);
   const legacyTitle = cleanText(stream.title || stream.name);
   const sourcePage = explicitPage && typeof explicitPage === 'object' ? {
-    url: cleanText(explicitPage.url), title: cleanText(explicitPage.title),
+    url: cleanText(explicitPage.url), title: cleanText(explicitPage.title), episodeTitle: cleanText(explicitPage.episodeTitle),
     season: Number.isInteger(explicitPage.season) ? explicitPage.season : null,
     episode: Number.isInteger(explicitPage.episode) ? explicitPage.episode : null,
     year: Number.isInteger(explicitPage.year) ? explicitPage.year : null,
