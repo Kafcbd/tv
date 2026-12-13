@@ -296,6 +296,7 @@ async function extractIndavideoStreams(urlOrHash, sourceLabelOrContext = 'Indavi
 }
 
 module.exports = {
+  parseVideaXmlToStreams,
   extractVideaStreams,
   extractIndavideoStreams
 };
