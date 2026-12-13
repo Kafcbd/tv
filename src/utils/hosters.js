@@ -284,7 +284,7 @@ async function resolveAnyEmbed(rawUrl, contextOrSourceLabel = 'Magyar', customTi
   if (lower.includes('rpmstream') || lower.includes('rpmvid') || lower.includes('rpmhub') || lower.includes('rpmshare')) {
     const rpm = await resolveRpmStream(url, context);
     if (rpm) {
-      return [{
+      return attachResolverContext([{
         name: `🇭🇺 ${sourceLabel}\n1080p`,
         title: `🎬 ${customTitle || rpm.title || sourceLabel}\n📺 1080p HLS • 🔊 Magyar • 🌐 RPM Direct`,
         url: rpm.url,
@@ -353,14 +353,14 @@ async function resolveAnyEmbed(rawUrl, contextOrSourceLabel = 'Magyar', customTi
   // Direct .m3u8 or .mp4 URL
   if (/\.m3u8(\?|$)/i.test(lower)) {
     const origin = new URL(url).origin;
-    return [{
+    return attachResolverContext([{
       name: `🇭🇺 ${sourceLabel}\nHD HLS`,
       title: `🎬 ${customTitle || sourceLabel}\n📺 HLS Stream • 🔊 Magyar`,
       url,
       quality: 1080,
       isHls: true,
       headers: { Referer: `${origin}/`, Origin: origin, 'User-Agent': UA }
-    }];
+    }], context, 'direct');
   }
   const { resolveExtraNetMoziHoster } = require('./netmozi_hosters');
   const extraStreams = await resolveExtraNetMoziHoster(url, sourceLabel, customTitle);
@@ -369,7 +369,7 @@ async function resolveAnyEmbed(rawUrl, contextOrSourceLabel = 'Magyar', customTi
   if (/\.mp4(\?|$)/i.test(lower)) {
     const origin = new URL(url).origin;
     const reqHeaders = { Referer: `${origin}/`, Origin: origin, 'User-Agent': UA };
-    return [{
+    return attachResolverContext([{
       name: `🇭🇺 ${sourceLabel}\n720p MP4`,
       title: `🎬 ${customTitle || sourceLabel}\n📺 Direct MP4 • 🔊 Magyar`,
       url,
@@ -382,14 +382,14 @@ async function resolveAnyEmbed(rawUrl, contextOrSourceLabel = 'Magyar', customTi
         notWebReady: false,
         proxyHeaders: { request: reqHeaders }
       }
-    }];
+    }], context, 'direct');
   }
 
   // Smart fallback: check if unknown URL might be an unlisted VOE mirror
   if (/^https?:\/\/[^/]+\/(?:[a-zA-Z0-9]{8,20}|e\/[a-zA-Z0-9]+|d\/[a-zA-Z0-9]+)\/?$/.test(url)) {
     try {
       const voeFallback = await extractVoe(url, sourceLabel, customTitle, clientIp);
-      if (voeFallback && voeFallback.length > 0) return voeFallback;
+      if (voeFallback && voeFallback.length > 0) return attachResolverContext(voeFallback, context, 'voe');
     } catch (e) {}
   }
 
