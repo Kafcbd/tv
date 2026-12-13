@@ -2,6 +2,8 @@
 const assert = require('node:assert/strict');
 const { normalizeResolverContext, attachResolverContext, extractOkRu } = require('../src/utils/hosters');
 const { extractOkRuStreams: extractFilmezekOkRu } = require('../src/scrapers/filmezek');
+const { parseVideaXmlToStreams } = require('../src/utils/videa_indavideo');
+const { resolveAnyEmbed } = require('../src/utils/hosters');
 
 let passed = 0;
 async function test(name, fn) {
@@ -55,7 +57,29 @@ async function main() {
     assert.equal(a[0].sourcePage.title, sourcePageA.title); assert.equal(b[0].sourcePage.title, sourcePageB.title);
     assert.equal(a[0].embed.title, b[0].embed.title);
   });
-  console.log('\nHoster context tesztek: ' + passed + '/6 sikeres');
+
+  await test('Videa XML mapper külön őrzi a sourcePage és embed.title értéket', () => {
+    const xml = '<?xml version="1.0"?><video><title><![CDATA[Embed Videa cím]]></title><duration>3600</duration><video_source name="1080" height="1080">https://cdn.videa.hu/video.mp4</video_source></video>';
+    const [stream] = parseVideaXmlToStreams(xml, 'jobbmintatv', '', { sourceId: 'jobbmintatv', sourcePage: sourcePageA, requestedMeta: { type: 'series', season: 13, episode: 6 }, clientIp: '192.0.2.3' }).streams;
+    assert.equal(stream.sourcePage.title, sourcePageA.title); assert.equal(stream.embed.title, 'Embed Videa cím');
+    assert.match(stream.title, /^🎬 Ősi idegenek 13\. évad 6\. rész/);
+  });
+  await test('Indavideo resolver context átadása és IP fejléce, cache-en kívüli sourcePage', async () => {
+    let capturedHeaders = null;
+    global.fetch = async (_url, options) => {
+      capturedHeaders = options.headers;
+      return new Response('json(' + JSON.stringify({ data: { title: 'Embed Indavideo cím', length: '3600', video_files: ['https://cdn.inda.hu/video.720.mp4'] } }) + ')', { status: 200 });
+    };
+    const [stream] = await resolveAnyEmbed('https://embed.indavideo.hu/player/video/0123456789', { sourceId: 'jobbmintatv', sourcePage: sourcePageA, requestedMeta: { type: 'series', season: 13, episode: 6 }, clientIp: '192.0.2.4' });
+    assert.equal(stream.sourcePage.title, sourcePageA.title); assert.equal(stream.embed.title, 'Embed Indavideo cím');
+    assert.equal(capturedHeaders['X-Forwarded-For'], '192.0.2.4');
+  });
+  await test('Indavideo régi customTitle hívása változatlanul működik', async () => {
+    global.fetch = async () => new Response('json(' + JSON.stringify({ data: { title: 'Inda embed title', length: '3600', video_files: ['https://cdn.inda.hu/video.720.mp4'] } }) + ')', { status: 200 });
+    const [stream] = await resolveAnyEmbed('https://embed.indavideo.hu/player/video/0123456789', 'JobbMintATV', 'Régi egyedi cím', '192.0.2.5');
+    assert.match(stream.title, /^🎬 Régi egyedi cím/); assert.equal(stream.embed.title, 'Inda embed title');
+  });
+  console.log('\nHoster context tesztek: ' + passed + '/9 sikeres');
   global.fetch = originalFetch;
   if (passed !== 6) process.exitCode = 1;
 }
