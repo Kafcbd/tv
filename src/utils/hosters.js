@@ -248,7 +248,7 @@ async function extractPackerHoster(embedUrl, sourceLabel = 'Stream', customTitle
 async function extractOkRu(embedUrl, contextOrSourceLabel = 'OK.ru', customTitle = '') {
   const { extractOkRuStreams } = require('./okru');
   if (contextOrSourceLabel && typeof contextOrSourceLabel === 'object') return extractOkRuStreams(embedUrl, contextOrSourceLabel);
-  return extractOkRuStreams(embedUrl, { sourceId: contextOrSourceLabel, displayTitle: customTitle || '', requestedMeta: {} });
+  return extractOkRuStreams(embedUrl, contextOrSourceLabel, { displayTitle: customTitle || '' });
 }
 
 /**
@@ -257,10 +257,10 @@ async function extractOkRu(embedUrl, contextOrSourceLabel = 'OK.ru', customTitle
  */
 function normalizeResolverContext(contextOrSourceLabel, customTitle = '', clientIp = null) {
   if (contextOrSourceLabel && typeof contextOrSourceLabel === 'object') return { ...contextOrSourceLabel, sourceId: contextOrSourceLabel.sourceId || 'Magyar', sourcePage: contextOrSourceLabel.sourcePage || null, requestedMeta: contextOrSourceLabel.requestedMeta || {}, clientIp: contextOrSourceLabel.clientIp || null };
-  return { sourceId: contextOrSourceLabel || 'Magyar', sourcePage: null, requestedMeta: {}, clientIp, displayTitle: customTitle || '' };
+  return { sourceId: contextOrSourceLabel || 'Magyar', sourcePage: null, requestedMeta: {}, clientIp, displayTitle: customTitle || '', legacyCall: true };
 }
 function attachResolverContext(streams, context, provider) {
-  if (!Array.isArray(streams) || !context) return streams;
+  if (!Array.isArray(streams) || !context || context.legacyCall) return streams;
   return streams.map(stream => ({ ...stream, ...(context.sourcePage ? { sourcePage: { ...context.sourcePage } } : {}), embed: stream.embed || { provider, title: stream.videoTitle || String(stream.title || '').split(String.fromCharCode(10), 1)[0], url: stream.playerUrl || '' } }));
 }
 async function resolveAnyEmbed(rawUrl, contextOrSourceLabel = 'Magyar', customTitle = '', clientIp = null) {
