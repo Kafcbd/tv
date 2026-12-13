@@ -34,5 +34,7 @@ jobs:
       - name: Run central matching architecture regressions
         run: node scripts/matching-architecture-test.js
         continue-on-error: true
+      - name: Run first aggregator context regressions
+        run: node scripts/aggregator-context-test.js
       - name: Run complete project test suite
         run: npm test
