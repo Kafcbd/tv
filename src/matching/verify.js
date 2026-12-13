@@ -24,6 +24,8 @@ function verifyEmbed(embed, requested, titleScore) {
   return { accepted: titleScore >= 65, mode: 'direct', titleSource: 'embed', warnings: [], reason: titleScore >= 65 ? null : 'title-not-matched' };
 }
 function verifyCandidate(candidate, titleScore, embedTitleScore = titleScore) {
+  // Preserve the previous rankStreams(minScore) contract for untouched legacy scrapers.
+  if (candidate.legacy) return { accepted: true, mode: 'legacy', titleSource: 'legacy', warnings: [] };
   if (candidate.sourcePage) {
     const pageResult = verifySourcePage(candidate.sourcePage, candidate.requested);
     if (!pageResult.accepted) return pageResult;
