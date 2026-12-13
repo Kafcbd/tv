@@ -194,7 +194,7 @@ async function extractVideaStreams(vcodeOrUrl, sourceLabelOrContext = 'Videa.hu'
       }
     }
 
-    return parseVideaXmlToStreams(xml, sourceLabel, customTitle).streams;
+    return parseVideaXmlToStreams(xml, sourceLabel, displayTitle, resolverContext).streams;
   } catch {
     return [];
   }
