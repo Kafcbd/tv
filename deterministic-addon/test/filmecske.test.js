@@ -1,7 +1,7 @@
 const assert=require('assert');
 const {createFilmecskeAdapter}=require('../src/adapters/filmecske');
 const pages=new Map([
- ['http://www.filmecske.hu/film-kereso/itemlist/filterfork2?&f%5Bg%5D%5Btext%5D=Teszt','<a href="/film/teszt" title="Teszt Film; Nézd online">Teszt</a>'],
+ ['http://www.filmecske.hu/film-kereso/itemlist/filterfork2?&f[g][text]=Teszt','<a href="/film/teszt" title="Teszt Film; Nézd online">Teszt</a>'],
  ['http://www.filmecske.hu/film/teszt','<p>Akció, 2021</p><div class="videoWrapper"><iframe src="//player.example/e/1"></iframe></div>']
 ]);
 const fetchMock=async url=>({ok:true,text:async()=>pages.get(String(url))||''});
