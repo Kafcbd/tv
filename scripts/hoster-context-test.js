@@ -74,6 +74,11 @@ async function main() {
     assert.equal(stream.sourcePage.title, sourcePageA.title); assert.equal(stream.embed.title, 'Embed Indavideo cím');
     assert.equal(capturedHeaders['X-Forwarded-For'], '192.0.2.4');
   });
+  await test('Régi resolveAnyEmbed OK.ru hívása a dispatcheren át is megőrzi a régi alakot', async () => {
+    installMockFetch();
+    const [stream] = await resolveAnyEmbed('https://ok.ru/video/123', 'Filmezek', 'Régi dispatcher cím');
+    assert.match(stream.title, /^Régi dispatcher cím/); assert.equal(stream.embed, undefined); assert.equal(stream.sourcePage, undefined);
+  });
   await test('Régi OK.ru sourceLabel/customTitle hívás nem kap új embed mezőt', async () => {
     installMockFetch();
     const [stream] = await extractOkRu('https://ok.ru/video/123', 'Filmezek', 'Régi OK.ru cím');
@@ -84,7 +89,7 @@ async function main() {
     const [stream] = await resolveAnyEmbed('https://embed.indavideo.hu/player/video/0123456789', 'JobbMintATV', 'Régi egyedi cím', '192.0.2.5');
     assert.match(stream.title, /^🎬 Régi egyedi cím/); assert.equal(stream.videoTitle, 'Inda embed title'); assert.equal(stream.embed, undefined);
   });
-  console.log('\nHoster context tesztek: ' + passed + '/10 sikeres');
+  console.log('\nHoster context tesztek: ' + passed + '/11 sikeres');
   global.fetch = originalFetch;
   if (passed !== 6) process.exitCode = 1;
 }
