@@ -97,6 +97,7 @@ async function scrapeSorozatokNet(meta) {
   if (!uniqueSlugs.length) return [];
 
   let seriesHtml = null;
+  let loadedSeriesUrl = null;
   for (const slug of uniqueSlugs) {
     const seriesUrl = `https://sorozatok.net/${slug}-online`;
     const cachedPage = seriesPageCache.get(seriesUrl);
@@ -113,7 +114,7 @@ async function scrapeSorozatokNet(meta) {
         seriesPageCache.set(seriesUrl, { ts: Date.now(), html: seriesHtml });
       }
     }
-    if (seriesHtml) break;
+    if (seriesHtml) { loadedSeriesUrl = seriesUrl; break; }
   }
   if (!seriesHtml) return [];
 
@@ -151,7 +152,7 @@ async function scrapeSorozatokNet(meta) {
   const seriesTitleEvidence = matchedSeries?.cat_name || matchedSeries?.cat_eng || '';
   const titleMatched = Boolean(matchedSeries && targetEpTitle && seriesTitleEvidence);
   const sourceContext = createSourcePageContext({
-    sourceId: 'sorozatoknet', url: epUrl, title: targetEpTitle, meta,
+    sourceId: 'sorozatoknet', url: loadedSeriesUrl || epUrl, title: targetEpTitle, meta,
     pageLoaded: Boolean(seriesHtml), titleMatched,
     season, episode, seasonMatched, episodeMatched
   });
