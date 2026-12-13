@@ -111,10 +111,13 @@ async function scrapeFilmvilag(meta) {
                 before: artHtml.slice(Math.max(0, match.index - 700), match.index)
               })).filter(item => /videa\.hu|embed\.indavideo\.hu\/player\/video\/|ok\.ru/i.test(item.src));
               const explicit = supported.find(item => {
-                const n = String(episodeNumber).padStart(2, '0');
                 const context = item.before.slice(-500);
-                return new RegExp('(?:S\\d{1,2}\\s*E|(?:episode|epiz[oó]d|r[eé]sz)\\s*[:.#-]?\\s*)0?' + episodeNumber + '(?!\\d)', 'i').test(context) ||
-                  new RegExp('(?:^|[^\\d])' + n + '\\s*\\.', 'i').test(context);
+                const season = Number(meta.season);
+                const episode = Number(episodeNumber);
+                const se = new RegExp('\\\\bS0?' + season + '\\\\s*E0?' + episode + '\\\\b', 'i');
+                const hu = new RegExp('\\\\b' + season + '\\\\.?\\\\s*évad\\\\s*' + episode + '\\\\.?\\\\s*rész\\\\b', 'i');
+                const x = new RegExp('\\\\b' + season + '\\\\s*[xX]\\\\s*' + episode + '\\\\b', 'i');
+                return se.test(context) || hu.test(context) || x.test(context);
               });
               const selected = explicit || supported[episodeNumber - 1];
               if (!selected) return;
