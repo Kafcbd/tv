@@ -418,8 +418,9 @@ async function scrapeOnianime(meta) {
       const embedTitle = String(
         src?.embed?.title || src?.embedTitle || src?.videoTitle || data?.embedTitle || data?.videoTitle || ''
       ).trim();
-      const seasonValue = data?.seasonNumber ?? data?.season_number ?? data?.season?.number ?? data?.season;
-      const seasonMatched = !meta.season || (seasonValue != null && Number(seasonValue) === Number(meta.season));
+      const seasonValue = data?.seasonNumber ?? data?.season_number ?? data?.season?.number ?? data?.season ?? anime.seasonNumber ?? anime.season_number ?? anime.season?.number ?? anime.season;
+      // OniAnime's parts API is episode-indexed; when it exposes no season field, only S1 is safely inferable.
+      const seasonMatched = !meta.season || (seasonValue != null ? Number(seasonValue) === Number(meta.season) : Number(meta.season) === 1);
       const sourceContext = createSourcePageContext({
         sourceId: 'onianime',
         url: catalogUrl,
@@ -448,7 +449,7 @@ async function scrapeOnianime(meta) {
         behaviorHints: {
           bingeGroup: `hu-onianime-${server.id}-${type}-${qualLabel}`
         }
-      });;
+      });
     }
   }
 
