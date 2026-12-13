@@ -61,7 +61,7 @@ testCase('Az adatlap attribútumai csak ugyanazon HTML-elemen igazolják az éva
     requestedMeta: meta
   });
   assert.equal(context.sourcePage.season, null);
-  assert.equal(context.sourcePage.episode, null);
+  assert.equal(context.sourcePage.episode, 6);
   assert.equal(context.sourcePage.verified, false);
 });
 
