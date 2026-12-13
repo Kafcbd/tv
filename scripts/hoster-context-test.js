@@ -4,6 +4,8 @@ const { normalizeResolverContext, attachResolverContext, extractOkRu } = require
 const { extractOkRuStreams: extractFilmezekOkRu } = require('../src/scrapers/filmezek');
 const { parseVideaXmlToStreams } = require('../src/utils/videa_indavideo');
 const { resolveAnyEmbed } = require('../src/utils/hosters');
+const { withVideaResolverContext } = require('../src/scrapers/videa');
+const { withIndavideoResolverContext } = require('../src/scrapers/indavideo');
 
 let passed = 0;
 async function test(name, fn) {
@@ -89,7 +91,23 @@ async function main() {
     const [stream] = await resolveAnyEmbed('https://embed.indavideo.hu/player/video/0123456789', 'JobbMintATV', 'Régi egyedi cím', '192.0.2.5');
     assert.match(stream.title, /^🎬 Régi egyedi cím/); assert.equal(stream.videoTitle, 'Inda embed title'); assert.equal(stream.embed, undefined);
   });
-  console.log('\nHoster context tesztek: ' + passed + '/11 sikeres');
+  await test('Videa cache kizárólag nyers adatot tárol, két kontextus külön marad', () => {
+    const raw = { videoTitle: 'Videa embed title', sources: [{ url: 'https://cdn.videa.hu/a.mp4', videoTitle: 'Videa embed title' }] };
+    const a = withVideaResolverContext(raw, { sourceId: 'source-a', sourcePage: sourcePageA }, 'vcode-a');
+    const b = withVideaResolverContext(raw, { sourceId: 'source-b', sourcePage: sourcePageB }, 'vcode-a');
+    assert.equal(a.sources[0].sourcePage.title, sourcePageA.title); assert.equal(b.sources[0].sourcePage.title, sourcePageB.title);
+    assert.equal(a.sources[0].embed.title, b.sources[0].embed.title);
+    assert.equal(raw.sources[0].sourcePage, undefined); assert.equal(raw.sources[0].embed, undefined);
+  });
+  await test('Indavideo cache kizárólag nyers adatot tárol, két kontextus külön marad', () => {
+    const raw = { title: 'Inda embed title', videoTitle: 'Inda embed title', streams: [{ url: 'https://cdn.inda.hu/a.mp4', title: 'Inda embed title' }] };
+    const a = withIndavideoResolverContext(raw, { sourceId: 'source-a', sourcePage: sourcePageA }, 'hash-a');
+    const b = withIndavideoResolverContext(raw, { sourceId: 'source-b', sourcePage: sourcePageB }, 'hash-a');
+    assert.equal(a.streams[0].sourcePage.title, sourcePageA.title); assert.equal(b.streams[0].sourcePage.title, sourcePageB.title);
+    assert.equal(a.streams[0].embed.title, b.streams[0].embed.title);
+    assert.equal(raw.streams[0].sourcePage, undefined); assert.equal(raw.streams[0].embed, undefined);
+  });
+  console.log('\nHoster context tesztek: ' + passed + '/13 sikeres');
   global.fetch = originalFetch;
   if (passed !== 6) process.exitCode = 1;
 }
