@@ -10,6 +10,7 @@
  */
 
 const { isTitleMatch } = require('./videa');
+const { createSourcePageContext } = require('../matching/source-page');
 
 const BASE = 'https://onianime.hu';
 const UA =
@@ -367,6 +368,7 @@ async function scrapeOnianime(meta) {
 
   const slug = anime.slug;
   const titleLabel = anime.eng_name || anime.name || slug;
+  const catalogUrl = String(anime.url || anime.permalink || `${BASE}/anime/${encodeURIComponent(slug)}`);
 
   // Prefer sub, then dub; both servers
   const tasks = [];
@@ -410,11 +412,35 @@ async function scrapeOnianime(meta) {
         height >= 1080 ? '1080p FHD' : height >= 720 ? '720p HD' : `${height}p`;
       const typeLabel = type === 'dub' ? 'Dub' : 'Felirat';
 
+      const episodeTitle = String(
+        data?.episodeTitle || data?.episode?.title || data?.part?.title || ''
+      ).trim();
+      const embedTitle = String(
+        src?.embed?.title || src?.embedTitle || src?.videoTitle || data?.embedTitle || data?.videoTitle || ''
+      ).trim();
+      const seasonValue = data?.seasonNumber ?? data?.season_number ?? data?.season?.number ?? data?.season;
+      const seasonMatched = !meta.season || (seasonValue != null && Number(seasonValue) === Number(meta.season));
+      const sourceContext = createSourcePageContext({
+        sourceId: 'onianime',
+        url: catalogUrl,
+        title: episodeTitle ? `${titleLabel} — ${episodeTitle}` : titleLabel,
+        episodeTitle,
+        meta,
+        pageLoaded: true,
+        titleMatched: true,
+        season: meta.season,
+        episode,
+        seasonMatched,
+        episodeMatched: true
+      });
+
       streams.push({
         name: `[HU] OniAnime ${qualLabel}`,
         title:
-          `${titleLabel} — E${episode} (${typeLabel})\n` +
+          `${titleLabel}${episodeTitle ? ' — ' + episodeTitle : ' — E' + episode} (${typeLabel})\\n` +
           `🇯🇵 OniAnime • ${server.label} • ${qualLabel}`,
+        sourcePage: sourceContext.sourcePage,
+        embed: { provider: server.label.toLowerCase(), title: embedTitle },
         url,
         quality,
         height,
@@ -422,7 +448,7 @@ async function scrapeOnianime(meta) {
         behaviorHints: {
           bingeGroup: `hu-onianime-${server.id}-${type}-${qualLabel}`
         }
-      });
+      });;
     }
   }
 
