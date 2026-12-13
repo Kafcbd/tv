@@ -952,7 +952,7 @@ async function scrapeSorozatCC(meta) {
     const searchKey = (meta.type === 'series' ? 'series' : 'movie') + ':' + searchTitles.map(normalizeTitle).join('|') + ':' + String(meta.year || '');
     const cachedMatch = searchCache.get(searchKey);
     const rawCatalogTitle = String(cachedMatch?.title || meta.hungarianTitle || meta.englishTitle || '').trim();
-    const catalogTitle = rawCatalogTitle.replace(/\\s+(?:19|20)\\d{2}(?:\\s+\\d+(?:\\.\\d+)?)?$/, '').trim() || rawCatalogTitle;
+    const catalogTitle = rawCatalogTitle.replace(/\s+(?:19|20)\d{2}(?:\s+\d+(?:\.\d+)?)?$/, '').trim() || rawCatalogTitle;
     let sourceContext = null;
 
     let records = [];
