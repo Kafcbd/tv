@@ -14,11 +14,11 @@ The service listens on `PORT` (default 7000).
 
 ## Endpoints
 
-- `manifest.json` — addon manifest
-- `health` — version and enabled/planned source counts
-- `sources` — all 25 source classifications
-- `stream/movie/tt1234567.json` — movie streams
-- `stream/series/tt1234567:1:1.json` — episode streams
+- `/manifest.json` — addon manifest
+- `/health` — version and enabled/planned source counts
+- `/sources` — all 25 source classifications
+- `/stream/movie/tt1234567.json` — movie streams
+- `/stream/series/tt1234567:1:1.json` — episode streams
 
 ## Source status
 
