@@ -2,11 +2,12 @@
 const OKRU_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)';
 // Shared OK.ru metadata/stream extraction. Source-page provenance stays separate from embed metadata.
 async function extractOkRuStreams(embedUrl, providerNameOrContext = 'Filmezek', mediaMeta = null) {
-  const legacy = typeof providerNameOrContext === 'string';
-  const context = legacy ? { sourceId: providerNameOrContext, requestedMeta: mediaMeta || {}, clientIp: mediaMeta?.clientIp || null } : (providerNameOrContext || {});
-  const providerName = legacy ? providerNameOrContext : (context.sourceId || 'OK.ru');
+  const stringLegacyCall = typeof providerNameOrContext === 'string';
+  const context = stringLegacyCall ? { sourceId: providerNameOrContext, requestedMeta: mediaMeta || {}, clientIp: mediaMeta?.clientIp || null, displayTitle: mediaMeta?.displayTitle || '' } : (providerNameOrContext || {});
+  const legacy = stringLegacyCall || context.legacyCall === true;
+  const providerName = stringLegacyCall ? providerNameOrContext : (context.sourceId || 'OK.ru');
   const requestedMeta = context.requestedMeta || mediaMeta || {};
-  const displayTitle = legacy ? (mediaMeta?.displayTitle || '') : (context.sourcePage?.title || context.displayTitle || '');
+  const displayTitle = legacy ? (context.displayTitle || mediaMeta?.displayTitle || '') : (context.sourcePage?.title || context.displayTitle || '');
   const sourcePage = context.sourcePage && typeof context.sourcePage === 'object' ? { ...context.sourcePage } : null;
 
   const streams = [];
