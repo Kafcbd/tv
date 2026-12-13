@@ -1,46 +1,49 @@
+'use strict';
+const { normalizeCandidate } = require('./candidate');
+const { verifyCandidate } = require('./verify');
+const { scoreMatch } = require('./score');
+const { formatStreamTitle } = require('../formatters/stream-title');
 
-const { scoreMatch } = require("./score");
-
-function rankStreams(meta, streams, options = {}) {
-  if (!Array.isArray(streams)) {
-    return [];
-  }
-
-  const minScore = Number.isFinite(options.minScore)
-    ? options.minScore
-    : 65;
-
-  const showScore = options.showScore !== false;
-
-  const ranked = streams.map((stream, index) => {
-    const result = scoreMatch(meta, stream);
-
-    const scoreLabel = showScore ? `[${result.score}%] ` : "";
-
-    return {
-      ...stream,
-      ...(showScore ? { matchScore: result.score } : {}),
-      ...(showScore && (stream.name || stream.title)
-        ? {
-            name: `${scoreLabel}${String(stream.name || stream.title).split(/\r?\n/, 1)[0]}`
-          }
-        : {}),
-      matchDetails: result,
-      originalIndex: index
-    };
-  });
-
-  return ranked
-    .filter(item => item.matchDetails.score >= minScore)
-    .sort((a, b) => {
-      return (
-        b.matchDetails.score - a.matchDetails.score ||
-        a.originalIndex - b.originalIndex
-      );
-    })
-    .map(({ originalIndex, ...stream }) => stream);
+function scoreCandidate(meta, candidate) {
+  const pageTitle = candidate.sourcePage && candidate.sourcePage.title
+    ? candidate.sourcePage.title
+        .replace(/\bS\d{1,2}\s*E\d{1,3}\b|\b\d{1,2}\.?\s*évad\s*\d{1,3}\.?\s*rész\b/gi, ' ')
+        .replace(/\s+/g, ' ').trim()
+    : '';
+  const scoringStream = candidate.sourcePage
+    ? { ...candidate.stream, title: pageTitle, name: pageTitle }
+    : candidate.stream;
+  return scoreMatch(meta, scoringStream);
 }
 
-module.exports = {
-  rankStreams
-};
+function processCandidates(meta, streams, options = {}) {
+  if (!Array.isArray(streams)) return [];
+  const minScore = Number.isFinite(options.minScore) ? options.minScore : 65;
+  const showScore = options.showScore !== false;
+  return streams.map((raw, index) => {
+    const candidate = normalizeCandidate(meta, raw);
+    const score = scoreCandidate(meta, candidate);
+    const embedScore = scoreMatch(meta, { title: candidate.embed && candidate.embed.title });
+    const verification = verifyCandidate(candidate, score.titleScore, embedScore.titleScore);
+    return { raw, candidate, score, verification, index };
+  }).filter(item => item.verification.accepted && item.score.score >= minScore)
+    .sort((a, b) => b.score.score - a.score.score || a.index - b.index)
+    .map(({ raw, candidate, score, verification }) => {
+      const output = {
+        ...raw,
+        ...(showScore ? { matchScore: score.score } : {}),
+        matchDetails: { ...score, ...verification }
+      };
+      if (candidate.sourcePage && candidate.sourcePage.verified) output.title = formatStreamTitle(candidate, verification);
+      if (showScore && (output.name || output.title)) {
+        output.name = '[' + score.score + '%] ' + String(output.name || output.title).split(/\r?\n/, 1)[0];
+      }
+      return output;
+    });
+}
+
+function rankStreams(meta, streams, options = {}) {
+  return processCandidates(meta, streams, options);
+}
+
+module.exports = { rankStreams, processCandidates, scoreCandidate };
