@@ -35,4 +35,8 @@ test('Ellentmondó számszerű forrásoldali epizódadat felülírja a hibás ve
  const c = normalizeCandidate(meta, { sourcePage: { ...verifiedPage, season: 11, episode: 6, verification: { pageLoaded: true, titleMatched: true, seasonMatched: true, episodeMatched: true } } });
  assert.equal(verifyCandidate(c, 100).accepted, false);
 });
-console.log('\nArchitektúra tesztek: ' + passed + '/13 sikeres');
+test('A belső sourcePage és embed kontextus nem szivárog a Nuvio streamobjektumba', () => {
+ const [out] = rankStreams(meta, [{ source: 'jobbmintatv', sourcePage: verifiedPage, embed: { title: 'video.mp4' }, title: 'old title' }]);
+ assert.ok(out); assert.equal(Object.prototype.hasOwnProperty.call(out, 'sourcePage'), false); assert.equal(Object.prototype.hasOwnProperty.call(out, 'embed'), false);
+});
+console.log('\nArchitektúra tesztek: ' + passed + '/14 sikeres');
