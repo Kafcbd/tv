@@ -53,6 +53,9 @@ function cleanStreamTitle(value) {
     .replace(/\[Lehet nem jó a videó!\]/gi, "")
     .replace(/\s*[•|]\s*.*$/g, "")
     .replace(/\s*\[(?:\d{3,4}p|HD|FULL HD)\]\s*/gi, " ")
+    .replace(/\bS\d{1,2}\s*E\d{1,3}\b/gi, " ")
+    .replace(/\b\d{1,2}\s*[xX]\s*\d{1,3}\b/g, " ")
+    .replace(/\b\d{1,2}\.?\s*évad\s*\d{1,3}\.?\s*rész\b/gi, " ")
     .replace(/\s+/g, " ")
     .trim();
 }
