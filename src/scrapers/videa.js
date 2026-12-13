@@ -167,6 +167,19 @@ async function extractVideaFCodeStreams(fcode, diagnostics = null) {
   }
 }
 
+function withVideaResolverContext(data, resolverContext, vcode) {
+  if (!data || !resolverContext) return data;
+  return {
+    ...data,
+    sources: (data.sources || []).map(stream => ({
+      ...stream,
+      ...(resolverContext.sourcePage ? { sourcePage: { ...resolverContext.sourcePage } } : {}),
+      ...(!resolverContext.legacyCall ? { embed: { provider: 'videa', title: stream.videoTitle || data.videoTitle || '', url: String(vcode) } } : {})
+    })),
+    resolverContext: { ...resolverContext, sourcePage: resolverContext.sourcePage ? { ...resolverContext.sourcePage } : null }
+  };
+}
+
 const VIDEA_EXTRACT_CACHE = new Map();
 const VIDEA_INFLIGHT = new Map();
 const VIDEA_CACHE_TTL_MS = 15 * 60 * 1000;
@@ -180,7 +193,7 @@ async function extractVideaStreams(vcode, diagnosticsOrContext = null, context =
   const diagnostics = Array.isArray(diagnosticsOrContext) ? diagnosticsOrContext : null;
   const resolverContext = diagnosticsOrContext && !Array.isArray(diagnosticsOrContext) && typeof diagnosticsOrContext === 'object' ? diagnosticsOrContext : context;
   if (!vcode) return null;
-  const withContext = data => data && resolverContext ? { ...data, sources: (data.sources || []).map(stream => ({ ...stream, ...(resolverContext.sourcePage ? { sourcePage: { ...resolverContext.sourcePage } } : {}), ...(!resolverContext.legacyCall ? { embed: { provider: 'videa', title: stream.videoTitle || data.videoTitle || '', url: String(vcode) } } : {}) })), resolverContext: { ...resolverContext, sourcePage: resolverContext.sourcePage ? { ...resolverContext.sourcePage } : null } } : data;
+  const withContext = data => withVideaResolverContext(data, resolverContext, vcode);
   const diag = (event, details = {}) => { if (Array.isArray(diagnostics)) diagnostics.push({ event, ...details }); };
   const cached = VIDEA_EXTRACT_CACHE.get(vcode);
   if (cached && Date.now() - cached.ts < VIDEA_CACHE_TTL_MS) {
@@ -803,6 +816,7 @@ async function scrapeVidea(meta) {
 module.exports = {
   scrapeVidea,
   extractVideaStreams,
+  withVideaResolverContext,
   extractVideaFCodeStreams,
   isTitleMatch,
   isValidRuntime,
