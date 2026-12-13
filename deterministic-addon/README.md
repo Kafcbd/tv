@@ -1,34 +1,39 @@
-# Deterministic Addon
+# Deterministic Addon (prototype 0.3.0)
 
-Standalone Nuvio/Stremio-compatible addon prototype. The project lives under this directory and does not change the FilmTár implementation.
+Standalone Nuvio/Stremio-compatible HTTP addon prototype. It is isolated under `deterministic-addon/` and does not change FilmTár HU or DiabloTorrent source files.
 
-## Current implementation
+## Local run
 
-- Strict deterministic title, year and media-type selection.
-- Series selection is split into show-detail selection followed by exact season/episode selection.
-- Source links are returned only after one unique accepted detail/episode candidate.
-- Moviedrive is the first enabled adapter, based on the bundled Kodi addon source:
-  - JSON search endpoint with explicit Film/Sorozat type.
-  - Movie watch endpoint.
-  - Series detail endpoint and season/episode map.
-  - Direct HTTP(S) source extraction.
-- Cinemeta metadata lookup resolves the IMDb ID into title aliases and release year.
-
-## Run
-
-```bash
+```sh
+cd deterministic-addon
 npm test
 npm start
 ```
 
-Endpoints:
+The service listens on `PORT` (default 7000).
 
-- `/manifest.json`
-- `/stream/movie/tt0000000.json`
-- `/stream/series/tt0000000:1:1.json`
-- `/sources`
-- `/health`
+## Endpoints
 
-## Status
+- `/manifest.json` — addon manifest
+- `/health` — version and enabled/planned source counts
+- `/sources` — all 25 source classifications
+- `/stream/movie/tt1234567.json` — movie streams
+- `/stream/series/tt1234567:1:1.json` — episode streams
 
-Moviedrive adapter and mocked adapter tests are implemented. The tests have not yet been executed in GitHub Actions, and live Moviedrive/Nuvio playback has not been verified. Other source adapters remain planned or conditional in `src/sources.js`.
+## Source status
+
+Eight sources currently have adapters enabled: Moviedrive, Filmy HU, Animedrive, Filmsarok, FilmKing.eu (movies), FilmPapa HD (movies), Filmecske (movies), and Onlinefilmekingyen.
+
+Seven entries are marked `overlap` because they already exist in FilmTár HU: JobbMintATV, Filmezek, Sorozat.cc, DMDAMedia, Sorozatok.net, Filmvilág2, and Indavideó.
+
+Nine entries remain `conditional` because the checked Kodi source does not reliably supply the year/type/episode metadata required by the strict selector, or has login/CAPTCHA/session constraints: wofvideo, Mozikatalógus, PPCRN, MoziMix, NetMozi, 3728 HU, MoziGo, stb.hu, and IndaFilm.
+
+Scream is excluded because the Kodi source requires an account and Widevine DRM.
+
+## Matching policy
+
+No fuzzy scoring. A source candidate is accepted only when exactly one result matches a requested title alias, release year, and media type. Series episodes additionally require exact season and episode. Missing metadata is not inferred; it causes rejection/conditional status.
+
+## Verification limits
+
+Adapter tests use deterministic fixtures. Passing fixtures do not prove that the live source website is currently available or that every provider URL is directly playable in Nuvio. Live HTTP and device playback checks remain separate acceptance steps.
