@@ -99,14 +99,15 @@ async function scrapeFilmvilag(meta) {
           const iframeMatches = [...artHtml.matchAll(/<iframe[^>]+src=["']([^"']+)["']/gi)];
           let iframes = iframeMatches.map(m => m[1]);
 
-          // Season articles can contain one embed per episode. Prefer an explicit
-          // episode marker; ordinal fallback selects a player but is not verification evidence.
-          let selectedEpisodeEvidence = !isSeries;
+          // Season articles can contain one embed per episode. Resolve only the requested
+          // episode, preferring an explicit episode marker near the iframe and otherwise
+          // using the embed's ordinal position in the season article.
           if (isSeries && meta.episode !== undefined && meta.episode !== null) {
             const episodeNumber = Number(String(meta.episode).match(/\d+/)?.[0]);
             if (Number.isInteger(episodeNumber) && episodeNumber > 0) {
               const supported = iframeMatches.map((match, index) => ({
-                src: match[1], index,
+                src: match[1],
+                index,
                 before: artHtml.slice(Math.max(0, match.index - 700), match.index)
               })).filter(item => /videa\.hu|embed\.indavideo\.hu\/player\/video\/|ok\.ru/i.test(item.src));
               const explicit = supported.find(item => {
@@ -117,14 +118,18 @@ async function scrapeFilmvilag(meta) {
               });
               const selected = explicit || supported[episodeNumber - 1];
               if (!selected) return;
-              selectedEpisodeEvidence = Boolean(explicit);
               iframes = [selected.src];
             }
           }
 
-          const articleTitle = item.title.replace(/\(\s*(?:FHD|HD|SD|CAM|HUN|Sub)\s*\)/gi, '').trim();
-          const articleTitleMatched = isTitleMatch(hu, articleTitle, meta.year, isSeries) ||
-            (meta.englishTitle && isTitleMatch(meta.englishTitle, articleTitle, meta.year, isSeries));
+          const articleTitle = item.title.replace(/\\(\\s*(?:FHD|HD|SD|CAM|HUN|Sub)\\s*\\)/gi, '').trim();
+          const articleTitleMatched = isTitleMatch(hu, articleTitle, meta.year, isSeries) || (meta.englishTitle && isTitleMatch(meta.englishTitle, articleTitle, meta.year, isSeries));
+          const selectedEpisodeEvidence = !isSeries || iframeMatches.some(match => {
+            const n = Number(String(meta.episode).match(/\\d+/)?.[0]);
+            if (!Number.isInteger(n) || n < 1) return false;
+            const before = artHtml.slice(Math.max(0, match.index - 700), match.index).slice(-500);
+            return new RegExp('(?:S\\\\d{1,2}\\\\s*E|(?:episode|epiz[oó]d|r[eé]sz)\\\\s*[:.#-]?\\\\s*)0?' + n + '(?!\\\\d)', 'i').test(before) || new RegExp('(?:^|[^\\\\d])' + String(n).padStart(2, '0') + '\\\\s*\\\\.', 'i').test(before);
+          });
           const sourceContext = createSourcePageContext({ sourceId: 'filmvilag2', url: item.url, title: articleTitle, meta, pageLoaded: true, titleMatched: Boolean(articleTitleMatched), season: meta.season, episode: meta.episode, seasonMatched: Boolean(isSeries && selectedEpisodeEvidence), episodeMatched: Boolean(isSeries && selectedEpisodeEvidence), yearMatched: Boolean(pageCheck?.match) });
 
           for (const ifr of iframes) {

@@ -509,7 +509,9 @@ async function scrapeDMDAMedia(meta) {
             .trim();
           if (!cleanItemTitle || cleanItemTitle.length < 2) cleanItemTitle = hu;
           const candidateTitleMatched = normalize(cleanItemTitle) === normalize(hu) || isTitleMatch(hu, cleanItemTitle, meta.year, isSeries) || (meta.englishTitle && isTitleMatch(meta.englishTitle, cleanItemTitle, meta.year, isSeries));
-          const episodeRouteVerified = Boolean(isSeries && new RegExp('/' + Number(meta.season) + '\\\\.evad/' + Number(meta.episode) + '\\\\.resz/?
+          const routePath = new URL(targetUrl).pathname.toLowerCase();
+          const episodeRouteVerified = Boolean(isSeries &&
+            routePath.includes('/' + Number(meta.season) + '.evad/' + Number(meta.episode) + '.resz'));
             let iframeSrc = ifr.startsWith('//') ? 'https:' + ifr : ifr;
             if (seenUrls.has(iframeSrc)) continue;
             seenUrls.add(iframeSrc);
