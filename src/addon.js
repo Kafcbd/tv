@@ -13,6 +13,7 @@ const { scrapeFilmezek } = require('./scrapers/filmezek');
 const { scrapeOnlineFilmek } = require('./scrapers/onlinefilmek');
 const { scrapeHDMozi } = require('./scrapers/hdmozi');
 const { scrapeMediaKlikk, getLiveChannelStreams, LIVE_CHANNELS } = require('./scrapers/mediaklikk');
+const { scrapeNetMozi } = require('./scrapers/netmozi');
 const { getOnlineStreamStreams, getOnlineStreamMeta } = require('./scrapers/onlinestream');
 const { getSubtitles } = require('./subtitles');
 const { getChannelEpg, formatEpgStreamBanner } = require('./epg');
@@ -28,6 +29,7 @@ const FAST_SCRAPER_IDS = new Set([
   'jobbmintatv',
   'filmvilag2',
   'mediaklikk',
+  'netmozi',
   'hdmozi',
   'filmezek',
   'onlinefilmek',
@@ -47,6 +49,7 @@ const ALL_SCRAPERS = [
   { id: 'hdmozi', name: 'HDMozi', fn: scrapeHDMozi, fast: true },
   { id: 'filmvilag2', name: 'Filmvilág2', fn: scrapeFilmvilag, fast: true },
   { id: 'mediaklikk', name: 'MédiaKlikk', fn: scrapeMediaKlikk, fast: true },
+  { id: 'netmozi', name: 'NetMozi', fn: scrapeNetMozi, fast: true },
   { id: 'filmezek', name: 'Filmezek', fn: scrapeFilmezek, fast: true },
   { id: 'onlinefilmek', name: 'OnlineFilmek', fn: scrapeOnlineFilmek, fast: true },
   { id: 'dmdamedia', name: 'DMDAMedia', fn: scrapeDMDAMedia, fast: false },
