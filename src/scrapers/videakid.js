@@ -1,3 +1,4 @@
+const { createSourcePageContext } = require('../matching/source-page');
 const {
   extractVideaStreams,
   isTitleMatch,
@@ -72,8 +73,23 @@ async function scrapeVideakid(meta) {
       }
       if (isMovie && targetYear && videoData.uploadYear && videoData.uploadYear < targetYear) return;
 
-      const candTitle = videoData.videoTitle || c.title;
-      const yearVerified = !isMovie || !targetYear || titles.some(t => hasVerifiedYearInTitle(candTitle, targetYear, t));
+      const catalogTitle = String(c.title || titles[0] || '').trim();
+      const embedTitle = String(videoData.videoTitle || '').trim();
+      const yearVerified = !isMovie || !targetYear || titles.some(t => hasVerifiedYearInTitle(embedTitle, targetYear, t));
+      const episodeVerified = !isMovie && matchesEpisode(catalogTitle, season, episode, episodeTitle);
+      const sourceContext = createSourcePageContext({
+        sourceId: 'videakid',
+        url: c.url,
+        title: catalogTitle,
+        meta,
+        pageLoaded: true,
+        titleMatched: true,
+        season,
+        episode,
+        seasonMatched: episodeVerified,
+        episodeMatched: episodeVerified,
+        yearMatched: yearVerified
+      });
       const warnBadge = (!yearVerified && isMovie && targetYear) ? ' [⚠️ Év?]' : '';
 
       const durationMins = Math.round((videoData.duration || 0) / 60);
@@ -81,7 +97,9 @@ async function scrapeVideakid(meta) {
         const qualLabel = vs.height >= 1080 ? '1080p FHD' : vs.height >= 720 ? '720p HD' : `${vs.height}p`;
         streams.push({
           name: `[HU] Videakid ${qualLabel}${warnBadge}`,
-          title: `${candTitle}\n🇭🇺 Videakid.hu • ${qualLabel}${durationMins ? ` • ${durationMins} perc` : ''}`,
+          title: `${catalogTitle}\\n🇭🇺 Videakid.hu • ${qualLabel}${durationMins ? ` • ${durationMins} perc` : ''}`,
+          sourcePage: sourceContext.sourcePage,
+          embed: { provider: 'videa', title: embedTitle },
           url: vs.url,
           quality: vs.height >= 1080 ? '1080p' : vs.height >= 720 ? '720p' : '480p',
           height: vs.height,
