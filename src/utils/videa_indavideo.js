@@ -71,7 +71,7 @@ function parseVideaXmlToStreams(xmlStr, sourceLabel = 'Videa.hu', customTitle = 
   const durationMatch = xmlStr.match(/<duration>(\d+)<\/duration>/i);
   const embedTitle = titleMatch ? titleMatch[1].trim() : '';
   const videoTitle = embedTitle || sourceLabel;
-  const displayTitle = resolverContext?.sourcePage?.title || customTitle || videoTitle;
+  const displayTitle = resolverContext?.sourcePage?.title || resolverContext?.displayTitle || customTitle || videoTitle;
   const duration = durationMatch ? parseInt(durationMatch[1], 10) : 0;
 
   const streams = [];
