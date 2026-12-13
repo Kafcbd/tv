@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { createSourcePageContext } = require('../src/matching/source-page');
 const { rankStreams } = require('../src/matching');
+const { normalizeCandidate } = require('../src/matching/candidate');
 const { mapVideaStreams } = require('../src/scrapers/sorozat_cc');
 
 const read = (file) => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
@@ -65,6 +66,7 @@ testCase('Sorozat.cc: Livewire sourcePage átmegy a Videa extractoron és a stre
   assert.equal(mapped.sourcePage.url, context.sourcePage.url);
   assert.equal(mapped.sourcePage.title, 'The Office');
   assert.equal(mapped.embed.title, 'Másik sorozat S01E03');
+  assert.equal(normalizeCandidate(meta, mapped).sourcePage.episodeTitle, 'Business School');
 });
 
 testCase('Videakid: c.title a sourcePage, videoData.videoTitle külön embed', () => {
