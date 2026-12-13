@@ -512,7 +512,13 @@ async function scrapeDMDAMedia(meta) {
           const routePath = new URL(targetUrl).pathname.toLowerCase();
           const episodeRouteVerified = Boolean(isSeries &&
             routePath.includes('/' + Number(meta.season) + '.evad/' + Number(meta.episode) + '.resz'));
-          for (const ifr of iframes) {
+          const sourceContext = createSourcePageContext({
+            sourceId: 'dmdamedia', url: targetUrl, title: cleanItemTitle, meta,
+            pageLoaded: true, titleMatched: Boolean(candidateTitleMatched),
+            season: meta.season, episode: meta.episode,
+            seasonMatched: episodeRouteVerified, episodeMatched: episodeRouteVerified,
+            yearMatched: Boolean(pageCheck?.match)
+          });
           for (const ifr of iframes) {
             let iframeSrc = ifr.startsWith('//') ? 'https:' + ifr : ifr;
             if (seenUrls.has(iframeSrc)) continue;
