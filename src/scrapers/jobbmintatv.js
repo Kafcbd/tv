@@ -210,12 +210,12 @@ async function scrapeJobbMintATV(meta) {
           } catch (e) {}
         }));
 
-        if (streams.length >= 6) break;
+        if (streams.length > 0) break;
       } catch (err) {
         // Continue
       }
     }
-    if (streams.length >= 6) break;
+    if (streams.length > 0) break;
   }
 
   return streams;
