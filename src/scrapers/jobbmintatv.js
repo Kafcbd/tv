@@ -25,6 +25,7 @@ async function scrapeJobbMintATV(meta) {
   const streams = [];
   const hu = meta.hungarianTitle || meta.englishTitle;
   if (!hu) return streams;
+  console.log('[JobbMintATV] start', { hu, en: meta.englishTitle, season: meta.season, episode: meta.episode });
 
   const searchTerms = [];
   const addTerm = (t) => {
@@ -57,6 +58,7 @@ async function scrapeJobbMintATV(meta) {
           },
           signal: AbortSignal.timeout(4000)
         });
+        console.log('[JobbMintATV] search response', { term, baseDom, status: res.status });
         if (!res.ok) continue;
 
         const buf = await res.arrayBuffer();
@@ -66,6 +68,7 @@ async function scrapeJobbMintATV(meta) {
         } catch (e) {
           html = new TextDecoder('utf-8').decode(buf);
         }
+        console.log('[JobbMintATV] search body', { term, bytes: buf.byteLength, sample: html.slice(0, 180) });
         if (html.includes('Nincs')) continue;
 
         // AJAX markup varies: href is not always the first attribute and result titles
@@ -87,6 +90,7 @@ async function scrapeJobbMintATV(meta) {
           } : null;
         }).filter(Boolean);
 
+        console.log('[JobbMintATV] parsed links', { term, count: links.length, sample: links.slice(0, 3) });
         if (links.length === 0) continue;
 
         const normTarget = normalize(hu);
@@ -130,6 +134,7 @@ async function scrapeJobbMintATV(meta) {
           }
         }
 
+        console.log('[JobbMintATV] scored candidates', { term, count: scoredItems.length, sample: scoredItems.slice(0, 3) });
         if (scoredItems.length === 0) continue;
         scoredItems.sort((a, b) => b.score - a.score);
         const candidates = scoredItems.slice(0, 3).map(x => x.item);
@@ -155,6 +160,7 @@ async function scrapeJobbMintATV(meta) {
               },
               signal: AbortSignal.timeout(5000)
             });
+            console.log('[JobbMintATV] episode page response', { targetUrl, status: pageRes.status });
             if (!pageRes.ok) return;
 
             const pageHtml = await pageRes.text();
@@ -168,6 +174,7 @@ async function scrapeJobbMintATV(meta) {
             const iframes = [...pageHtml.matchAll(/<iframe[^>]+src=["']([^"']+)["']/gi)].map(m => m[1]);
             const dataUrls = [...pageHtml.matchAll(/data-url=["']([^"']+)["']/gi)].map(m => m[1]);
             const allEmbeds = [...new Set([...iframes, ...dataUrls])];
+            console.log('[JobbMintATV] embeds', { targetUrl, iframes: iframes.length, dataUrls: dataUrls.length, allEmbeds });
 
             for (const ifr of allEmbeds) {
               let iframeSrc = ifr.startsWith('//') ? 'https:' + ifr : ifr;
@@ -220,6 +227,7 @@ async function scrapeJobbMintATV(meta) {
               // 3. OK.ru embed -> decode locked single-resolution HLS tracks & MP4 fallback
               if (iframeSrc.includes('ok.ru/videoembed/') || iframeSrc.includes('ok.ru/video/')) {
                 const okStreams = await extractOkRuStreams(iframeSrc, 'JobbMintATV', meta);
+                console.log('[JobbMintATV] OK.ru resolved', { iframeSrc, count: okStreams.length, qualities: okStreams.map(s => s.quality) });
                 for (const os of okStreams) {
                   if (seenUrls.has(os.url)) continue;
                   seenUrls.add(os.url);
@@ -233,6 +241,7 @@ async function scrapeJobbMintATV(meta) {
 
         if (streams.length > 0) break;
       } catch (err) {
+        console.warn('[JobbMintATV] search error', { term, baseDom, message: err?.message || String(err) });
         // Continue
       }
     }
