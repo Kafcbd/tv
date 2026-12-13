@@ -115,7 +115,7 @@ testCase('MédiaKlikk: saját HLS streamnél nincs embed-eltérés figyelmeztet�
   const [stream] = rankStreams(meta, [{
     source: 'mediaklikk',
     name: 'MédiaKlikk',
-    title: 'The Office\\nMTVA HLS',
+    title: 'The Office\nMTVA HLS',
     sourcePage: context.sourcePage
   }]);
   assert.ok(stream);
