@@ -135,7 +135,7 @@ async function extractStreamData(videoId, playerId, token) {
 }
 
 // 🎯 Main RPM stream extractor
-async function extractRpmStream(videoId) {
+async function extractRpmStream(videoId, resolverContext = null) {
   try {
     const videoInfo = await getVideoInfo(videoId);
     if (!videoInfo || !videoInfo.playerId) {
@@ -253,7 +253,7 @@ async function extractRpmStream(videoId) {
       }
     }
 
-    return result;
+    return resolverContext ? { ...result, sourcePage: resolverContext.sourcePage ? { ...resolverContext.sourcePage } : null, resolverContext: { ...resolverContext } } : result;
   } catch (error) {
     console.warn(`[RPM] Extraction failed: ${error.message}`);
     return null;
