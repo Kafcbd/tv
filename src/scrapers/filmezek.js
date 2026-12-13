@@ -149,7 +149,7 @@ async function extractOkRuStreams(embedUrl, providerName = 'Filmezek', mediaMeta
               name: `[HU] ${providerName} (OK.ru) ${tr.label}`,
               title: `${meta.movie?.title || 'Magyar Stream'}\n🇭🇺 ${providerName} • OK.ru Fix ${tr.label} HLS${durTag} • Szinkron`,
               url: tr.trackUrl,
-              quality: tr.height >= 1080 ? '1080p' : tr.height >= 720 ? '720p' : '480p',
+              quality: tr.height >= 1080 ? '1080p' : tr.height >= 720 ? '720p' : tr.height >= 480 ? '480p' : '360p',
               height: tr.height,
               source: providerName.toLowerCase(),
               behaviorHints: {
@@ -196,7 +196,7 @@ async function extractOkRuStreams(embedUrl, providerName = 'Filmezek', mediaMeta
               name: `[HU] ${providerName} (OK.ru) ${tr.label}`,
               title: `${meta.movie?.title || 'Magyar Stream'}\n🇭🇺 ${providerName} • OK.ru Fix ${tr.label} HLS${durTag} • Szinkron`,
               url: tr.trackUrl,
-              quality: tr.height >= 1080 ? '1080p' : tr.height >= 720 ? '720p' : '480p',
+              quality: tr.height >= 1080 ? '1080p' : tr.height >= 720 ? '720p' : tr.height >= 480 ? '480p' : '360p',
               height: tr.height,
               source: providerName.toLowerCase(),
               behaviorHints: {
@@ -220,7 +220,7 @@ async function extractOkRuStreams(embedUrl, providerName = 'Filmezek', mediaMeta
           name: `[HU] ${providerName} (OK.ru MP4) ${q.label}`,
           title: `${meta.movie?.title || 'Magyar Stream'}\n🇭🇺 ${providerName} • OK.ru ${q.label} MP4${durTag} • Szinkron`,
           url: v.url,
-          quality: q.height >= 1080 ? '1080p' : q.height >= 720 ? '720p' : '480p',
+          quality: q.height >= 1080 ? '1080p' : q.height >= 720 ? '720p' : q.height >= 480 ? '480p' : '360p',
           height: q.height,
           source: providerName.toLowerCase(),
           behaviorHints: {
