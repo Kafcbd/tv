@@ -8,6 +8,7 @@ const { ALL_SCRAPERS } = require('../src/addon');
 
 async function runVerification() {
   assert.equal(ALL_SCRAPERS.some(scraper => scraper.id === 'sorozatcc'), true);
+  assert.equal(ALL_SCRAPERS.some(scraper => scraper.id === 'netmozi'), true);
   // Sorozat.cc VOE payload decoding and strict Hungarian-dub language gate.
   const voeJson = JSON.stringify({
     source: 'https://ugc-cdn-caching.example.cloudwindow-route.com/engine/hls2/master.m3u8?t=1&s=2&e=14400&i=176.77',
@@ -243,12 +244,12 @@ async function runVerification() {
     const sorozatccApi = await sorozatccApiRes.json();
     const filminvazioApi = await filminvazioApiRes.json();
     const pluginIds = new Set((pluginManifest.scrapers || []).map((scraper) => scraper.id));
-    if (!pluginIds.has('sorozatcc-local') || !pluginIds.has('filminvazio-local')) {
-      fail('Unified Nuvio plugin manifest must include Sorozat.cc and Filminvázió local scrapers');
+    if (!pluginIds.has('filminvazio-local') || pluginIds.has('sorozatcc-local')) {
+      fail('Local plugin manifest must expose Filminvázió only; the retired Sorozat.cc local plugin must stay absent');
     }
     if (!sorozatccApi.embeds?.length) fail('Sorozat.cc local resolver returned 0 embeds');
     if (!Array.isArray(filminvazioApi.streams)) fail('Filminvázió resolver did not return a streams array');
-    console.log('✅ Unified Nuvio plugin manifest: ' + pluginIds.size + ' scrapers; Sorozat.cc embeds=' + sorozatccApi.embeds.length + '; Filminvázió streams=' + filminvazioApi.streams.length);
+    console.log('✅ Filminvázió local plugin manifest: ' + pluginIds.size + ' scraper; Sorozat.cc server resolver embeds=' + sorozatccApi.embeds.length + '; Filminvázió streams=' + filminvazioApi.streams.length);
     for (const stream of (boysJson.streams || []).slice(0, 4)) {
       console.log('   - [' + String(stream.name || '').split('\\n').join(' ') + '] -> ' + String(stream.url || stream.externalUrl || '').slice(0, 80) + '...');
     }
@@ -447,8 +448,9 @@ async function runVerification() {
     const trendEtag = trendCachedStartRes.headers.get('etag') || '';
     const liveStreamCC2 = liveStreamCacheRes.headers.get('cache-control') || '';
     if (!manCC.includes('no-store') && !manCC.includes('max-age=21600')) fail(`Expected no-store or max-age=21600 on /manifest.json, got "${manCC}"`);
-    if (!liveCatCC.includes('max-age=86400') || !trendCC.includes('max-age=86400')) {
-      fail(`Expected max-age=86400 (daily) on browse catalogs, got live="${liveCatCC}", trend="${trendCC}"`);
+    // Live TV is volatile and intentionally refreshes every 180s; ordinary browse catalogs remain daily.
+    if (!liveCatCC.includes('max-age=180') || !trendCC.includes('max-age=86400')) {
+      fail(`Expected max-age=180 for the Live TV catalog and max-age=86400 for trending catalogs, got live="${liveCatCC}", trend="${trendCC}"`);
     }
     if (!liveStreamCC2.includes('max-age=180')) {
       fail(`Expected max-age=180 on OnlineStream Live TV stream, got "${liveStreamCC2}"`);
