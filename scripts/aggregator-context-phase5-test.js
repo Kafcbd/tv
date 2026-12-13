@@ -143,4 +143,4 @@ testCase('Helyi plugin manifest: Filminvázió aktív, a visszavont Sorozat.cc p
   assert.ok(!ids.includes('sorozatcc-local'));
 });
 
-console.log('\\n5. fázis aggregátor-kontraktus tesztek: ' + passed + '/10 sikeres');
+console.log('\\n5. fázis aggregátor-kontraktus tesztek: ' + passed + '/11 sikeres');
