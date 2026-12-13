@@ -6,7 +6,7 @@ async function extractOkRuStreams(embedUrl, providerNameOrContext = 'Filmezek', 
   const context = legacy ? { sourceId: providerNameOrContext, requestedMeta: mediaMeta || {}, clientIp: mediaMeta?.clientIp || null } : (providerNameOrContext || {});
   const providerName = legacy ? providerNameOrContext : (context.sourceId || 'OK.ru');
   const requestedMeta = context.requestedMeta || mediaMeta || {};
-  const displayTitle = context.sourcePage?.title || context.displayTitle || '';
+  const displayTitle = legacy ? (mediaMeta?.displayTitle || '') : (context.sourcePage?.title || context.displayTitle || '');
   const sourcePage = context.sourcePage && typeof context.sourcePage === 'object' ? { ...context.sourcePage } : null;
 
   const streams = [];
@@ -131,8 +131,8 @@ async function extractOkRuStreams(embedUrl, providerNameOrContext = 'Filmezek', 
             streams.push({
               name: `[HU] ${providerName} (OK.ru) ${tr.label}`,
               title: `${displayTitle || meta.movie?.title || 'Magyar Stream'}\n🇭🇺 ${providerName} • OK.ru Fix ${tr.label} HLS${durTag} • Szinkron`,
-              ...(sourcePage ? { sourcePage } : {}),
-              embed: { provider: 'ok.ru', title: meta.movie?.title || '', url },
+              ...(!legacy && sourcePage ? { sourcePage } : {}),
+              ...(!legacy ? { embed: { provider: 'ok.ru', title: meta.movie?.title || '', url } } : {}),
               url: tr.trackUrl,
               quality: tr.height >= 1080 ? '1080p' : tr.height >= 720 ? '720p' : tr.height >= 480 ? '480p' : '360p',
               height: tr.height,
@@ -206,8 +206,8 @@ async function extractOkRuStreams(embedUrl, providerNameOrContext = 'Filmezek', 
         streams.push({
           name: `[HU] ${providerName} (OK.ru MP4) ${q.label}`,
           title: `${displayTitle || meta.movie?.title || 'Magyar Stream'}\n🇭🇺 ${providerName} • OK.ru ${q.label} MP4${durTag} • Szinkron`,
-          ...(sourcePage ? { sourcePage } : {}),
-          embed: { provider: 'ok.ru', title: meta.movie?.title || '', url },
+          ...(!legacy && sourcePage ? { sourcePage } : {}),
+          ...(!legacy ? { embed: { provider: 'ok.ru', title: meta.movie?.title || '', url } } : {}),
           url: v.url,
           quality: q.height >= 1080 ? '1080p' : q.height >= 720 ? '720p' : q.height >= 480 ? '480p' : '360p',
           height: q.height,
