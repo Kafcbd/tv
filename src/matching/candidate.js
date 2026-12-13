@@ -36,6 +36,6 @@ function normalizeCandidate(meta, rawStream) {
     year: Number.isInteger(meta && meta.year) ? meta.year : null,
     hungarianTitle: cleanText(meta && meta.hungarianTitle), englishTitle: cleanText(meta && meta.englishTitle)
   };
-  return { sourceId: cleanText(stream.source || stream.sourceId), sourcePage, embed, requested, stream: { ...stream }, legacy: !explicitPage && !explicitEmbed, cacheKey: cleanText(stream.cacheKey || stream.url) };
+  return { sourceId: cleanText(stream.source || stream.sourceId), sourcePage, embed, requested, stream: { ...stream }, legacy: !explicitPage && !explicitEmbed && !['videa', 'indavideo'].includes(cleanText(stream.source || stream.sourceId).toLowerCase()), cacheKey: cleanText(stream.cacheKey || stream.url) };
 }
 module.exports = { normalizeCandidate, extractEpisodeData, isTechnicalTitle };
