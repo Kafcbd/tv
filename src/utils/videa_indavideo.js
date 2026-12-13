@@ -120,10 +120,12 @@ function parseVideaXmlToStreams(xmlStr, sourceLabel = 'Videa.hu', customTitle = 
   return { duration, videoTitle, streams };
 }
 
-async function fetchAndDecryptVideaQuery(queryParam, baseDomain = 'https://videa.hu') {
+async function fetchAndDecryptVideaQuery(queryParam, baseDomain = 'https://videa.hu', clientIp = null) {
+  const requestHeaders = { 'User-Agent': UA, Referer: `${baseDomain}/` };
+  if (clientIp) { requestHeaders['X-Forwarded-For'] = clientIp; requestHeaders['X-Real-IP'] = clientIp; }
   const playerUrl = `${baseDomain}/player?${queryParam}`;
   const resp = await fetch(playerUrl, {
-    headers: { 'User-Agent': UA, Referer: `${baseDomain}/` },
+    headers: requestHeaders,
     signal: AbortSignal.timeout(6000)
   });
   if (!resp.ok) return null;
@@ -135,7 +137,7 @@ async function fetchAndDecryptVideaQuery(queryParam, baseDomain = 'https://videa
   const { _s, _t, buildKey } = computeVideaParams(nonceMatch[1]);
   const xmlUrl = `${baseDomain}/player/xml?${queryParam}&_s=${encodeURIComponent(_s)}&_t=${encodeURIComponent(_t)}`;
   const xmlResp = await fetch(xmlUrl, {
-    headers: { 'User-Agent': UA, Referer: playerUrl },
+    headers: { ...requestHeaders, Referer: playerUrl },
     signal: AbortSignal.timeout(6000)
   });
   if (!xmlResp.ok) return null;
@@ -158,7 +160,7 @@ async function extractVideaStreams(vcodeOrUrl, sourceLabelOrContext = 'Videa.hu'
 
     const fParamMatch = input.match(/[?&]f=([a-zA-Z0-9._-]+)/);
     if (fParamMatch) {
-      const xml = await fetchAndDecryptVideaQuery(`f=${encodeURIComponent(fParamMatch[1])}&s=%7B%22loc%22%3A1%7D`, baseDomain);
+      const xml = await fetchAndDecryptVideaQuery(`f=${encodeURIComponent(fParamMatch[1])}&s=%7B%22loc%22%3A1%7D`, baseDomain, resolverContext?.clientIp);
       return parseVideaXmlToStreams(xml, sourceLabel, displayTitle, resolverContext).streams;
     }
 
@@ -170,21 +172,23 @@ async function extractVideaStreams(vcodeOrUrl, sourceLabelOrContext = 'Videa.hu'
       else if (slugMatch) vcode = slugMatch[1];
     }
 
-    let xml = await fetchAndDecryptVideaQuery(`v=${encodeURIComponent(vcode)}`, baseDomain);
+    let xml = await fetchAndDecryptVideaQuery(`v=${encodeURIComponent(vcode)}`, baseDomain, resolverContext?.clientIp);
 
     if (xml && xml.includes('panelstyle="noembed"')) {
       const pageUrlMatch = xml.match(/<error[^>]*>(https?:\/\/[^<]+)<\/error>/);
       const pageTarget = pageUrlMatch ? pageUrlMatch[1] : (input.startsWith('http') ? input : null);
       if (pageTarget) {
+        const pageHeaders = { 'User-Agent': UA, Referer: `${baseDomain}/` };
+        if (resolverContext?.clientIp) { pageHeaders['X-Forwarded-For'] = resolverContext.clientIp; pageHeaders['X-Real-IP'] = resolverContext.clientIp; }
         const pageRes = await fetch(pageTarget, {
-          headers: { 'User-Agent': UA, Referer: `${baseDomain}/` },
+          headers: pageHeaders,
           signal: AbortSignal.timeout(5000)
         });
         if (pageRes.ok) {
           const pageHtml = await pageRes.text();
           const fMatch = pageHtml.match(/\/player\?f=([a-zA-Z0-9_.]+)/);
           if (fMatch) {
-            xml = await fetchAndDecryptVideaQuery(`f=${encodeURIComponent(fMatch[1])}&s=%7B%22loc%22%3A1%7D`, baseDomain);
+            xml = await fetchAndDecryptVideaQuery(`f=${encodeURIComponent(fMatch[1])}&s=%7B%22loc%22%3A1%7D`, baseDomain, resolverContext?.clientIp);
           }
         }
       }
@@ -213,8 +217,10 @@ async function extractIndavideoStreams(urlOrHash, sourceLabelOrContext = 'Indavi
       embHash = input;
     } else {
       const pageUrl = input.startsWith('http') ? input : `https://indavideo.hu/video/${input}`;
+      const pageHeaders = { 'User-Agent': UA, Referer: 'https://indavideo.hu/' };
+      if (resolverContext?.clientIp) { pageHeaders['X-Forwarded-For'] = resolverContext.clientIp; pageHeaders['X-Real-IP'] = resolverContext.clientIp; }
       const pageRes = await fetch(pageUrl, {
-        headers: { 'User-Agent': UA, Referer: 'https://indavideo.hu/' },
+        headers: pageHeaders,
         signal: AbortSignal.timeout(5000)
       });
       if (pageRes.ok) {
@@ -231,8 +237,10 @@ async function extractIndavideoStreams(urlOrHash, sourceLabelOrContext = 'Indavi
 
     const rnd = Math.floor(Math.random() * 2147483647);
     const dataUrl = `https://amfphp.indavideo.hu/SYm0json.php/player.playerHandler.getVideoData/${embHash}/12/?callback=json&_=${rnd}`;
+    const dataHeaders = { 'User-Agent': UA, Referer: 'https://embed.indavideo.hu/' };
+    if (resolverContext?.clientIp) { dataHeaders['X-Forwarded-For'] = resolverContext.clientIp; dataHeaders['X-Real-IP'] = resolverContext.clientIp; }
     const res = await fetch(dataUrl, {
-      headers: { 'User-Agent': UA, Referer: 'https://embed.indavideo.hu/' },
+      headers: dataHeaders,
       signal: AbortSignal.timeout(5000)
     });
     if (!res.ok) return streams;
