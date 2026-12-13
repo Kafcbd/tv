@@ -7,6 +7,7 @@ const net = require('node:net');
 const dns = require('node:dns').promises;
 const pkg = require('./package.json');
 const { createBoundedCache } = require('./src/cache');
+const { rankStreams } = require('./src/matching');
 const {
   getManifest,
   handleStreamRequest,
@@ -1591,8 +1592,10 @@ app.get('/api/nuvio/filminvazio/streams', async (req, res) => {
     const meta = await getMediaMeta(type, mediaId);
     if (!meta) return res.status(404).json({ streams: [], error: 'Metadata not found' });
     const { scrapeFilminvazio } = require('./src/scrapers/filminvazio');
-    const streams = await scrapeFilminvazio({ ...meta, type, season, episode });
-    return res.json({ streams: Array.isArray(streams) ? streams : [] });
+    const requestMeta = { ...meta, type, season: type === 'series' ? season : null, episode: type === 'series' ? episode : null };
+    const rawStreams = await scrapeFilminvazio(requestMeta);
+    const streams = rankStreams(requestMeta, Array.isArray(rawStreams) ? rawStreams : []);
+    return res.json({ streams });
   } catch (error) {
     console.warn('[Nuvio Filminvázió streams]', error.message);
     return res.status(500).json({ streams: [], error: 'Filminvazio lookup failed' });
