@@ -260,8 +260,8 @@ function normalizeResolverContext(contextOrSourceLabel, customTitle = '', client
   return { sourceId: contextOrSourceLabel || 'Magyar', sourcePage: null, requestedMeta: {}, clientIp, displayTitle: customTitle || '' };
 }
 function attachResolverContext(streams, context, provider) {
-  if (!Array.isArray(streams) || !context?.sourcePage) return streams;
-  return streams.map(stream => ({ ...stream, sourcePage: { ...context.sourcePage }, embed: stream.embed || { provider, title: stream.videoTitle || String(stream.title || '').split(/\\r?\\n/, 1)[0], url: stream.playerUrl || '' } }));
+  if (!Array.isArray(streams) || !context) return streams;
+  return streams.map(stream => ({ ...stream, ...(context.sourcePage ? { sourcePage: { ...context.sourcePage } } : {}), embed: stream.embed || { provider, title: stream.videoTitle || String(stream.title || '').split(/\\r?\\n/, 1)[0], url: stream.playerUrl || '' } }));
 }
 async function resolveAnyEmbed(rawUrl, contextOrSourceLabel = 'Magyar', customTitle = '', clientIp = null) {
   const context = normalizeResolverContext(contextOrSourceLabel, customTitle, clientIp);
@@ -290,8 +290,9 @@ async function resolveAnyEmbed(rawUrl, contextOrSourceLabel = 'Magyar', customTi
         url: rpm.url,
         quality: 1080,
         isHls: true,
-        headers: rpm.headers
-      }];
+        headers: rpm.headers,
+        embed: { provider: 'rpm', title: rpm.title || '', url }
+      }], context, 'rpm');
     }
     return [];
   }
