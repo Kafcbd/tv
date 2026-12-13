@@ -12,6 +12,7 @@ const {
 } = require('./videa');
 
 const OKRU_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)';
+const { createSourcePageContext } = require('../matching/source-page');
 
 /**
  * Extracts smooth, non-buffering HLS track playlists & direct MP4 streams from OK.ru embed URLs.
@@ -33,14 +34,14 @@ async function extractOkRuStreams(embedUrl, providerName = 'Filmezek', mediaMeta
 /**
  * Extracts Videa streams from any Videa embed URL (supports both v= and f= formats)
  */
-async function resolveVideaEmbed(embedUrl) {
+async function resolveVideaEmbed(embedUrl, resolverContext = null) {
   let clean = embedUrl.replace(/&amp;/g, '&');
   if (clean.startsWith('//')) clean = 'https:' + clean;
 
   // 1. Check standard v=<16-char-vcode> or /videok/...-<16-char-vcode>
   const vMatch = clean.match(/(?:[?&]v=|[-/])([a-zA-Z0-9]{16})(?:[?&#]|$)/);
   if (vMatch) {
-    const data = await extractVideaStreams(vMatch[1]);
+    const data = await extractVideaStreams(vMatch[1], resolverContext || 'Filmezek');
     if (data && data.sources && data.sources.length > 0) {
       return data.sources;
     }
@@ -49,7 +50,7 @@ async function resolveVideaEmbed(embedUrl) {
   // 2. Check f=<fcode> format (e.g. f=8.2720056.2191928.0)
   const fMatch = clean.match(/[?&]f=([0-9.]+)/);
   if (fMatch) {
-    const fData = await extractVideaFCodeStreams(fMatch[1]);
+    const fData = await extractVideaFCodeStreams(fMatch[1], resolverContext || 'Filmezek');
     if (fData && fData.sources && fData.sources.length > 0) {
       return fData.sources;
     }
@@ -68,7 +69,7 @@ async function resolveVideaEmbed(embedUrl) {
       const html = await res.text();
       const canonicalMatch = html.match(/[-/]([a-zA-Z0-9]{16})(?:["'?&#]|$)/);
       if (canonicalMatch) {
-        const data = await extractVideaStreams(canonicalMatch[1]);
+        const data = await extractVideaStreams(canonicalMatch[1], resolverContext || 'Filmezek');
         if (data && data.sources) return data.sources;
       }
     }
@@ -144,11 +145,16 @@ async function scrapeFilmezek(meta) {
 
         const pageHtml = await pageRes.text();
 
-        // Check IMDb ID and release year on detail page HTML
-        if (!isSeries) {
-          const pageCheck = checkPageMetadata(pageHtml, meta);
-          if (!pageCheck.match) continue;
-        }
+        // Check IMDb ID and release year on detail page HTML.
+        const pageCheck = !isSeries ? checkPageMetadata(pageHtml, meta) : null;
+        if (!isSeries && !pageCheck.match) continue;
+        const imdbMatched = Boolean(meta.imdbId && matchingItem.MovieCover && matchingItem.MovieCover.includes(meta.imdbId));
+        const resultTitleMatched = imdbMatched || isTitleMatch(hu, matchingItem.MovieTitle || '', meta.year, isSeries) ||
+          (meta.englishTitle && isTitleMatch(meta.englishTitle, matchingItem.MovieTitle || '', meta.year, isSeries));
+        const episodeText = String(matchingItem.MovieTitle || '') + ' ' + pageHtml.slice(0, 12000);
+        const episodeMatch = episodeText.match(/\\bS(\\d{1,2})\\s*E(\\d{1,3})\\b/i) || episodeText.match(/\\b(\\d{1,2})\\s*[xX]\\s*(\\d{1,3})\\b/) || episodeText.match(/\\b(\\d{1,2})\\.?\\s*évad\\s*(\\d{1,3})\\.?\\s*rész\\b/i);
+        const episodeVerified = Boolean(isSeries && episodeMatch && Number(episodeMatch[1]) === Number(meta.season) && Number(episodeMatch[2]) === Number(meta.episode));
+        const sourceContext = createSourcePageContext({ sourceId: 'filmezek', url: itemUrl, title: matchingItem.MovieTitle || hu, meta, pageLoaded: true, titleMatched: Boolean(resultTitleMatched), season: meta.season, episode: meta.episode, seasonMatched: episodeVerified, episodeMatched: episodeVerified, yearMatched: Boolean(pageCheck?.match) });
 
         // Extract embed urls from data-url attributes and iframes
         const dataUrls = [...pageHtml.matchAll(/data-url=["']([^"']+)["']/g)].map(m => m[1]);
@@ -160,8 +166,8 @@ async function scrapeFilmezek(meta) {
         const okEmbeds = allEmbeds.filter(e => e.includes('ok.ru/videoembed/') || e.includes('ok.ru/video/')).slice(0, 5);
 
         const [videaResults, okResults] = await Promise.all([
-          Promise.all(videaEmbeds.map(embed => resolveVideaEmbed(embed).catch(() => []))),
-          Promise.all(okEmbeds.map(embed => extractOkRuStreams(embed, 'Filmezek', meta).catch(() => [])))
+          Promise.all(videaEmbeds.map(embed => resolveVideaEmbed(embed, sourceContext).catch(() => []))),
+          Promise.all(okEmbeds.map(embed => extractOkRuStreams(embed, sourceContext).catch(() => [])))
         ]);
 
         for (const vSources of videaResults) {
@@ -178,7 +184,9 @@ async function scrapeFilmezek(meta) {
               quality: vs.height >= 1080 ? '1080p' : vs.height >= 720 ? '720p' : '480p',
               height: vs.height,
               source: 'filmezek',
-              yearVerified: true,
+              sourcePage: { ...sourceContext.sourcePage },
+              embed: { provider: 'videa', title: vs.videoTitle || '', url: '' },
+              yearVerified: Boolean(pageCheck?.match),
               behaviorHints: { bingeGroup: `hu-filmezek-videa-${qualLabel}` }
             });
           }
@@ -188,7 +196,7 @@ async function scrapeFilmezek(meta) {
           for (const os of okStreams) {
             if (seenUrls.has(os.url)) continue;
             seenUrls.add(os.url);
-            os.yearVerified = true;
+            os.yearVerified = Boolean(pageCheck?.match);
             streams.push(os);
           }
         }

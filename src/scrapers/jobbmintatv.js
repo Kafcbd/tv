@@ -8,8 +8,8 @@ const {
   checkPageMetadata,
   extractCandidateYears
 } = require('./videa');
-const { extractIndavideoStreams } = require('./indavideo');
-const { extractOkRuStreams, resolveVideaEmbed } = require('./filmezek');
+const { resolveAnyEmbed } = require('../utils/hosters');
+const { createSourcePageContext } = require('../matching/source-page');
 
 function normalize(str) {
   return (str || '')
@@ -159,11 +159,9 @@ async function scrapeJobbMintATV(meta) {
 
             const pageHtml = await pageRes.text();
 
-            // Verify IMDb ID and release year on candidate page so remakes (e.g. 1960 vs 2016) are never merged
-            if (!isSeries) {
-              const pageCheck = checkPageMetadata(pageHtml, meta);
-              if (!pageCheck.match) return;
-            }
+            // Verify IMDb ID and release year on candidate page so remakes are never merged.
+            const pageCheck = !isSeries ? checkPageMetadata(pageHtml, meta) : null;
+            if (!isSeries && !pageCheck.match) return;
 
             const iframes = [...pageHtml.matchAll(/<iframe[^>]+src=["']([^"']+)["']/gi)].map(m => m[1]);
             const dataUrls = [...pageHtml.matchAll(/data-url=["']([^"']+)["']/gi)].map(m => m[1]);
@@ -172,76 +170,23 @@ async function scrapeJobbMintATV(meta) {
             for (const ifr of allEmbeds) {
               let iframeSrc = ifr.startsWith('//') ? 'https:' + ifr : ifr;
 
-              // 1. Videa embed (both v= and f=) -> decode direct MP4s
-              if (iframeSrc.includes('videa.hu')) {
-                const vStreams = await resolveVideaEmbed(iframeSrc);
-                for (const vs of vStreams) {
-                  if (vs.duration && vs.duration > 0 && vs.duration < (isSeries ? 480 : 2400)) continue;
-                  if (seenUrls.has(vs.url)) continue;
-                  seenUrls.add(vs.url);
-                  const qualLabel = vs.height >= 1080 ? '1080p FHD' : vs.height >= 720 ? '720p HD' : `${vs.height}p`;
-                  streams.push({
-                    name: `[HU] JobbMintATV (Videa) ${qualLabel}`,
-                    title: `${candidate.title}\n🇭🇺 JobbMintATV (Videa) • ${qualLabel} • Szinkron`,
-                    url: vs.url,
-                    quality: vs.height >= 1080 ? '1080p' : vs.height >= 720 ? '720p' : '480p',
-                    height: vs.height,
-                    source: 'jobbmintatv',
-                    yearVerified: true
-                  });
-                }
-              }
-
-              // 2. Indavideo embed -> decode direct MP4s
-              if (iframeSrc.includes('embed.indavideo.hu/player/video/') || iframeSrc.includes('indavideo.hu/video/')) {
-                const ihashMatch = iframeSrc.match(/video\/([a-zA-Z0-9_-]+)/);
-                if (ihashMatch) {
-                  const ihash = ihashMatch[1];
-                  const iData = await extractIndavideoStreams(ihash);
-                  if (iData && iData.duration > 0 && iData.duration < (isSeries ? 480 : 2400)) continue;
-                  const iStreams = iData?.streams || [];
-                  for (const is of iStreams) {
-                    if (seenUrls.has(is.url)) continue;
-                    seenUrls.add(is.url);
-                    const qualLabel = is.height >= 1080 ? '1080p FHD' : is.height >= 720 ? '720p HD' : `${is.height}p`;
-                    streams.push({
-                      name: `[HU] JobbMintATV (Inda) ${qualLabel}`,
-                      title: `${candidate.title}\n🇭🇺 JobbMintATV (Indavideo) • ${qualLabel} • Szinkron`,
-                      url: is.url,
-                      quality: is.height >= 1080 ? '1080p' : is.height >= 720 ? '720p' : '480p',
-                      height: is.height,
-                      source: 'jobbmintatv',
-                      yearVerified: true
-                    });
-                  }
-                }
-              }
-
-              // 3. OK.ru embed -> decode locked single-resolution HLS tracks & MP4 fallback
-              if (iframeSrc.includes('ok.ru/videoembed/') || iframeSrc.includes('ok.ru/video/')) {
-                const okStreams = await extractOkRuStreams(iframeSrc, 'JobbMintATV', meta);
-                for (const os of okStreams) {
-                  if (seenUrls.has(os.url)) continue;
-                  seenUrls.add(os.url);
-                  os.yearVerified = true;
-
-                  // The JobbMintATV episode page is the requested catalog item.
-                  // OK.ru's embedded title can carry a different season number
-                  // (e.g. 11/6 inside the site's 13/6 page). Keep that discrepancy
-                  // visible, but rank the stream against the page title so the
-                  // global relevance filter does not discard an otherwise found embed.
-                  const embedTitle = String(os.title || '').split(/\r?\n/, 1)[0].trim();
-                  const embedEpisode = embedTitle.match(/(\d+)\s*\.?\s*[eé]vad\s*(\d+)\s*\.?\s*r[eé]sz/i);
-                  const embedMismatch = embedEpisode && (
-                    Number(embedEpisode[1]) !== Number(meta.season) ||
-                    Number(embedEpisode[2]) !== Number(meta.episode)
-                  );
-                  const embedNote = embedMismatch
-                    ? `⚠️ Az OK.ru videócíme ${embedEpisode[1]}. évad ${embedEpisode[2]}. rész; a JobbMintATV oldala ${meta.season}. évad ${meta.episode}. rész.`
-                    : (embedTitle ? `OK.ru: ${embedTitle}` : 'OK.ru beágyazás');
-                  os.title = `${candidate.title}\n🇭🇺 JobbMintATV • OK.ru • ${os.quality || 'HLS'}\n${embedNote}`;
-                  streams.push(os);
-                }
+              const episodeRouteVerified = isSeries &&
+                new RegExp('/' + Number(meta.season) + '_evad/' + Number(meta.episode) + '_resz/?$', 'i').test(new URL(targetUrl).pathname);
+              const pageTitleMatched = isTitleMatch(hu, candidate.title, meta.year, isSeries) ||
+                (meta.englishTitle && isTitleMatch(meta.englishTitle, candidate.title, meta.year, isSeries));
+              const resolverContext = createSourcePageContext({
+                sourceId: 'jobbmintatv', url: targetUrl, title: candidate.title, meta,
+                pageLoaded: true, titleMatched: Boolean(pageTitleMatched),
+                season: meta.season, episode: meta.episode,
+                seasonMatched: episodeRouteVerified, episodeMatched: episodeRouteVerified,
+                yearMatched: Boolean(pageCheck?.match)
+              });
+              const resolved = await resolveAnyEmbed(iframeSrc, resolverContext);
+              for (const stream of resolved) {
+                if (!stream.url || seenUrls.has(stream.url)) continue;
+                if (stream.duration && stream.duration > 0 && stream.duration < (isSeries ? 480 : 2400)) continue;
+                seenUrls.add(stream.url);
+                streams.push(stream);
               }
             }
           } catch (e) {}

@@ -6,6 +6,8 @@
 const { extractVideaStreams, isTitleMatch, isValidRuntime, checkPageMetadata } = require('./videa');
 const { extractIndavideoStreams } = require('./indavideo');
 const { resolveVideaEmbed, extractOkRuStreams } = require('./filmezek');
+const { resolveAnyEmbed } = require('../utils/hosters');
+const { createSourcePageContext } = require('../matching/source-page');
 
 function normalize(str) {
   return (str || '')
@@ -92,10 +94,8 @@ async function scrapeFilmvilag(meta) {
           if (!artRes.ok) return;
 
           const artHtml = await artRes.text();
-          if (!isSeries) {
-            const pageCheck = checkPageMetadata(artHtml, meta);
-            if (!pageCheck.match) return;
-          }
+          const pageCheck = !isSeries ? checkPageMetadata(artHtml, meta) : null;
+          if (!isSeries && !pageCheck.match) return;
           const iframeMatches = [...artHtml.matchAll(/<iframe[^>]+src=["']([^"']+)["']/gi)];
           let iframes = iframeMatches.map(m => m[1]);
 
@@ -122,12 +122,22 @@ async function scrapeFilmvilag(meta) {
             }
           }
 
+          const articleTitle = item.title.replace(/\\(\\s*(?:FHD|HD|SD|CAM|HUN|Sub)\\s*\\)/gi, '').trim();
+          const articleTitleMatched = isTitleMatch(hu, articleTitle, meta.year, isSeries) || (meta.englishTitle && isTitleMatch(meta.englishTitle, articleTitle, meta.year, isSeries));
+          const selectedEpisodeEvidence = !isSeries || iframeMatches.some(match => {
+            const n = Number(String(meta.episode).match(/\\d+/)?.[0]);
+            if (!Number.isInteger(n) || n < 1) return false;
+            const before = artHtml.slice(Math.max(0, match.index - 700), match.index).slice(-500);
+            return new RegExp('(?:S\\\\d{1,2}\\\\s*E|(?:episode|epiz[oó]d|r[eé]sz)\\\\s*[:.#-]?\\\\s*)0?' + n + '(?!\\\\d)', 'i').test(before) || new RegExp('(?:^|[^\\\\d])' + String(n).padStart(2, '0') + '\\\\s*\\\\.', 'i').test(before);
+          });
+          const sourceContext = createSourcePageContext({ sourceId: 'filmvilag2', url: item.url, title: articleTitle, meta, pageLoaded: true, titleMatched: Boolean(articleTitleMatched), season: meta.season, episode: meta.episode, seasonMatched: Boolean(isSeries && selectedEpisodeEvidence), episodeMatched: Boolean(isSeries && selectedEpisodeEvidence), yearMatched: Boolean(pageCheck?.match) });
+
           for (const ifr of iframes) {
             let iframeSrc = ifr.startsWith('//') ? 'https:' + ifr : ifr;
 
             // 1. Videa embed (supports both v= and f=)
             if (iframeSrc.includes('videa.hu')) {
-              const vSources = await resolveVideaEmbed(iframeSrc);
+              const vSources = await resolveVideaEmbed(iframeSrc, sourceContext);
               for (const vs of vSources) {
                 if (!isValidRuntime(vs.duration, meta)) continue;
                 if (seenUrls.has(vs.url)) continue;
@@ -140,7 +150,9 @@ async function scrapeFilmvilag(meta) {
                   quality: vs.height >= 1080 ? '1080p' : vs.height >= 720 ? '720p' : '480p',
                   height: vs.height,
                   source: 'filmvilag2',
-                  yearVerified: true
+                  sourcePage: { ...sourceContext.sourcePage },
+                  embed: { provider: 'videa', title: vs.videoTitle || '', url: iframeSrc },
+                  yearVerified: Boolean(pageCheck?.match)
                 });
               }
               continue;
@@ -151,22 +163,13 @@ async function scrapeFilmvilag(meta) {
               const ihashMatch = iframeSrc.match(/video\/([a-zA-Z0-9]+)/);
               if (ihashMatch) {
                 const ihash = ihashMatch[1];
-                const iData = await extractIndavideoStreams(ihash);
+                const iData = await resolveAnyEmbed(iframeSrc, sourceContext);
                 if (iData && !isValidRuntime(iData.duration, meta)) continue;
-                const iStreams = iData?.streams || [];
+                const iStreams = iData || [];
                 for (const is of iStreams) {
                   if (seenUrls.has(is.url)) continue;
                   seenUrls.add(is.url);
-                  const qualLabel = is.height >= 1080 ? '1080p FHD' : is.height >= 720 ? '720p HD' : `${is.height}p`;
-                  streams.push({
-                    name: `[HU] Filmvilág2 ${qualLabel}`,
-                    title: `${item.title}\n🇭🇺 Filmvilág2 (Indavideo) • ${qualLabel} • Szinkron`,
-                    url: is.url,
-                    quality: is.height >= 1080 ? '1080p' : is.height >= 720 ? '720p' : '480p',
-                    height: is.height,
-                    source: 'filmvilag2',
-                    yearVerified: true
-                  });
+                  streams.push({ ...is, source: 'filmvilag2', yearVerified: Boolean(pageCheck?.match) });
                 }
               }
               continue;
@@ -174,12 +177,12 @@ async function scrapeFilmvilag(meta) {
 
             // 3. OK.ru embed
             if (iframeSrc.includes('ok.ru')) {
-              const okStreams = await extractOkRuStreams(iframeSrc, 'Filmvilág2', meta);
+              const okStreams = await extractOkRuStreams(iframeSrc, sourceContext);
               for (const os of okStreams) {
                 if (seenUrls.has(os.url)) continue;
                 seenUrls.add(os.url);
                 os.source = 'filmvilag2';
-                os.yearVerified = true;
+                os.yearVerified = Boolean(pageCheck?.match);
                 streams.push(os);
               }
             }
