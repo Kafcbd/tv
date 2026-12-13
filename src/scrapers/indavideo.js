@@ -27,7 +27,7 @@ const MAX_INDA_CACHE = 80;
 
 async function extractIndavideoStreams(embHash, resolverContext = null) {
   if (!embHash) return null;
-  const withContext = data => data && resolverContext ? { ...data, streams: (data.streams || []).map(stream => ({ ...stream, ...(resolverContext.sourcePage ? { sourcePage: { ...resolverContext.sourcePage } } : {}), embed: { provider: 'indavideo', title: stream.title || data.videoTitle || '', url: String(embHash) } })), resolverContext: { ...resolverContext, sourcePage: resolverContext.sourcePage ? { ...resolverContext.sourcePage } : null } } : data;
+  const withContext = data => data && resolverContext ? { ...data, streams: (data.streams || []).map(stream => ({ ...stream, ...(resolverContext.sourcePage ? { sourcePage: { ...resolverContext.sourcePage } } : {}), ...(!resolverContext.legacyCall ? { embed: { provider: 'indavideo', title: stream.title || data.videoTitle || '', url: String(embHash) } } : {}) })), resolverContext: { ...resolverContext, sourcePage: resolverContext.sourcePage ? { ...resolverContext.sourcePage } : null } } : data;
   const cached = INDA_EXTRACT_CACHE.get(embHash);
   if (cached && Date.now() - cached.ts < INDA_CACHE_TTL_MS) {
     return withContext(cached.data);
