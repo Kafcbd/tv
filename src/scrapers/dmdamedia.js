@@ -569,7 +569,7 @@ async function scrapeDMDAMedia(meta) {
                   yearVerified: Boolean(pageCheck?.match)
                 });
               }
-            } else if (/videa\\.hu|videakid\\.hu|indavideo\\.hu|ok\\.ru|rpm(?:share|stream|vid)/i.test(iframeSrc) || isSupportedDMDAMediaHosterUrl(iframeSrc)) {
+            } else if (/videa\.hu|videakid\.hu|indavideo\.hu|ok\.ru|rpm(?:share|stream|vid)/i.test(iframeSrc) || isSupportedDMDAMediaHosterUrl(iframeSrc)) {
               if (isByseHosterUrl(iframeSrc)) {
                 const byseData = await extractByseStreams(iframeSrc, diagnostics);
                 if (byseData?.sources?.length) {

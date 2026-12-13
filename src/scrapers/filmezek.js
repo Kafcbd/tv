@@ -152,7 +152,7 @@ async function scrapeFilmezek(meta) {
         const resultTitleMatched = imdbMatched || isTitleMatch(hu, matchingItem.MovieTitle || '', meta.year, isSeries) ||
           (meta.englishTitle && isTitleMatch(meta.englishTitle, matchingItem.MovieTitle || '', meta.year, isSeries));
         const episodeText = String(matchingItem.MovieTitle || '') + ' ' + pageHtml.slice(0, 12000);
-        const episodeMatch = episodeText.match(/\\bS(\\d{1,2})\\s*E(\\d{1,3})\\b/i) || episodeText.match(/\\b(\\d{1,2})\\s*[xX]\\s*(\\d{1,3})\\b/) || episodeText.match(/\\b(\\d{1,2})\\.?\\s*évad\\s*(\\d{1,3})\\.?\\s*rész\\b/i);
+        const episodeMatch = episodeText.match(/\bS(\d{1,2})\s*E(\d{1,3})\b/i) || episodeText.match(/\b(\d{1,2})\s*[xX]\s*(\d{1,3})\b/) || episodeText.match(/\b(\d{1,2})\.?\s*évad\s*(\d{1,3})\.?\s*rész\b/i);
         const episodeVerified = Boolean(isSeries && episodeMatch && Number(episodeMatch[1]) === Number(meta.season) && Number(episodeMatch[2]) === Number(meta.episode));
         const sourceContext = createSourcePageContext({ sourceId: 'filmezek', url: itemUrl, title: matchingItem.MovieTitle || hu, meta, pageLoaded: true, titleMatched: Boolean(resultTitleMatched), season: meta.season, episode: meta.episode, seasonMatched: episodeVerified, episodeMatched: episodeVerified, yearMatched: Boolean(pageCheck?.match) });
 
