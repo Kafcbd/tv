@@ -34,6 +34,13 @@ function processCandidates(meta, streams, options = {}) {
         ...(showScore ? { matchScore: score.score } : {}),
         matchDetails: { ...score, ...verification }
       };
+      // Candidate provenance is internal and must not leak into Stremio/Nuvio stream payloads.
+      delete output.sourcePage;
+      delete output.page;
+      delete output.embed;
+      delete output.embedTitle;
+      delete output.embedUrl;
+      delete output.cacheKey;
       if (candidate.sourcePage && candidate.sourcePage.verified) output.title = formatStreamTitle(candidate, verification);
       if (showScore && (output.name || output.title)) {
         output.name = '[' + score.score + '%] ' + String(output.name || output.title).split(/\r?\n/, 1)[0];
