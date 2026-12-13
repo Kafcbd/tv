@@ -54,7 +54,7 @@ testCase('Sorozat.cc: Livewire sourcePage átmegy a Videa extractoron és a stre
   assert.match(s, /mapVideaStreams\(extracted, meta, actionLanguage, sourceContext\)/);
   assert.match(s, /buildStream\([\s\S]*?resolvedSource, sourceContext\)/);
   assert.match(s, /sourcePage: \{ \.\.\.sourceContext\.sourcePage \}/);
-  assert.match(s, /episodeMatched: Boolean\(selectedEpisodeRow\)/);
+  assert.match(s, /episodeMatched: Boolean\\(seriesId && episodeId\\)/);
   const context = makeContext('sorozatcc');
   const [mapped] = mapVideaStreams([{
     url: 'https://videa.hu/static/w1080p/test',
