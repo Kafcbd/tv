@@ -2,7 +2,7 @@ const BASE='http://www.filmecske.hu/';
 const HEADERS={accept:'text/html,application/xhtml+xml,*/*;q=0.8',referer:BASE,'user-agent':'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/125 Safari/537.36'};
 function decode(s){return String(s||'').replace(/&amp;/g,'&').replace(/&quot;/g,'"').replace(/&#39;|&apos;/g,"'").replace(/&lt;/g,'<').replace(/&gt;/g,'>');}
 function strip(s){return decode(String(s||'').replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').trim());}
-function attr(t,n){const m=String(t||'').match(new RegExp('\\b'+n+'\\s*=\\s*["\\']([^"\\']*)["\\']','i'));return m?decode(m[1]):'';}
+function attr(t,n){for(const m of String(t||'').matchAll(/([\w:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g))if(m[1].toLowerCase()===n.toLowerCase())return decode(m[2]||m[3]||'');return '';}
 function year(s){const m=String(s||'').match(/\b(19\d{2}|20\d{2}|2100)\b/);return m?+m[1]:null;}
 async function get(url,fetchImpl){const r=await fetchImpl(new URL(url,BASE).toString(),{headers:HEADERS,redirect:'follow'});if(!r.ok)throw new Error('Filmecske HTTP '+r.status);return r.text();}
 function createFilmecskeAdapter(fetchImpl=globalThis.fetch){if(typeof fetchImpl!=='function')throw new TypeError('Fetch unavailable');return{id:'filmecske',
