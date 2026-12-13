@@ -1,4 +1,4 @@
-const BASE='https://www.filmecske.hu/';
+const BASE='http://www.filmecske.hu/';
 const HEADERS={accept:'text/html,application/xhtml+xml,*/*;q=0.8',referer:BASE,'user-agent':'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/125 Safari/537.36'};
 function decode(s){return String(s||'').replace(/&amp;/g,'&').replace(/&quot;/g,'"').replace(/&#39;|&apos;/g,"'").replace(/&lt;/g,'<').replace(/&gt;/g,'>');}
 function strip(s){return decode(String(s||'').replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').trim());}
