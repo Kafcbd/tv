@@ -232,6 +232,22 @@ async function scrapeJobbMintATV(meta) {
                   if (seenUrls.has(os.url)) continue;
                   seenUrls.add(os.url);
                   os.yearVerified = true;
+
+                  // The JobbMintATV episode page is the requested catalog item.
+                  // OK.ru's embedded title can carry a different season number
+                  // (e.g. 11/6 inside the site's 13/6 page). Keep that discrepancy
+                  // visible, but rank the stream against the page title so the
+                  // global relevance filter does not discard an otherwise found embed.
+                  const embedTitle = String(os.title || '').split(/\r?\n/, 1)[0].trim();
+                  const embedEpisode = embedTitle.match(/(\d+)\s*\.?\s*[eé]vad\s*(\d+)\s*\.?\s*r[eé]sz/i);
+                  const embedMismatch = embedEpisode && (
+                    Number(embedEpisode[1]) !== Number(meta.season) ||
+                    Number(embedEpisode[2]) !== Number(meta.episode)
+                  );
+                  const embedNote = embedMismatch
+                    ? `⚠️ Az OK.ru videócíme ${embedEpisode[1]}. évad ${embedEpisode[2]}. rész; a JobbMintATV oldala ${meta.season}. évad ${meta.episode}. rész.`
+                    : (embedTitle ? `OK.ru: ${embedTitle}` : 'OK.ru beágyazás');
+                  os.title = `${candidate.title}\n🇭🇺 JobbMintATV • OK.ru • ${os.quality || 'HLS'}\n${embedNote}`;
                   streams.push(os);
                 }
               }
