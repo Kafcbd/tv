@@ -261,7 +261,7 @@ function normalizeResolverContext(contextOrSourceLabel, customTitle = '', client
 }
 function attachResolverContext(streams, context, provider) {
   if (!Array.isArray(streams) || !context) return streams;
-  return streams.map(stream => ({ ...stream, ...(context.sourcePage ? { sourcePage: { ...context.sourcePage } } : {}), embed: stream.embed || { provider, title: stream.videoTitle || String(stream.title || '').split(/\\r?\\n/, 1)[0], url: stream.playerUrl || '' } }));
+  return streams.map(stream => ({ ...stream, ...(context.sourcePage ? { sourcePage: { ...context.sourcePage } } : {}), embed: stream.embed || { provider, title: stream.videoTitle || String(stream.title || '').split(String.fromCharCode(10), 1)[0], url: stream.playerUrl || '' } }));
 }
 async function resolveAnyEmbed(rawUrl, contextOrSourceLabel = 'Magyar', customTitle = '', clientIp = null) {
   const context = normalizeResolverContext(contextOrSourceLabel, customTitle, clientIp);
