@@ -420,7 +420,11 @@ function buildNetMoziSourcePageContext({ url, html, requestedMeta = {}, cleanTit
   const requestedSeason = Number(requestedMeta.season);
   const requestedEpisode = Number(requestedMeta.episode);
   const pairedEpisode = isSeries && Number.isInteger(requestedSeason) && Number.isInteger(requestedEpisode)
-    ? new RegExp('<[^>]*\\\\bdata-season=["\\\\']' + requestedSeason + '["\\\\'][^>]*\\\\bdata-episode=["\\\\']' + requestedEpisode + '["\\\\']|<[^>]*\\\\bdata-episode=["\\\\']' + requestedEpisode + '["\\\\'][^>]*\\\\bdata-season=["\\\\']' + requestedSeason + '["\\\\']', 'i').test(String(html || ''))
+    ? [...String(html || '').matchAll(/<[^>]+>/g)].some(([tag]) => {
+        const tagSeason = tag.match(/\\bdata-season=["'](\\d+)["']/i);
+        const tagEpisode = tag.match(/\\bdata-episode=["'](\\d+)["']/i);
+        return tagSeason && tagEpisode && Number(tagSeason[1]) === requestedSeason && Number(tagEpisode[1]) === requestedEpisode;
+      })
     : false;
   const season = pathEpisode ? Number(pathEpisode[1]) : (pairedEpisode ? requestedSeason : null);
   const episode = pathEpisode ? Number(pathEpisode[2]) : (pairedEpisode ? requestedEpisode : null);
