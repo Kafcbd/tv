@@ -1,4 +1,4 @@
-const { registry, manifest, parseStreamPath, collectStreams } = require('../../../deterministic-addon/src/runtime');
+const { registry, manifest, parseStreamPath, collectStreams } = require('../../deterministic-addon/src/runtime');
 
 function send(res, status, body) {
   res.statusCode = status;
