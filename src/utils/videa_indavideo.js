@@ -151,7 +151,7 @@ async function fetchAndDecryptVideaQuery(queryParam, baseDomain = 'https://videa
 async function extractVideaStreams(vcodeOrUrl, sourceLabelOrContext = 'Videa.hu', customTitle = '') {
   const resolverContext = sourceLabelOrContext && typeof sourceLabelOrContext === 'object' ? sourceLabelOrContext : null;
   const sourceLabel = resolverContext?.sourceId || (typeof sourceLabelOrContext === 'string' ? sourceLabelOrContext : 'Videa.hu');
-  const displayTitle = resolverContext?.sourcePage?.title || (resolverContext ? '' : customTitle);
+  const displayTitle = resolverContext?.sourcePage?.title || resolverContext?.displayTitle || (resolverContext ? '' : customTitle);
   try {
     const input = String(vcodeOrUrl || '').trim();
     const baseDomain = input.includes('videakid.hu') ? 'https://videakid.hu' : 'https://videa.hu';
