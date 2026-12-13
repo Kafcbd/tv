@@ -176,17 +176,20 @@ const MAX_VIDEA_CACHE = 80;
  * Extracts streams and metadata (including duration in seconds) from a Videa video code
  * with in-memory TTL caching and concurrent request deduplication.
  */
-async function extractVideaStreams(vcode, diagnostics = null) {
+async function extractVideaStreams(vcode, diagnosticsOrContext = null, context = null) {
+  const diagnostics = Array.isArray(diagnosticsOrContext) ? diagnosticsOrContext : null;
+  const resolverContext = diagnosticsOrContext && !Array.isArray(diagnosticsOrContext) && typeof diagnosticsOrContext === 'object' ? diagnosticsOrContext : context;
   if (!vcode) return null;
+  const withContext = data => data && resolverContext ? { ...data, resolverContext: { ...resolverContext, sourcePage: resolverContext.sourcePage ? { ...resolverContext.sourcePage } : null } } : data;
   const diag = (event, details = {}) => { if (Array.isArray(diagnostics)) diagnostics.push({ event, ...details }); };
   const cached = VIDEA_EXTRACT_CACHE.get(vcode);
   if (cached && Date.now() - cached.ts < VIDEA_CACHE_TTL_MS) {
     diag('videa_cache_hit', { sourceCount: cached.data?.sources?.length || 0 });
-    return cached.data;
+    return withContext(cached.data);
   }
   if (VIDEA_INFLIGHT.has(vcode)) {
     diag('videa_inflight_join');
-    return VIDEA_INFLIGHT.get(vcode);
+    return VIDEA_INFLIGHT.get(vcode).then(withContext);
   }
   const promise = _extractVideaStreamsUncached(vcode, diagnostics)
     .then(data => {
@@ -205,7 +208,7 @@ async function extractVideaStreams(vcode, diagnostics = null) {
       return null;
     });
   VIDEA_INFLIGHT.set(vcode, promise);
-  return promise;
+  return promise.then(withContext);
 }
 
 async function _extractVideaStreamsUncached(vcode, diagnostics = null) {
