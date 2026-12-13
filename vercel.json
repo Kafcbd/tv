@@ -6,9 +6,6 @@
   "functions": {
     "api/index.js": {
       "maxDuration": 30
-    },
-    "api/deterministic-addon/[...path].js": {
-      "maxDuration": 30
     }
   },
   "headers": [
@@ -88,22 +85,6 @@
     }
   ],
   "rewrites": [
-    {
-      "source": "/deterministic/manifest.json",
-      "destination": "/api/deterministic-addon/manifest.json"
-    },
-    {
-      "source": "/deterministic/health",
-      "destination": "/api/deterministic-addon/health"
-    },
-    {
-      "source": "/deterministic/sources",
-      "destination": "/api/deterministic-addon/sources"
-    },
-    {
-      "source": "/deterministic/stream/:path*",
-      "destination": "/api/deterministic-addon/stream/:path*"
-    },
     {
       "source": "/uj-link",
       "destination": "/uj-link.html"
