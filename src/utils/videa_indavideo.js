@@ -64,12 +64,14 @@ function computeVideaParams(_xt) {
   };
 }
 
-function parseVideaXmlToStreams(xmlStr, sourceLabel = 'Videa.hu', customTitle = '') {
+function parseVideaXmlToStreams(xmlStr, sourceLabel = 'Videa.hu', customTitle = '', resolverContext = null) {
   if (!xmlStr || !xmlStr.includes('<video_source')) return { duration: 0, videoTitle: '', streams: [] };
 
   const titleMatch = xmlStr.match(/<title><!\[CDATA\[([\s\S]*?)\]\]><\/title>/i) || xmlStr.match(/<title>([^<]+)<\/title>/i);
   const durationMatch = xmlStr.match(/<duration>(\d+)<\/duration>/i);
-  const videoTitle = customTitle || (titleMatch ? titleMatch[1].trim() : sourceLabel);
+  const embedTitle = titleMatch ? titleMatch[1].trim() : '';
+  const videoTitle = embedTitle || sourceLabel;
+  const displayTitle = resolverContext?.sourcePage?.title || customTitle || videoTitle;
   const duration = durationMatch ? parseInt(durationMatch[1], 10) : 0;
 
   const streams = [];
@@ -98,7 +100,10 @@ function parseVideaXmlToStreams(xmlStr, sourceLabel = 'Videa.hu', customTitle = 
     const mins = duration ? ` • ${Math.round(duration / 60)} perc` : '';
     streams.push({
       name: `🇭🇺 ${sourceLabel}\n${resBadge}`,
-      title: `🎬 ${videoTitle}\n📺 ${resBadge} MP4${mins} • 🔊 Magyar • 🌐 ${sourceLabel}`,
+      title: `🎬 ${displayTitle}\n📺 ${resBadge} MP4${mins} • 🔊 Magyar • 🌐 ${sourceLabel}`,
+      videoTitle: embedTitle,
+      embed: { provider: 'videa', title: embedTitle },
+      ...(resolverContext?.sourcePage ? { sourcePage: { ...resolverContext.sourcePage } } : {}),
       url,
       quality: height,
       duration,
@@ -143,7 +148,10 @@ async function fetchAndDecryptVideaQuery(queryParam, baseDomain = 'https://videa
   return rc4Decrypt(Buffer.from(raw, 'base64'), key);
 }
 
-async function extractVideaStreams(vcodeOrUrl, sourceLabel = 'Videa.hu', customTitle = '') {
+async function extractVideaStreams(vcodeOrUrl, sourceLabelOrContext = 'Videa.hu', customTitle = '') {
+  const resolverContext = sourceLabelOrContext && typeof sourceLabelOrContext === 'object' ? sourceLabelOrContext : null;
+  const sourceLabel = resolverContext?.sourceId || (typeof sourceLabelOrContext === 'string' ? sourceLabelOrContext : 'Videa.hu');
+  const displayTitle = resolverContext?.sourcePage?.title || (resolverContext ? '' : customTitle);
   try {
     const input = String(vcodeOrUrl || '').trim();
     const baseDomain = input.includes('videakid.hu') ? 'https://videakid.hu' : 'https://videa.hu';
@@ -151,7 +159,7 @@ async function extractVideaStreams(vcodeOrUrl, sourceLabel = 'Videa.hu', customT
     const fParamMatch = input.match(/[?&]f=([a-zA-Z0-9._-]+)/);
     if (fParamMatch) {
       const xml = await fetchAndDecryptVideaQuery(`f=${encodeURIComponent(fParamMatch[1])}&s=%7B%22loc%22%3A1%7D`, baseDomain);
-      return parseVideaXmlToStreams(xml, sourceLabel, customTitle).streams;
+      return parseVideaXmlToStreams(xml, sourceLabel, displayTitle, resolverContext).streams;
     }
 
     let vcode = input;
@@ -188,7 +196,10 @@ async function extractVideaStreams(vcodeOrUrl, sourceLabel = 'Videa.hu', customT
   }
 }
 
-async function extractIndavideoStreams(urlOrHash, sourceLabel = 'Indavideo.hu', customTitle = '') {
+async function extractIndavideoStreams(urlOrHash, sourceLabelOrContext = 'Indavideo.hu', customTitle = '') {
+  const resolverContext = sourceLabelOrContext && typeof sourceLabelOrContext === 'object' ? sourceLabelOrContext : null;
+  const sourceLabel = resolverContext?.sourceId || (typeof sourceLabelOrContext === 'string' ? sourceLabelOrContext : 'Indavideo.hu');
+  const displayTitle = resolverContext?.sourcePage?.title || (resolverContext ? '' : customTitle);
   const streams = [];
   const input = String(urlOrHash || '').trim();
   if (!input) return streams;
@@ -231,7 +242,8 @@ async function extractIndavideoStreams(urlOrHash, sourceLabel = 'Indavideo.hu', 
     const data = JSON.parse(text)?.data;
     if (!data) return streams;
 
-    const title = customTitle || data.title || sourceLabel;
+    const embedTitle = data.title || '';
+    const title = displayTitle || embedTitle || sourceLabel;
     const filesh = data.filesh || {};
     const videoFiles = Array.isArray(data.video_files)
       ? [...data.video_files]
@@ -257,6 +269,9 @@ async function extractIndavideoStreams(urlOrHash, sourceLabel = 'Indavideo.hu', 
       streams.push({
         name: `🇭🇺 ${sourceLabel}\n${resBadge}`,
         title: `🎬 ${title}\n📺 ${resBadge} MP4 • 🔊 Magyar • 🌐 ${sourceLabel}`,
+        videoTitle: embedTitle,
+        embed: { provider: 'indavideo', title: embedTitle },
+        ...(resolverContext?.sourcePage ? { sourcePage: { ...resolverContext.sourcePage } } : {}),
         url: finalUrl,
         quality: height,
         headers: {
