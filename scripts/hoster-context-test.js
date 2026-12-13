@@ -109,6 +109,6 @@ async function main() {
   });
   console.log('\nHoster context tesztek: ' + passed + '/13 sikeres');
   global.fetch = originalFetch;
-  if (passed !== 6) process.exitCode = 1;
+  if (passed !== 13) process.exitCode = 1;
 }
 main().catch(error => { global.fetch = originalFetch; console.error(error); process.exitCode = 1; });
