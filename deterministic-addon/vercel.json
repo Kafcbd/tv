@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "functions": {
+    "api/[...path].js": {
+      "maxDuration": 30
+    }
+  },
+  "rewrites": [
+    { "source": "/manifest.json", "destination": "/api/manifest.json" },
+    { "source": "/health", "destination": "/api/health" },
+    { "source": "/sources", "destination": "/api/sources" },
+    { "source": "/stream/:path*", "destination": "/api/stream/:path*" }
+  ]
+}
