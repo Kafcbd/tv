@@ -1,5 +1,6 @@
 const { cfRequest } = require('../utils/http');
 const { extractVideaStreams } = require('../utils/videa_indavideo');
+const { createSourcePageContext } = require('../matching/source-page');
 const crypto = require('node:crypto');
 const dns = require('node:dns').promises;
 const net = require('node:net');
@@ -180,7 +181,7 @@ async function findTitlePath(meta) {
     const matched = candidates.find(item => isExactTitleResult(item, title, meta.year));
     logSorozat('search_results', { title, candidateCount: candidates.length, candidates: candidates.slice(0,8).map(x=>({path:x.path,title:x.text.slice(0,90)})), matched: matched?.path || null });
     if (matched) {
-      searchCache.set(cacheKey, { path: matched.path, ts: Date.now() });
+      searchCache.set(cacheKey, { path: matched.path, title: matched.text, ts: Date.now() });
       if (searchCache.size > 200) searchCache.delete(searchCache.keys().next().value);
       return matched.path;
     }
@@ -851,7 +852,7 @@ function isSupportedLegacySorozatRecord(record) {
   } catch { return false; }
 }
 
-function mapVideaStreams(videoStreams, meta, language = '') {
+function mapVideaStreams(videoStreams, meta, language = '', sourceContext = null) {
   // Keep the first title line identical to catalog metadata so rankStreams can
   // match the episode; put SxxExx in the descriptive second line.
   const title = String(meta.hungarianTitle || meta.englishTitle || (meta.type === 'series' ? 'Sorozat' : 'Film'));
@@ -881,6 +882,8 @@ function mapVideaStreams(videoStreams, meta, language = '') {
       quality,
       height,
       source: 'sorozatcc-videa',
+      ...(sourceContext?.sourcePage ? { sourcePage: { ...sourceContext.sourcePage } } : stream.sourcePage ? { sourcePage: { ...stream.sourcePage } } : {}),
+      embed: stream.embed || { provider: 'videa', title: String(stream.videoTitle || '') },
       yearVerified: true,
       behaviorHints: {
         notWebReady: false,
@@ -890,7 +893,7 @@ function mapVideaStreams(videoStreams, meta, language = '') {
   });
 }
 
-function buildStream(record, meta, resolvedSource) {
+function buildStream(record, meta, resolvedSource, sourceContext = null) {
   const info = qualityInfo(record.quality);
   const title = meta.type === 'series'
     ? `${meta.hungarianTitle || meta.englishTitle} S${String(meta.season || 1).padStart(2, '0')}E${String(meta.episode || 1).padStart(2, '0')}`
@@ -912,6 +915,8 @@ function buildStream(record, meta, resolvedSource) {
     quality: info.quality,
     height: info.height,
     source: 'sorozatcc',
+    ...(sourceContext?.sourcePage ? { sourcePage: { ...sourceContext.sourcePage } } : {}),
+    ...(String(record.embedTitle || record.videoTitle || '').trim() ? { embed: { provider: host, title: String(record.embedTitle || record.videoTitle).trim() } } : {}),
     yearVerified: true,
     behaviorHints: {
       notWebReady: true,
@@ -943,6 +948,12 @@ async function scrapeSorozatCC(meta) {
     const path = await findTitlePath(meta);
     if (!path) { logSorozat('scrape_no_title_path',{title:meta.hungarianTitle||meta.englishTitle,elapsedMs:Date.now()-startedAt}); return []; }
     logSorozat('scrape_title_path',{path});
+    const searchTitles = [...new Set([meta.hungarianTitle, meta.englishTitle, ...(Array.isArray(meta.searchTitles) ? meta.searchTitles : [])].filter(Boolean).map(value => String(value).trim()).filter(Boolean))];
+    const searchKey = (meta.type === 'series' ? 'series' : 'movie') + ':' + searchTitles.map(normalizeTitle).join('|') + ':' + String(meta.year || '');
+    const cachedMatch = searchCache.get(searchKey);
+    const rawCatalogTitle = String(cachedMatch?.title || meta.hungarianTitle || meta.englishTitle || '').trim();
+    const catalogTitle = rawCatalogTitle.replace(/\\s+(?:19|20)\\d{2}(?:\\s+\\d+(?:\\.\\d+)?)?$/, '').trim() || rawCatalogTitle;
+    let sourceContext = null;
 
     let records = [];
     let pageUrl = BASE_URL + path;
@@ -976,6 +987,18 @@ async function scrapeSorozatCC(meta) {
         params: [Number(meta.episode), episodeId, seriesId]
       }]);
       if (!result) { logSorozat('episode_links_livewire_empty',{episodeId,seriesId}); return []; }
+      sourceContext = createSourcePageContext({
+        sourceId: 'sorozatcc',
+        url: pageUrl,
+        title: catalogTitle,
+        meta,
+        pageLoaded: true,
+        titleMatched: true,
+        season,
+        episode: Number(meta.episode),
+        seasonMatched: true,
+        episodeMatched: true
+      });
 
       const allRecords = collectLinkRecords(result.data.links);
       // Do not filter by dub/subtitle language. Keep only the still-supported
@@ -1002,7 +1025,7 @@ async function scrapeSorozatCC(meta) {
         const playerUrl = String(playbackResult?.data?.iframeVideo || '').trim();
         if (!/^https:\/\/(?:www\.)?videa\.hu\/player\?/i.test(playerUrl)) continue;
 
-        const extracted = await extractVideaStreams(playerUrl, 'Videa.hu');
+        const extracted = await extractVideaStreams(playerUrl, { ...sourceContext, sourceId: 'sorozatcc', clientIp: meta.clientIp || null });
         const actionLanguage = [
           playbackResult?.data?.language,
           playbackResult?.data?.embedLanguage,
@@ -1012,7 +1035,7 @@ async function scrapeSorozatCC(meta) {
         ].map(value => String(value || '').trim()).find(value =>
           /magyar.*(?:szinkron|felirat)|(?:szinkron|felirat).*magyar/i.test(value)
         ) || 'Nyelv nincs megadva';
-        const mapped = mapVideaStreams(extracted, meta, actionLanguage);
+        const mapped = mapVideaStreams(extracted, meta, actionLanguage, sourceContext);
         for (const stream of mapped) {
           if (seenPlaybackUrls.has(stream.url)) continue;
           seenPlaybackUrls.add(stream.url);
@@ -1053,6 +1076,15 @@ async function scrapeSorozatCC(meta) {
         params: []
       }]);
       if (!result) return [];
+      sourceContext = createSourcePageContext({
+        sourceId: 'sorozatcc',
+        url: pageUrl,
+        title: catalogTitle,
+        meta,
+        pageLoaded: true,
+        titleMatched: true,
+        yearMatched: !meta.year || rawCatalogTitle.includes(String(meta.year))
+      });
       records = extractMovieRows(result.html);
       records = records.filter(isSupportedLegacySorozatRecord);
     }
@@ -1093,7 +1125,7 @@ async function scrapeSorozatCC(meta) {
       const host=(()=>{try{return new URL(record.link).hostname}catch{return 'invalid'}})(); const t=Date.now();
       const resolvedSource = await resolveSourceUrl(record);
       logSorozat('resolve_record',{host,resolved:Boolean(resolvedSource?.url),kind:resolvedSource?.proxyKind||'direct',elapsedMs:Date.now()-t});
-      return resolvedSource?.url ? buildStream({ ...record, quality: resolvedSource.quality || record.quality }, meta, resolvedSource) : null;
+      return resolvedSource?.url ? buildStream({ ...record, quality: resolvedSource.quality || record.quality }, meta, resolvedSource, sourceContext) : null;
     }));
 
     const streams = resolved
