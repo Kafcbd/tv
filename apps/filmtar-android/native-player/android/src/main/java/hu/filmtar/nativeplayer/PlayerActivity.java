@@ -326,7 +326,6 @@ public class PlayerActivity extends Activity {
     private void hidePanel(){if(panel!=null){root.removeView(panel);panel=null;}}
     @Override public void onBackPressed(){if(panel!=null)hidePanel();else if(expanded)expanded=false;else finish();}
     @Override public void onWindowFocusChanged(boolean hasFocus){super.onWindowFocusChanged(hasFocus);if(hasFocus)enterImmersive();}
-    @Override protected void onDestroy(){ui.removeCallbacks(ticker);ui.removeCallbacks(hideControls);persistProgress();if(player!=null){player.release();player=null;}io.shutdownNow();getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);super.onDestroy();}ui.removeCallbacks(hideControls);ui.removeCallbacks(ticker);io.shutdownNow();getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);super.onDestroy();}
-    io.shutdownNow();super.onDestroy();}
+    @Override protected void onDestroy(){ui.removeCallbacks(ticker);ui.removeCallbacks(hideControls);persistProgress();if(player!=null){player.release();player=null;}io.shutdownNow();getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);super.onDestroy();}
 
 }
