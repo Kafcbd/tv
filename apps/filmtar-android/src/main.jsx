@@ -443,8 +443,18 @@ function App() {
     if (!video) return undefined;
     const onPlaying = () => setPlayerError("");
     const onError = () => { failover("A böngészős lejátszó hibát jelzett; következő forrás…"); };
+    const onTimeUpdate = () => {
+      const total=Number(video.duration), current=Number(video.currentTime);
+      if(!Number.isFinite(total)||total<60||!Number.isFinite(current))return;
+      const id=item?.id||meta?.id||player?.url;if(!id)return;
+      if(current>=total-45){setContinueWatching(previous=>{const next=previous.filter(entry=>entry.id!==id);try{localStorage.setItem("filmtar-continue-watching",JSON.stringify(next));}catch{}return next;});return;}
+      if(current<20)return;
+      const entry={id,item:{...(meta||item),name:clean(meta?.name||item?.name||"FilmTár"),background:imageFor(meta||item)},progress:Math.max(1,Math.min(99,Math.round(current/total*100))),remaining:Math.max(1,Math.ceil((total-current)/60))};
+      setContinueWatching(previous=>{const next=[entry,...previous.filter(value=>value.id!==id)].slice(0,12);try{localStorage.setItem("filmtar-continue-watching",JSON.stringify(next));}catch{}return next;});
+    };
     video.addEventListener("playing", onPlaying);
     video.addEventListener("error", onError);
+    video.addEventListener("timeupdate", onTimeUpdate);
     const startupTimer = setTimeout(() => {
       if (video.readyState < 2) failover("A stream 8 másodperc alatt nem indult el; következő forrás…");
     }, 8000);
@@ -482,6 +492,7 @@ function App() {
       clearTimeout(startupTimer);
       video.removeEventListener("playing", onPlaying);
       video.removeEventListener("error", onError);
+      video.removeEventListener("timeupdate", onTimeUpdate);
       hlsRef.current?.destroy();
       hlsRef.current = null;
       video.pause();
