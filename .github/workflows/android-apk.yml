@@ -50,6 +50,10 @@ jobs:
         working-directory: apps/filmtar-android
         run: npm install --no-audit --no-fund
 
+      - name: Run native playback contract checks
+        working-directory: apps/filmtar-android
+        run: npm run test:playback
+
       - name: Build web application
         working-directory: apps/filmtar-android
         run: npm run build
