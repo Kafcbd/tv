@@ -482,7 +482,9 @@ function App() {
     try {
       const headers = requestHeaders(target);
       if (Capacitor.getPlatform() === "android") {
-        await ExternalPlayer.open({ url: target.url, title: clean(meta?.name || item?.name || "FilmTár"), headers });
+        const subtitleList = target.subtitles || target.behaviorHints?.subtitles || [];
+        const selectedSubtitle = subtitleList.find(subtitle => /^(hu|hun|hungarian)$/i.test(String(subtitle.lang || subtitle.language || ""))) || subtitleList[0];
+        await ExternalPlayer.open({ url: target.url, title: clean(meta?.name || item?.name || "FilmTár"), headers, subtitleUrl: selectedSubtitle?.url || selectedSubtitle?.uri || "" });
       } else {
         window.open(target.url, "_blank", "noopener,noreferrer");
       }
