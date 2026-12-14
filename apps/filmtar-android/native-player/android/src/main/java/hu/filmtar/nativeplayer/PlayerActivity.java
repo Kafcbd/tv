@@ -44,7 +44,9 @@ public class PlayerActivity extends Activity {
     private PlayerView view;
     private FrameLayout root;
     private LinearLayout top, bottom, panel, controlsRow, infoBlock;
-    private FrameLayout loading, centerControls;
+    private FrameLayout loading, centerControls, gestureLayer;
+    private TextView seekFeedback, gestureHud;
+    private LinearLayout extraActions;
     private SeekBar seekBar;
     private TextView clock, duration, liveBadge, loadingLabel;
     private String posterUrl = "", overview = "", episodeTitle = "", seasonEpisode = "";
@@ -104,12 +106,13 @@ public class PlayerActivity extends Activity {
         root=new FrameLayout(this); root.setBackgroundColor(Color.BLACK);
         view=new PlayerView(this); view.setUseController(false); view.setControllerAutoShow(false); view.setResizeMode(resize);
         root.addView(view,new FrameLayout.LayoutParams(-1,-1));
+        gestureLayer=new FrameLayout(this); gestureLayer.setBackgroundColor(Color.TRANSPARENT); root.addView(gestureLayer,new FrameLayout.LayoutParams(-1,-1));
         top=new LinearLayout(this); top.setGravity(Gravity.RIGHT|Gravity.CENTER_VERTICAL); top.setPadding(dp(16),dp(12),dp(20),dp(8));
-        top.addView(button("♙",v->toggleLock())); top.addView(button("←",v->finish()));
+        top.addView(iconButton(R.drawable.ic_lock,v->toggleLock(),40)); top.addView(iconButton(R.drawable.ic_back,v->finish(),40));
         root.addView(top,new FrameLayout.LayoutParams(-1,dp(64),Gravity.TOP));
         centerControls=new FrameLayout(this);
         LinearLayout center=new LinearLayout(this); center.setGravity(Gravity.CENTER); center.setGravity(Gravity.CENTER_VERTICAL);
-        center.addView(iconButton("↶\n10",v->seekBy(-10000),54)); center.addView(iconButton("▶",v->{if(player!=null){if(player.isPlaying())player.pause();else player.play();updatePlayIcon();}revealControls();},76)); center.addView(iconButton("↷\n10",v->seekBy(10000),54));
+        center.addView(iconButton(R.drawable.ic_replay,v->seekBy(-10000),52)); center.addView(iconButton(R.drawable.ic_play,v->{if(player!=null){if(player.isPlaying())player.pause();else player.play();updatePlayIcon();}revealControls();},72)); center.addView(iconButton(R.drawable.ic_forward,v->seekBy(10000),52));
         centerControls.addView(center,new FrameLayout.LayoutParams(-2,-2,Gravity.CENTER));
         root.addView(centerControls,new FrameLayout.LayoutParams(-1,-1));
         infoBlock=new LinearLayout(this); infoBlock.setOrientation(LinearLayout.VERTICAL); infoBlock.setPadding(dp(20),dp(10),dp(20),dp(10));
@@ -133,7 +136,7 @@ public class PlayerActivity extends Activity {
         loading=new FrameLayout(this); loading.setBackgroundColor(Color.BLACK);
         ImageView art=new ImageView(this); art.setScaleType(ImageView.ScaleType.CENTER_CROP); art.setAlpha(.32f); loading.addView(art,new FrameLayout.LayoutParams(-1,-1));
         TextView loadingText=text("Stream indítása…",16); loadingText.setTypeface(null,1); FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(-2,-2,Gravity.CENTER); loading.addView(loadingText,lp);
-        Button back=iconButton("←",v->finish(),48); FrameLayout.LayoutParams bp=new FrameLayout.LayoutParams(dp(52),dp(52),Gravity.RIGHT|Gravity.TOP); bp.setMargins(0,dp(18),dp(22),0); loading.addView(back,bp);
+        ImageButton back=iconButton(R.drawable.ic_back,v->finish(),40); FrameLayout.LayoutParams bp=new FrameLayout.LayoutParams(dp(52),dp(52),Gravity.RIGHT|Gravity.TOP); bp.setMargins(0,dp(18),dp(22),0); loading.addView(back,bp);
         root.addView(loading,new FrameLayout.LayoutParams(-1,-1));
         if(!posterUrl.isEmpty())io.execute(()->{try{java.net.URL u=new java.net.URL(posterUrl);java.net.HttpURLConnection c=(java.net.HttpURLConnection)u.openConnection();c.setConnectTimeout(5000);c.setReadTimeout(7000);android.graphics.Bitmap bm=android.graphics.BitmapFactory.decodeStream(c.getInputStream());ui.post(()->{if(bm!=null)art.setImageBitmap(bm);});}catch(Exception ignored){}});
         gestures=new GestureDetector(this,new GestureDetector.SimpleOnGestureListener(){@Override public boolean onDoubleTap(MotionEvent e){if(locked||player==null)return false;seekBy(e.getX()<view.getWidth()/2f?-10000:10000);return true;}});
@@ -143,13 +146,13 @@ public class PlayerActivity extends Activity {
 
     private void loadImage(ImageView target,String url){if(url==null||!url.startsWith("http"))return;io.execute(()->{try{java.net.HttpURLConnection c=(java.net.HttpURLConnection)new java.net.URL(url).openConnection();c.setConnectTimeout(5000);c.setReadTimeout(7000);android.graphics.Bitmap bm=android.graphics.BitmapFactory.decodeStream(c.getInputStream());ui.post(()->{if(bm!=null)target.setImageBitmap(bm);});}catch(Exception ignored){}});}
     private void enterImmersive(){getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);WindowInsetsControllerCompat c=new WindowInsetsControllerCompat(getWindow(),getWindow().getDecorView());c.hide(WindowInsetsCompat.Type.statusBars()|WindowInsetsCompat.Type.navigationBars());c.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);}
-    private Button iconButton(String glyph,View.OnClickListener action,int size){Button b=new Button(this);b.setText(glyph);b.setTextColor(Color.WHITE);b.setTextSize(size>60?30:20);b.setAllCaps(false);b.setBackgroundColor(Color.TRANSPARENT);b.setMinWidth(dp(size));b.setMinimumWidth(dp(size));b.setMinHeight(dp(size));b.setPadding(dp(4),dp(2),dp(4),dp(2));b.setOnClickListener(action);return b;}
+    private ImageButton iconButton(int icon,View.OnClickListener action,int size){ImageButton b=new ImageButton(this);b.setImageResource(icon);b.setScaleType(ImageView.ScaleType.CENTER_INSIDE);b.setColorFilter(Color.WHITE);b.setBackground(round(0x00000000,dp(size/2)));b.setContentDescription(getResources().getResourceEntryName(icon));b.setPadding(dp(9),dp(9),dp(9),dp(9));b.setMinimumWidth(dp(size));b.setMinimumHeight(dp(size));b.setOnClickListener(v->{revealControls();action.onClick(v);});return b;}
     private android.graphics.drawable.GradientDrawable round(int color,int radius){android.graphics.drawable.GradientDrawable d=new android.graphics.drawable.GradientDrawable();d.setColor(color);d.setCornerRadius(radius);return d;}
     private TextView pill(String label,boolean active){TextView t=text(label,13);t.setGravity(Gravity.CENTER);t.setPadding(dp(12),dp(9),dp(12),dp(9));t.setBackground(round(active?Color.WHITE:0xFF292A30,dp(30)));t.setTextColor(active?Color.BLACK:Color.WHITE);return t;}
     private void seekBy(long delta){if(player!=null&&!player.isCurrentMediaItemLive())player.seekTo(Math.max(0,player.getCurrentPosition()+delta));}
     private String format(long ms){long sec=Math.max(0,ms/1000);return String.format(Locale.ROOT,"%02d:%02d",sec/60,sec%60);}
     private void updateTimeline(){if(player!=null&&clock!=null){long d=player.getDuration(),p=player.getCurrentPosition();if(!seeking&&!player.isCurrentMediaItemLive()&&d>0)seekBar.setProgress((int)(p*1000/d));clock.setText(format(p)+" / "+(d>0?format(d):"--:--"));liveBadge.setVisibility(player.isCurrentMediaItemLive()?View.VISIBLE:View.GONE);if(loading!=null&&player.getPlaybackState()==Player.STATE_READY)loading.setVisibility(View.GONE);}}
-    private void updatePlayIcon(){if(centerControls!=null){LinearLayout row=(LinearLayout)centerControls.getChildAt(0);if(row!=null&&row.getChildCount()>1)((Button)row.getChildAt(1)).setText(player!=null&&player.isPlaying()?"Ⅱ":"▶");}}
+    private void updatePlayIcon(){if(centerControls!=null){LinearLayout row=(LinearLayout)centerControls.getChildAt(0);if(row!=null&&row.getChildCount()>1)((ImageButton)row.getChildAt(1)).setImageResource(player!=null&&player.isPlaying()?R.drawable.ic_pause:R.drawable.ic_play);}}
 
     private void playSource(int index) {
         if (index < 0 || index >= sources.length()) return;
@@ -266,8 +269,8 @@ public class PlayerActivity extends Activity {
         FrameLayout.LayoutParams p=new FrameLayout.LayoutParams((int)(getResources().getDisplayMetrics().widthPixels*.58),-1,Gravity.RIGHT);p.setMargins(0,dp(8),dp(8),dp(8));root.addView(panel,p);
     }
     private void selectSubtitle(int index){try{JSONArray one=new JSONArray();one.put(subtitles.getJSONObject(index));subtitles=one;playSource(sourceIndex);hidePanel();}catch(Exception ignored){}}
-    private void showAudioTracks(){if(player!=null)new TrackSelectionDialogBuilder(this,"Hangsáv",player,C.TRACK_TYPE_AUDIO).build().show();}
-    private void toggleMore(){if(expanded){expanded=false;status(" ");return;}expanded=true;new AlertDialog.Builder(this).setTitle("További beállítások").setItems(new String[]{"Sebesség","Képarány","Külső lejátszó (VLC / MX)","Infó"},(d,w)->{if(w==0)speed();else if(w==1)cycleResize();else if(w==2)external();else{infoBlock.setVisibility(View.VISIBLE);revealControls();}}).show();}
+    private void showAudioTracks(){try{if(player==null){status("A lejátszó még nem áll készen.");return;}Tracks tracks=player.getCurrentTracks();ArrayList<String> labels=new ArrayList<>();ArrayList<TrackSelectionOverride> overrides=new ArrayList<>();int selected=0;for(Tracks.Group group:tracks.getGroups()){if(group==null||group.getType()!=C.TRACK_TYPE_AUDIO)continue;TrackGroup mediaGroup=group.getMediaTrackGroup();if(mediaGroup==null)continue;for(int i=0;i<group.length;i++){try{Format f=mediaGroup.getFormat(i);if(f==null)continue;String lang=f.language==null||f.language.trim().isEmpty()?"Ismeretlen nyelv":f.language;String name=f.label==null||f.label.trim().isEmpty()?lang:f.label;String detail=(f.sampleMimeType==null?"":f.sampleMimeType.replace("audio/","").toUpperCase(Locale.ROOT));labels.add(name+(detail.isEmpty()?"":" · "+detail));if(group.isTrackSelected(i))selected=labels.size()-1;}catch(RuntimeException ignored){}}overrides.add(new TrackSelectionOverride(mediaGroup,Collections.singletonList(0)));}if(labels.isEmpty()){new AlertDialog.Builder(this).setTitle("Hangsáv").setMessage("Alapértelmezett hangsáv").setPositiveButton("Rendben",null).show();return;}if(labels.size()==1){new AlertDialog.Builder(this).setTitle("Hangsáv").setMessage("Alapértelmezett hangsáv\n"+labels.get(0)).setPositiveButton("Rendben",null).show();return;}String[] choices=labels.toArray(new String[0]);new AlertDialog.Builder(this).setTitle("Hangsáv").setSingleChoiceItems(choices,selected,(dialog,which)->{try{int n=0;for(Tracks.Group group:player.getCurrentTracks().getGroups()){if(group==null||group.getType()!=C.TRACK_TYPE_AUDIO)continue;TrackGroup tg=group.getMediaTrackGroup();if(tg==null)continue;for(int i=0;i<group.length;i++){try{Format f=tg.getFormat(i);if(f!=null){if(n++==which){player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon().setOverrideForType(new TrackSelectionOverride(tg,Collections.singletonList(i))).build());dialog.dismiss();return;}}}catch(RuntimeException ignored){}}}}catch(Exception ignored){status("A hangsáv nem váltható.");}}).setNegativeButton("Bezárás",null).show();}catch(Exception e){status("A hangsávlista nem érhető el.");}}
+    private void toggleMore(){if(extraActions!=null){bottom.removeView(extraActions);extraActions=null;expanded=false;return;}expanded=true;extraActions=new LinearLayout(this);extraActions.setGravity(Gravity.CENTER_VERTICAL);extraActions.addView(iconButton(R.drawable.ic_speed,v->speed(),40));extraActions.addView(iconButton(R.drawable.ic_aspect,v->cycleResize(),40));extraActions.addView(iconButton(R.drawable.ic_external,v->external(),40));extraActions.addView(iconButton(R.drawable.ic_info,v->{infoBlock.setVisibility(View.VISIBLE);revealControls();},40));bottom.addView(extraActions,1);}
 
 
     private void applySubtitleStyle() {
@@ -356,14 +359,11 @@ public class PlayerActivity extends Activity {
     private void toggleLock(){locked=!locked;top.setVisibility(locked?View.GONE:View.VISIBLE);bottom.setVisibility(locked?View.GONE:View.VISIBLE);centerControls.setVisibility(locked?View.GONE:View.VISIBLE);if(locked)ui.removeCallbacks(hideControls);else revealControls();}
     private void revealControls(){if(top==null||bottom==null||locked)return;top.setVisibility(View.VISIBLE);bottom.setVisibility(View.VISIBLE);centerControls.setVisibility(View.VISIBLE);ui.removeCallbacks(hideControls);ui.postDelayed(hideControls,5000);}
 
-    private boolean gesture(MotionEvent e){
-        if(e.getAction()==MotionEvent.ACTION_DOWN)revealControls();
-        if(locked){if(e.getAction()==MotionEvent.ACTION_UP){locked=false;top.setVisibility(View.VISIBLE);bottom.setVisibility(View.VISIBLE);view.showController();}return true;}
-        gestures.onTouchEvent(e);
-        if(e.getAction()==MotionEvent.ACTION_DOWN){downX=e.getX();downY=e.getY();dragging=false;startBrightness=getWindow().getAttributes().screenBrightness;AudioManager a=(AudioManager)getSystemService(Context.AUDIO_SERVICE);startVolume=a.getStreamVolume(AudioManager.STREAM_MUSIC);return false;}
-        if(e.getAction()==MotionEvent.ACTION_MOVE){float dy=e.getY()-downY;if(Math.abs(dy)>dp(40)&&Math.abs(dy)>Math.abs(e.getX()-downX)){dragging=true;if(downX<view.getWidth()/2f){WindowManager.LayoutParams p=getWindow().getAttributes();float base=p.screenBrightness<0?.5f:p.screenBrightness;p.screenBrightness=Math.max(.05f,Math.min(1f,base-dy/view.getHeight()));getWindow().setAttributes(p);status("Fényerő "+Math.round(p.screenBrightness*100)+"%");}else{AudioManager a=(AudioManager)getSystemService(Context.AUDIO_SERVICE);int max=a.getStreamMaxVolume(AudioManager.STREAM_MUSIC);int v=Math.max(0,Math.min(max,startVolume-Math.round(dy/view.getHeight()*max)));a.setStreamVolume(AudioManager.STREAM_MUSIC,v,0);status("Hangerő "+Math.round(v*100f/max)+"%");}return true;}}
-        return dragging;
-    }
+    private void hideControlsNow(){ui.removeCallbacks(hideControls);top.setVisibility(View.GONE);bottom.setVisibility(View.GONE);centerControls.setVisibility(View.GONE);infoBlock.setVisibility(View.GONE);}
+    private void showSeekFeedback(long delta){if(seekFeedback==null){seekFeedback=text("",24);seekFeedback.setTypeface(null,1);seekFeedback.setGravity(Gravity.CENTER);seekFeedback.setBackground(round(0x99000000,dp(40)));FrameLayout.LayoutParams p=new FrameLayout.LayoutParams(dp(150),dp(70),Gravity.CENTER);root.addView(seekFeedback,p);}seekFeedback.setText((delta<0?"−10 mp":"＋10 mp"));seekFeedback.setAlpha(1f);seekFeedback.setScaleX(.85f);seekFeedback.setScaleY(.85f);seekFeedback.animate().scaleX(1f).scaleY(1f).alpha(0f).setDuration(650).start();}
+    private void adjustBrightness(float dy,MotionEvent first){WindowManager.LayoutParams p=getWindow().getAttributes();float base=p.screenBrightness<0?.5f:p.screenBrightness;p.screenBrightness=Math.max(.05f,Math.min(1f,base-dy/gestureLayer.getHeight()));getWindow().setAttributes(p);showGestureHud("Fényerő",p.screenBrightness);}
+    private void adjustVolume(float dy,MotionEvent first){AudioManager a=(AudioManager)getSystemService(Context.AUDIO_SERVICE);if(a==null)return;int max=Math.max(1,a.getStreamMaxVolume(AudioManager.STREAM_MUSIC));int value=Math.max(0,Math.min(max,a.getStreamVolume(AudioManager.STREAM_MUSIC)-Math.round(dy/gestureLayer.getHeight()*max)));a.setStreamVolume(AudioManager.STREAM_MUSIC,value,0);showGestureHud("Hangerő",value/(float)max);}
+    private void showGestureHud(String label,float value){if(gestureHud==null){gestureHud=text("",14);gestureHud.setGravity(Gravity.CENTER);gestureHud.setPadding(dp(14),dp(10),dp(14),dp(10));gestureHud.setBackground(round(0xCC111111,dp(18)));FrameLayout.LayoutParams p=new FrameLayout.LayoutParams(dp(150),dp(54),Gravity.CENTER);root.addView(gestureHud,p);}gestureHud.setText(label+"  "+Math.round(value*100)+"%");gestureHud.setAlpha(1f);gestureHud.animate().alpha(0f).setDuration(900).start();}
 
     private void external(){
         try{Intent i=new Intent(Intent.ACTION_VIEW);i.setDataAndType(Uri.parse(current.optString("url")),"video/*");i.putExtra(Intent.EXTRA_TITLE,title);
