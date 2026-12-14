@@ -59,7 +59,7 @@ const providerFor = (stream, isLive = false) => {
   if (/onlinestream|grade.?tv|iptv|közvetlen/.test(text)) return "onlinestream";
   return isLive ? "onlinestream" : (stream?.sourceName || stream?.source || "egyéb");
 };
-const audioLabel = stream => stream?.audio || stream?.audioLanguage || stream?.language || stream?.behaviorHints?.audioLanguage || "";
+const audioLabel = stream => stream?.audio || stream?.audioLanguage || stream?.language || stream?.behaviorHints?.audioLanguage || "";\nconst audioBadgeLabel = (stream, live) => { const label = audioLabel(stream); if (!label) return live ? "Élő hang" : "Szinkron"; return /magyar|hungarian|^hu$/i.test(String(label)) ? "Szinkron" : label; };
 const hasSubtitle = stream => Boolean(
   stream?.subtitles || stream?.subtitle || stream?.subtitleUrl ||
   stream?.behaviorHints?.subtitles?.length
@@ -252,6 +252,9 @@ function App() {
     setItem(selectedItem);
     setMeta(selectedItem);
     setStreams([]);
+    setPlayer(null);
+    setQueue([]);
+    setCurrentIndex(0);
     setEpisodes([]);
     setEpisode(null);
     setSourceFilter("all");
@@ -616,14 +619,14 @@ function App() {
             <div className="source-list">
               {visibleSources.map((stream, index) => {
                 const provider = providerFor(stream, live);
-                const audio = audioLabel(stream);
+                const audio = audioBadgeLabel(stream, live);
                 return (
                   <article className="source-card" key={stream.url || index}>
                     <div className="source-main">
                       <div className="source-title-row"><strong>{clean(stream.sourceName || stream.source || stream.name || "Magyar forrás")}</strong><Badge tone="quality">{sourceQuality(stream)}</Badge></div>
                       <p>{clean(stream.name || stream.title || provider)}</p>
                       <div className="source-badges">
-                        {audio ? <Badge tone="audio"><Volume2 size={12} /> {audio}</Badge> : <Badge tone="audio"><Volume2 size={12} /> {live ? "Élő hang" : "Magyar forrás"}</Badge>}
+                        <Badge tone="audio"><Volume2 size={12} /> {audio}</Badge>
                         {hasSubtitle(stream) && <Badge tone="subtitle"><Subtitles size={12} /> Felirat</Badge>}
                         {provider === "mediaklikk" && <Badge tone="provider">MédiaKlikk</Badge>}
                         {provider === "onlinestream" && <Badge tone="provider">OnlineStream</Badge>}
