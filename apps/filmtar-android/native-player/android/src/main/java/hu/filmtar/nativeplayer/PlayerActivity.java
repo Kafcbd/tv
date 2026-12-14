@@ -18,6 +18,7 @@ import android.view.WindowManager;
 import android.widget.*;
 import androidx.media3.common.*;
 import androidx.media3.datasource.DefaultHttpDataSource;
+import androidx.media3.datasource.DefaultDataSource;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.exoplayer.hls.HlsMediaSource;
 import androidx.media3.exoplayer.source.ProgressiveMediaSource;
@@ -130,10 +131,11 @@ public class PlayerActivity extends Activity {
             while (keys.hasNext()) { String k = keys.next(); request.put(k, headers.optString(k)); }
             DefaultHttpDataSource.Factory http = new DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true)
                 .setConnectTimeoutMs(15000).setReadTimeoutMs(30000).setDefaultRequestProperties(request);
+            DefaultDataSource.Factory dataSources = new DefaultDataSource.Factory(this, http);
             MediaItem item = new MediaItem.Builder().setUri(Uri.parse(url)).setSubtitleConfigurations(subtitleConfigs()).build();
             boolean hls = type.equals("tv") || current.optBoolean("isLive", false) || url.toLowerCase(Locale.ROOT).contains("m3u8") || current.optString("type").contains("hls");
-            if (hls) player.setMediaSource(new HlsMediaSource.Factory(http).createMediaSource(item));
-            else player.setMediaSource(new ProgressiveMediaSource.Factory(http).createMediaSource(item));
+            if (hls) player.setMediaSource(new HlsMediaSource.Factory(dataSources).createMediaSource(item));
+            else player.setMediaSource(new ProgressiveMediaSource.Factory(dataSources).createMediaSource(item));
             player.prepare(); player.play(); status(current.optString("sourceName", current.optString("source", "Forrás " + (index + 1)))); hidePanel();
         } catch (Exception e) { nextSource("Forrásindítási hiba: " + e.getMessage()); }
     }
