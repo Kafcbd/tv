@@ -2,7 +2,7 @@ package hu.filmtar.nativeplayer;
 
 import android.content.Intent;
 import com.getcapacitor.Plugin;
-import com.getcapacitor.PluginCall;
+import com.getcapacitor.PluginCall;\nimport com.getcapacitor.JSObject;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import org.json.JSONArray;
@@ -33,7 +33,7 @@ public class NativePlayerPlugin extends Plugin {
             intent.putExtra("channels", call.getArray("channels") == null ? "[]" : call.getArray("channels").toString());
             intent.putExtra("subtitles", call.getArray("subtitles") == null ? "[]" : call.getArray("subtitles").toString());
             intent.putExtra("itemId", call.getString("itemId", ""));
-            intent.putExtra("currentEpisodeId", call.getString("currentEpisodeId", ""));
+            intent.putExtra("currentEpisodeId", call.getString("currentEpisodeId", ""));\n            intent.putExtra("resumePositionMs", call.getLong("resumePositionMs", 0L));
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             getContext().startActivity(intent);
             call.resolve();
