@@ -179,7 +179,7 @@ function App() {
     const matchesQuery = !query || clean(channel.name).toLocaleLowerCase("hu").includes(query.toLocaleLowerCase("hu"));
     return matchesCategory && matchesQuery;
   }), [liveChannels, liveCategory, query]);
-  const heroItems = useMemo(() => (catalogs.trendingMovies || []).filter(entry => entry?.background || entry?.poster).slice(0,7), [catalogs.trendingMovies]);\n  const heroItem = heroItems[heroIndex] || catalogs.trendingMovies?.[0] || null;\n  const popularSeries = useMemo(() => { const seen=new Set(); return (catalogs.popularSeries || []).filter(entry => { const id=entry?.id || entry?.name; if(!id || seen.has(id)) return false; seen.add(id); const genres=(entry.genres || []).join(" ").toLowerCase(); return !/animation|children|family|rajzfilm|gyerek/.test(genres); }); }, [catalogs.popularSeries]);\n  const visibleSources = useMemo(() => streams.filter(stream => {
+  const heroItems = useMemo(() => (catalogs.trendingMovies || []).filter(entry => entry?.background || entry?.poster).slice(0,7), [catalogs.trendingMovies]);\n  const heroItem = heroItems[heroIndex] || catalogs.trendingMovies?.[0] || null;\n  useEffect(() => { if(heroItems.length<2)return undefined; const timer=setInterval(()=>setHeroIndex(index=>(index+1)%heroItems.length),7000); return ()=>clearInterval(timer); }, [heroItems.length]);\n  const popularSeries = useMemo(() => { const seen=new Set(); return (catalogs.popularSeries || []).filter(entry => { const id=entry?.id || entry?.name; if(!id || seen.has(id)) return false; seen.add(id); const genres=(entry.genres || []).join(" ").toLowerCase(); return !/animation|children|family|rajzfilm|gyerek/.test(genres); }); }, [catalogs.popularSeries]);\n  const visibleSources = useMemo(() => streams.filter(stream => {
     if (sourceFilter === "all") return true;
     return providerFor(stream, live) === sourceFilter;
   }), [streams, sourceFilter]);
@@ -524,7 +524,7 @@ function App() {
 
       {tab === "home" && (
         <main className="home-view">
-          <section className="featured-hero hero-carousel" style={{ backgroundImage: "linear-gradient(0deg,#090a0e 0%,rgba(5,6,9,.25) 55%,rgba(5,6,9,.18) 100%),linear-gradient(90deg,rgba(5,6,9,.3),transparent 65%),url(" + imageFor(heroItem) + ")" }}>
+          <section className="featured-hero hero-carousel" style={{ backgroundImage: "linear-gradient(0deg,#090a0e 0%,rgba(5,6,9,.25) 55%,rgba(5,6,9,.18) 100%),linear-gradient(90deg,rgba(5,6,9,.3),transparent 65%),url(" + (heroItem?.background || imageFor(heroItem)) + ")" }}>
             <div className="hero-copy">
               <span className="eyebrow"><span className="red-dot" /> KIEMELT TARTALOM</span>
               <h1>{clean(heroItem?.name || "A következő kedvenced")}</h1>
