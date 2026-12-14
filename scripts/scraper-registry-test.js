@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { ALL_SCRAPERS, parseConfig } = require('../src/addon');
+const { getSourceRegistry } = require('../packages/filmtar-core');
 
 const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
 const vodBlock = html.match(/<div class="clean-list" id="sourcesGrid">([\s\S]*?)<\/div>/);
@@ -23,6 +24,10 @@ assert.deepEqual([...checkboxIds].sort(), expectedVodIds,
   'Configurator VOD checkboxes must cover every registered VOD scraper exactly once');
 assert.deepEqual([...declaredIds].sort(), expectedVodIds,
   'ALL_VOD_SOURCE_IDS must match the registered VOD scraper IDs exactly');
+assert.deepEqual(getSourceRegistry().map(source => source.id).sort(), expectedVodIds,
+  'Shared FilmTár core source selector must match all 18 backend VOD sources');
+assert.deepEqual(getSourceRegistry().find(source => source.id === 'filmi').types, ['movie']);
+assert.deepEqual(getSourceRegistry().find(source => source.id === 'mozigo24').types, ['movie']);
 assert.equal(new Set(checkboxIds).size, checkboxIds.length,
   'Configurator VOD source IDs must not contain duplicates');
 

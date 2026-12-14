@@ -1,0 +1,25 @@
+{
+  "name": "@filmtar/android",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 0.0.0.0",
+    "build": "vite build",
+    "preview": "vite preview --host 0.0.0.0",
+    "cap:sync": "cap sync android",
+    "android:debug": "npm run build && ([ -d android ] || cap add android) && cap sync android && cd android && ./gradlew --no-daemon assembleDebug"
+  },
+  "dependencies": {
+    "@capacitor/android": "9.2.0",
+    "@capacitor/core": "9.2.0",
+    "@filmtar/core": "file:../../packages/filmtar-core",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "9.2.0",
+    "@vitejs/plugin-react": "6.3.1",
+    "vite": "8.4.3"
+  }
+}

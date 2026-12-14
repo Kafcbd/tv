@@ -1,0 +1,18 @@
+'use strict';
+const assert=require('node:assert/strict');
+const {rankStreams,normalizeEmbedTitleForComparison}=require('../src/matching');
+const {scoreMatch}=require('../src/matching/score');
+const meta={type:'movie',hungarianTitle:'Mátrix',englishTitle:'The Matrix',year:1999};
+const page={title:'Mátrix 1999',year:1999,verified:true,verification:{pageLoaded:true,titleMatched:true}};
+const same='Mátrix 1999 (HD) www.hdmozi.hu';
+assert.equal(normalizeEmbedTitleForComparison(same),'Mátrix 1999');
+assert.equal(scoreMatch(meta,{title:normalizeEmbedTitleForComparison(same)}).titleScore,100);
+const good=rankStreams(meta,[{source:'dmdamedia',sourcePage:page,embed:{title:same},title:'Mátrix 1999\nDMDAMedia Videa • 720p',url:'https://example.test/matrix.mp4',height:720}])[0];
+assert.ok(good);
+assert.deepEqual(good.matchDetails.warnings,[]);
+const wrong='Eredet 2010 www.hdmozi.hu';
+assert.ok(scoreMatch(meta,{title:normalizeEmbedTitleForComparison(wrong)}).titleScore<65);
+const bad=rankStreams(meta,[{source:'dmdamedia',sourcePage:page,embed:{title:wrong},title:'Mátrix 1999\nDMDAMedia Videa • 720p',url:'https://example.test/matrix2.mp4',height:720}])[0];
+assert.ok(bad);
+assert.match(bad.matchDetails.warnings.join(' '),/Videócím eltér/);
+console.log('Embed title normalization tests passed: suffixes ignored, real mismatches still warn.');

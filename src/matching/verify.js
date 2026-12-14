@@ -1,5 +1,15 @@
 'use strict';
 const { extractEpisodeData, isTechnicalTitle } = require('./candidate');
+function normalizeEmbedTitleForComparison(value) {
+  return String(value || '')
+    .replace(/\b(?:https?:\/\/)?(?:www\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:hu|com|net|org|io|tv|to|ru|me|cc|info|biz|xyz|site|online)\b/gi, ' ')
+    .replace(/\b(?:filmvilág2|filmvilag2|dmdamedia|jobbmintatv|hdmozi|filminvázió|filminvazio|sorozat\.cc|sorozatok\.net|videakid|filmezek)\b/gi, ' ')
+    .replace(/\b(?:2160p|1440p|1080p|720p|576p|540p|480p|360p|240p|4k|8k|uhd|fhd|hd|bluray|blu-ray|brrip|webrip|web-dl|hdtv|dvdrip|x264|x265|h\.?264|h\.?265|hevc|avc|10bit|8bit|aac\d*(?:\.\d+)?|dts|ddp\d*(?:\.\d+)?)\b/gi, ' ')
+    .replace(/\b\d+(?:\.\d+)?\s*-\s*$/, ' ')
+    .replace(/[()\[\]]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
 function verifySourcePage(page, requested) {
   if (!page || page.verified !== true) return { accepted: false, reason: 'source-page-unverified', warnings: [] };
   const proof = page.verification || {};
@@ -44,4 +54,4 @@ function verifyCandidate(candidate, titleScore, embedTitleScore = titleScore) {
   }
   return verifyEmbed(candidate.embed, candidate.requested, titleScore);
 }
-module.exports = { verifyCandidate, verifySourcePage, verifyEmbed };
+module.exports = { verifyCandidate, verifySourcePage, verifyEmbed, normalizeEmbedTitleForComparison };

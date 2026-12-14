@@ -21,6 +21,10 @@ function shouldWarnCommunityUpload(stream = {}) {
   if (warnings.some(value => /c[ií]m.{0,30}elt[eé]r|elt[eé]r.{0,30}c[ií]m|mismatch|contradict/i.test(String(value)))) return true;
   if (stream.yearVerified === false) return true;
 
+  // Trust the central matcher after it has verified source-page provenance.
+  if (details.titleSource === 'sourcePage') return false;
+  if (details.titleSource && details.titleSource !== 'sourcePage') return true;
+
   const page = stream.sourcePage || stream.page;
   if (!page || page.verified !== true) return true;
 

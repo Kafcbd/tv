@@ -1,0 +1,22 @@
+{
+  "name": "@filmtar/core",
+  "version": "1.0.0",
+  "description": "Shared dependency-free FilmTár matching and source selection core.",
+  "type": "module",
+  "main": "./src/index.cjs",
+  "module": "./src/index.js",
+  "exports": {
+    ".": {
+      "import": "./src/index.js",
+      "require": "./src/index.cjs"
+    },
+    "./matching": {
+      "import": "./src/matching/index.js",
+      "require": "./src/matching/index.cjs"
+    }
+  },
+  "sideEffects": false,
+  "engines": {
+    "node": ">=18"
+  }
+}

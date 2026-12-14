@@ -1,0 +1,72 @@
+name: FilmTár Android debug APK
+
+on:
+  push:
+    paths:
+      - 'apps/filmtar-android/**'
+      - 'packages/filmtar-core/**'
+      - '.github/workflows/android-apk.yml'
+  pull_request:
+    paths:
+      - 'apps/filmtar-android/**'
+      - 'packages/filmtar-core/**'
+      - '.github/workflows/android-apk.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-debug-apk:
+    name: Build installable debug APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22
+
+      - name: Set up Java
+        uses: actions/setup-java@dded0888837ed1f317902acf8a20df0ad188d165
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Install Android SDK packages
+        run: |
+          yes | sdkmanager --licenses >/dev/null
+          sdkmanager --install "platform-tools" "platforms;android-37.0" "build-tools;37.0.0"
+
+      - name: Install JavaScript dependencies
+        working-directory: apps/filmtar-android
+        run: npm install --no-audit --no-fund
+
+      - name: Build web application
+        working-directory: apps/filmtar-android
+        run: npm run build
+
+      - name: Add Capacitor Android platform
+        working-directory: apps/filmtar-android
+        run: npx cap add android
+
+      - name: Sync Capacitor Android project
+        working-directory: apps/filmtar-android
+        run: npx cap sync android
+
+      - name: Assemble debug APK
+        working-directory: apps/filmtar-android/android
+        run: ./gradlew --no-daemon assembleDebug
+
+      - name: Upload debug APK
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: filmtar-android-debug-apk
+          path: apps/filmtar-android/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14

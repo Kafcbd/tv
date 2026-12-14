@@ -1,6 +1,6 @@
 'use strict';
 const { normalizeCandidate } = require('./candidate');
-const { verifyCandidate } = require('./verify');
+const { verifyCandidate, normalizeEmbedTitleForComparison } = require('./verify');
 const { scoreMatch } = require('./score');
 const { formatStreamTitle } = require('../formatters/stream-title');
 
@@ -23,7 +23,7 @@ function processCandidates(meta, streams, options = {}) {
   return streams.map((raw, index) => {
     const candidate = normalizeCandidate(meta, raw);
     const score = scoreCandidate(meta, candidate);
-    const embedScore = scoreMatch(meta, { title: candidate.embed && candidate.embed.title });
+    const embedScore = scoreMatch(meta, { title: normalizeEmbedTitleForComparison(candidate.embed && candidate.embed.title) });
     const verification = verifyCandidate(candidate, score.titleScore, embedScore.titleScore);
     return { raw, candidate, score, verification, index };
   }).filter(item => item.verification.accepted && item.score.score >= minScore)
@@ -53,4 +53,4 @@ function rankStreams(meta, streams, options = {}) {
   return processCandidates(meta, streams, options);
 }
 
-module.exports = { rankStreams, processCandidates, scoreCandidate };
+module.exports = { rankStreams, processCandidates, scoreCandidate, normalizeEmbedTitleForComparison };

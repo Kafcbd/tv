@@ -649,6 +649,7 @@ async function getStreams(type, rawId, config = {}) {
       'vidoza.', 'speedfiles.', 'supervideo.'
     ];
 
+    const USER_UPLOAD_SOURCES = new Set(['videa', 'indavideo', 'videakid', 'onlinefilmek', 'filmvilag2', 'dmdamedia']);
     for (const s of allStreams) {
       if (!s || !s.url) continue;
       const streamKey = [
@@ -694,19 +695,14 @@ async function getStreams(type, rawId, config = {}) {
       // Only accepted streams reserve their source/URL/resolution key.
       seenStreamKeys.add(streamKey);
 
-      const USER_UPLOAD_SOURCES = new Set(['videa', 'indavideo', 'videakid', 'onlinefilmek', 'filmvilag2', 'dmdamedia']);
       const cleanName = String(s.name || '').replace(/\s*\[⚠️\s*Év\?\]/g, '').trim();
       const cleanTitle = String(s.title || '').replace(/\s*•\s*⚠️\s*Évszám nincs a címben/g, '').trim();
 
       if (s.yearVerified === false) {
         s.name = `${cleanName} ⚠️ [Lehet nem jó a videó!]`;
         s.title = `${cleanTitle}\n⚠️ FIGYELEM: Lehet, hogy nem a jó videó (nem ellenőrzött évszám/feltöltés)!`;
-      } else if (USER_UPLOAD_SOURCES.has(s.source) && shouldWarnCommunityUpload(s)) {
-        s.name = cleanName;
-        if (!cleanTitle.includes('FIGYELEM') && !cleanTitle.includes('lehet, hogy nem a jó videó')) {
-          s.title = `${cleanTitle}\n⚠️ Közösségi feltöltés – lehet, hogy nem a jó videó`;
-        }
       } else if (USER_UPLOAD_SOURCES.has(s.source)) {
+        // Apply generic community warnings only after central source-page verification.
         s.name = cleanName;
         s.title = cleanTitle;
       }
@@ -724,6 +720,18 @@ async function getStreams(type, rawId, config = {}) {
       minScore: 65,
       showScore: true
     });
+
+    // A verified sourcePage with no explicit mismatch is trusted.
+    for (const stream of rankedStreams) {
+      if (!USER_UPLOAD_SOURCES.has(stream.source) || stream.yearVerified === false) continue;
+      if (!shouldWarnCommunityUpload(stream)) continue;
+      const specificWarnings = stream.matchDetails?.warnings;
+      if (Array.isArray(specificWarnings) && specificWarnings.length > 0) continue;
+      const title = String(stream.title || '');
+      if (!/⚠️|FIGYELEM|Közösségi feltöltés/i.test(title)) {
+        stream.title = title + '\n⚠️ Közösségi feltöltés – lehet, hogy nem a jó videó';
+      }
+    }
 
     rankedStreams.sort((a, b) => {
       const scoreDiff = (b.matchScore || 0) - (a.matchScore || 0);
