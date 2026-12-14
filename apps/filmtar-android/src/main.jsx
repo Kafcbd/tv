@@ -211,10 +211,21 @@ function App() {
 
   useEffect(() => {
     if (!native) return undefined;
+    const refreshProgress = () => {
+      if (typeof NativePlayer.getLastPlayback !== "function") return;
+      NativePlayer.getLastPlayback().then(result => {
+        if (!result?.entry) return;
+        const saved=JSON.parse(result.entry);
+        if (!saved?.id || !saved?.name) return;
+        const resumeItem={id:saved.id,name:saved.name,poster:saved.poster,background:saved.background,description:saved.description,type:saved.type,imdb_id:saved.imdb_id};
+        setContinueWatching(previous=>[{id:saved.id,item:resumeItem,positionMs:Number(saved.positionMs)||0,progress:Number(saved.progress)||0,remaining:Number(saved.remaining)||0},...previous.filter(entry=>entry.id!==saved.id)].slice(0,12));
+      }).catch(()=>{});
+    };
     const restoreWebScreen = () => {
       setTab(isLiveItem(item) ? "live" : "detail");
       setPlayer(null);
       setPlayerError("");
+      refreshProgress();
     };
     window.addEventListener("focus", restoreWebScreen);
     document.addEventListener("resume", restoreWebScreen);
