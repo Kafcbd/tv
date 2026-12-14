@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 import { rankFallbackSources } from "@filmtar/core";
 import { Capacitor } from "@capacitor/core";
 import { StatusBar, Style as StatusBarStyle } from "@capacitor/status-bar";
-import { VideoPlayer } from "@capgo/capacitor-video-player";
+import { NativePlayer } from "@filmtar/native-player";
 import { ExternalPlayer } from "@filmtar/native-player";
 import {
   AlertTriangle, ArrowLeft, CalendarDays, Check, ChevronDown, ChevronRight,
@@ -27,7 +27,6 @@ const MEDIAKLIKK_IDS = [
   "mediaklikk-live-dunaworld"
 ];
 const FALLBACK_POSTER = "https://images.metahub.space/poster/medium/tt0133093/img";
-const NATIVE_PLAYER_ID = "filmtar-native-fullscreen";
 
 const clean = value => String(value || "").replace(/<[^>]*>/g, "").trim();
 const isLiveItem = item => Boolean(item && (
@@ -340,7 +339,6 @@ function App() {
       setPlayerError("A további források sem indultak el. Válassz másik forrást a listából.");
       return;
     }
-    if (native) await VideoPlayer.exitPlayer().catch(() => {});
     setCurrentIndex(nextIndex);
     setPlayer(queue[nextIndex]);
     setPlayerError("Az előző forrás nem indult el; próbálom a következőt.");
@@ -362,7 +360,6 @@ function App() {
         setPlayerError("A forrás nem indult el, és nincs több kipróbálható forrás.");
         return;
       }
-      if (native) await VideoPlayer.exitPlayer().catch(() => {});
       if (!cancelled) {
         setCurrentIndex(nextIndex);
         setPlayer(queue[nextIndex]);
@@ -372,33 +369,30 @@ function App() {
     if (native) {
       (async () => {
         try {
-          const result = await VideoPlayer.initPlayer({
-            playerId: NATIVE_PLAYER_ID,
-            mode: "fullscreen",
+          const nativeSources = queue.map(stream => ({
+            ...stream,
+            url: resolveStreamUrl(stream.url),
+            headers: requestHeaders(stream),
+            isLive: live
+          }));
+          const streamSubtitles = (player.subtitles || player.behaviorHints?.subtitles || [])
+            .filter(subtitle => subtitle && (subtitle.url || subtitle.uri))
+            .map(subtitle => ({ ...subtitle, url: subtitle.url || subtitle.uri, lang: subtitle.lang || subtitle.language || "und" }));
+          await NativePlayer.open({
             url: player.url,
             title,
-            smallTitle: player.sourceName || player.source || "FilmTár élő közvetítés",
-            artwork: imageFor(meta || item),
-            headers,
-            showControls: true,
-            displayMode: "landscape",
-            pipEnabled: true,
-            bkmodeEnabled: false,
-            chromecast: false,
-            accentColor: "#E50914"
+            apiBase: API_BASE,
+            imdbId: String(meta?.imdb_id || meta?.imdbId || item?.imdb_id || item?.id || "").match(/tt\\d+/)?.[0] || "",
+            mediaType: live ? "tv" : (item?.type || "movie"),
+            sourceIndex: currentIndex,
+            sources: nativeSources,
+            episodes: episodes,
+            channels: liveChannels,
+            subtitles: streamSubtitles,
+            itemId: item?.id || "",
+            currentEpisodeId: episode?.id || ""
           });
-          if (cancelled) return;
-          if (!result?.result) throw new Error(result?.message || "A natív ExoPlayer nem tudta megnyitni a streamet.");
-          const deadline = Date.now() + 12000;
-          while (!cancelled && Date.now() < deadline) {
-            const state = await VideoPlayer.isPlaying({ playerId: NATIVE_PLAYER_ID }).catch(() => null);
-            if (state?.result && state.value === true) {
-              setPlayerError("");
-              return;
-            }
-            await delay(450);
-          }
-          if (!cancelled) await failover("A natív lejátszó 12 másodpercen belül nem kezdte el a lejátszást.");
+          if (!cancelled) setPlayerError("");
         } catch (failure) {
           if (!cancelled) await failover("Natív ExoPlayer-hiba: " + failure.message);
         }
@@ -455,10 +449,9 @@ function App() {
       video.removeAttribute("src");
       video.load();
     };
-  }, [tab, player, currentIndex, queue, native, meta, item]);
+  }, [tab, player, currentIndex, queue, native, meta, item, live, episodes, liveChannels, episode]);
 
   const closePlayer = async () => {
-    if (native) await VideoPlayer.exitPlayer().catch(() => {});
     setTab(isLiveItem(item) ? "live" : "detail");
     setPlayer(null);
     setPlayerError("");
