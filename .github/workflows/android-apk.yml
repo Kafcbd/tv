@@ -66,9 +66,25 @@ jobs:
         working-directory: apps/filmtar-android
         run: npx cap sync android
 
-      - name: Configure Android manifest
+      - name: Copy and verify packaged WebView assets
         working-directory: apps/filmtar-android
-        run: npm run android:configure-manifest
+        shell: bash
+        run: |
+          npx cap copy android
+          WEB_ASSETS="android/app/src/main/assets/public"
+          test -s "$WEB_ASSETS/index.html"
+          test -d "$WEB_ASSETS/assets"
+          find "$WEB_ASSETS/assets" -maxdepth 1 -type f -name '*.js' -size +0c | grep -q .
+          grep -q 'FilmTár betöltése' "$WEB_ASSETS/index.html"
+          echo "Verified packaged index.html and non-empty Vite JavaScript bundles."
+          MAIN_ACTIVITY="$(find android/app/src/main/java -name 'MainActivity.java' -print -quit)"
+          test -n "$MAIN_ACTIVITY"
+          grep -q 'BridgeActivity' "$MAIN_ACTIVITY"
+          if grep -q 'setContentView' "$MAIN_ACTIVITY"; then
+            echo "Unexpected custom native content view could cover the WebView: $MAIN_ACTIVITY"
+            exit 1
+          fi
+          echo "Verified standard Capacitor BridgeActivity without an overriding native content view."
 
       - name: Assemble debug APK
         working-directory: apps/filmtar-android/android
