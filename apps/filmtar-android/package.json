@@ -14,7 +14,9 @@
   "dependencies": {
     "@capacitor/android": "9.2.0",
     "@capacitor/core": "9.2.0",
+    "@capgo/capacitor-video-player": "9.0.2",
     "@filmtar/core": "file:../../packages/filmtar-core",
+    "@filmtar/native-player": "file:./native-player",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },
