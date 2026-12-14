@@ -193,7 +193,9 @@ public class PlayerActivity extends Activity {
     private void nextEpisode() {
         JSONArray list=type.equals("tv")?channels:episodes;
         if(list.length()==0){showEpisodes();return;}
-        JSONObject next=list.optJSONObject(0);
+        int current=-1;
+        for(int i=0;i<list.length();i++){JSONObject entry=list.optJSONObject(i);if(entry!=null&&entry.optString("id").equals(currentEpisodeId)){current=i;break;}}
+        JSONObject next=list.optJSONObject(current<0?0:Math.min(current+1,list.length()-1));
         if(next!=null) fetchStreams(type.equals("tv")?"tv":"series",next.optString("id"),next.optString("title",next.optString("name",title)));
     }
 
