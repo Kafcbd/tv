@@ -1,6 +1,6 @@
 {
   "name": "@filmtar/android",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -14,9 +14,11 @@
   "dependencies": {
     "@capacitor/android": "9.2.0",
     "@capacitor/core": "9.2.0",
+    "@capacitor/status-bar": "9.0.2",
     "@capgo/capacitor-video-player": "9.0.2",
     "@filmtar/core": "file:../../packages/filmtar-core",
     "@filmtar/native-player": "file:./native-player",
+    "lucide-react": "^0.468.0",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },
