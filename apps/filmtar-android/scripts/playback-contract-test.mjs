@@ -47,6 +47,13 @@ assert.match(player, /onScroll/);
 assert.match(player, /showSeekFeedback/);
 assert.match(player, /adjustBrightness/);
 assert.match(player, /adjustVolume/);
+assert.match(player, /gestureHudFill/);
+assert.match(player, /onWindowFocusChanged/);
+assert.match(player, /controlsRow\.addView\(extraActions/);
+assert.doesNotMatch(player, /\(\(TextView\)top\.getChildAt\(0\)\)/);
+assert.match(player, /rebuildCurrentMedia/);
+assert.match(player, /currentEpisodeId=id/);
+
 assert.match(player, /private void showAudioTracks\(\)\{try\{/);
 assert.match(player, /Alapértelmezett hangsáv/);
 assert.doesNotMatch(player, /TrackSelectionDialogBuilder/);
