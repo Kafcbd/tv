@@ -4,12 +4,12 @@ const path = require('node:path');
 const { ALL_SCRAPERS, parseConfig } = require('../src/addon');
 
 const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
-const vodBlock = html.match(/<div class="clean-list" id="sourcesGrid">([\\s\\S]*?)<\\/div>/);
+const vodBlock = html.match(/<div class="clean-list" id="sourcesGrid">([\s\S]*?)<\/div>/);
 assert.ok(vodBlock, 'Configurator VOD source grid must exist');
 
 const checkboxIds = [...vodBlock[1].matchAll(/<input[^>]*type="checkbox"[^>]*value="([^"]+)"/g)]
   .map(match => match[1]);
-const declaredIdsBlock = html.match(/const ALL_VOD_SOURCE_IDS = \\[([\\s\\S]*?)\\];/);
+const declaredIdsBlock = html.match(/const ALL_VOD_SOURCE_IDS = \[([\s\S]*?)\];/);
 assert.ok(declaredIdsBlock, 'ALL_VOD_SOURCE_IDS must exist');
 const declaredIds = [...declaredIdsBlock[1].matchAll(/'([^']+)'/g)].map(match => match[1]);
 
