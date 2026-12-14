@@ -20,8 +20,8 @@ assert.match(main, /ExternalPlayer\.open\(\{ url: player\.url,[\s\S]*?headers \}
 assert.match(main, /from "lucide-react"/, "navigation and controls must use Lucide SVG icons");
 assert.match(main, /from "@capacitor\/status-bar"/, "native status bar must be configured");
 assert.doesNotMatch(main, /<video ref=\{videoRef\} controls autoPlay playsInline \/>[\s\S]*?native-player-stage/, "native and web player views must remain distinct");
-assert.match(css, /env\(safe-area-inset-top/, "top safe-area padding must be applied");
-assert.match(css, /env\(safe-area-inset-bottom/, "bottom safe-area padding must be applied");
+assert.match(css, /max\(env\(safe-area-inset-top,0px\),24px\)/, "top safe-area padding must cover Android 16 edge-to-edge devices");
+assert.match(css, /max\(env\(safe-area-inset-bottom,0px\),12px\)/, "bottom safe-area padding must include the gesture inset");
 assert.equal(pkg.dependencies["@capgo/capacitor-video-player"], "9.0.2");
 assert.equal(pkg.dependencies["@capacitor/status-bar"], "9.0.2");
 assert.equal(pkg.dependencies["lucide-react"], "^0.468.0");
