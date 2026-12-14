@@ -50,6 +50,10 @@ jobs:
         working-directory: apps/filmtar-android
         run: npm install --no-audit --no-fund
 
+      - name: Run native playback contract checks
+        working-directory: apps/filmtar-android
+        run: npm run test:playback
+
       - name: Build web application
         working-directory: apps/filmtar-android
         run: npm run build
@@ -64,7 +68,21 @@ jobs:
 
       - name: Assemble debug APK
         working-directory: apps/filmtar-android/android
-        run: ./gradlew --no-daemon assembleDebug
+        shell: bash
+        run: |
+          for attempt in 1 2 3; do
+            set +e
+            ./gradlew --no-daemon assembleDebug 2>&1 | tee /tmp/filmtar-gradle-build.log
+            status=${PIPESTATUS[0]}
+            set -e
+            if [ "$status" -eq 0 ]; then exit 0; fi
+            if ! grep -Eq '429|Too Many Requests|Could not GET' /tmp/filmtar-gradle-build.log || [ "$attempt" -eq 3 ]; then
+              exit "$status"
+            fi
+            echo "Maven Central rate limit detected; retrying Gradle dependency resolution in 20 seconds (attempt $((attempt + 1))/3)."
+            sleep 20
+          done
+          exit 1
 
       - name: Upload debug APK
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
