@@ -28,6 +28,8 @@ public class NativePlayerPlugin extends Plugin {
             intent.putExtra("episodes", call.getArray("episodes") == null ? "[]" : call.getArray("episodes").toString());
             intent.putExtra("channels", call.getArray("channels") == null ? "[]" : call.getArray("channels").toString());
             intent.putExtra("subtitles", call.getArray("subtitles") == null ? "[]" : call.getArray("subtitles").toString());
+            intent.putExtra("itemId", call.getString("itemId", ""));
+            intent.putExtra("currentEpisodeId", call.getString("currentEpisodeId", ""));
             getActivity().startActivity(intent);
             call.resolve();
         } catch (Exception error) {
