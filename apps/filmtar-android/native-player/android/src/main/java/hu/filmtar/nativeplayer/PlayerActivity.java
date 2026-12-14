@@ -58,7 +58,7 @@ public class PlayerActivity extends Activity {
     private int sourceIndex = 0, resize = AspectRatioFrameLayout.RESIZE_MODE_FIT;
     private float subtitleScale = 1.0f;
     private boolean subtitleBackground = true;
-    private String currentEpisodeId = "";
+    private String currentEpisodeId = "", itemId = "";\n    private long resumePositionMs = 0, lastProgressSaveMs = 0;
     private boolean locked = false, dragging = false;
     private long subtitleOffsetMs = 0;
     private int selectedSubtitleIndex = -1;
@@ -77,7 +77,7 @@ public class PlayerActivity extends Activity {
         imdb = i.getStringExtra("imdbId") == null ? "" : i.getStringExtra("imdbId");
         type = i.getStringExtra("mediaType") == null ? "movie" : i.getStringExtra("mediaType");
         posterUrl=i.getStringExtra("posterUrl")==null?"":i.getStringExtra("posterUrl"); overview=i.getStringExtra("overview")==null?"":i.getStringExtra("overview"); episodeTitle=i.getStringExtra("episodeTitle")==null?"":i.getStringExtra("episodeTitle"); seasonEpisode=i.getStringExtra("seasonEpisode")==null?"":i.getStringExtra("seasonEpisode");
-        sourceIndex = i.getIntExtra("sourceIndex", 0); currentEpisodeId = i.getStringExtra("currentEpisodeId") == null ? "" : i.getStringExtra("currentEpisodeId");
+        sourceIndex = i.getIntExtra("sourceIndex", 0); itemId=i.getStringExtra("itemId")==null?"":i.getStringExtra("itemId"); resumePositionMs=i.getLongExtra("resumePositionMs",0); currentEpisodeId = i.getStringExtra("currentEpisodeId") == null ? "" : i.getStringExtra("currentEpisodeId");
         if (currentEpisodeId.isEmpty() && type.equals("tv")) currentEpisodeId = i.getStringExtra("itemId") == null ? "" : i.getStringExtra("itemId");
         sources = arr(i.getStringExtra("sources")); episodes = arr(i.getStringExtra("episodes"));
         channels = arr(i.getStringExtra("channels")); subtitles = arr(i.getStringExtra("subtitles")); subtitleOriginals = subtitles;
@@ -86,7 +86,7 @@ public class PlayerActivity extends Activity {
         view.setPlayer(player);
         player.addListener(new Player.Listener() {
             @Override public void onIsPlayingChanged(boolean isPlaying){updatePlayIcon(); if(!isPlaying&&player!=null&&player.getPlaybackState()==Player.STATE_READY)infoBlock.setVisibility(View.VISIBLE);}
-            @Override public void onPlaybackStateChanged(int state){if(state==Player.STATE_READY&&loading!=null)loading.setVisibility(View.GONE);}
+            @Override public void onPlaybackStateChanged(int state){if(state==Player.STATE_READY&&loading!=null){loading.setVisibility(View.GONE);if(resumePositionMs>0){player.seekTo(resumePositionMs);resumePositionMs=0;}}}
             @Override public void onPlayerError(PlaybackException error) { nextSource("Lejátszási hiba: " + error.getErrorCodeName()); }
         });
         if (sources.length() > 0) playSource(Math.min(sourceIndex, sources.length() - 1));
@@ -159,7 +159,8 @@ public class PlayerActivity extends Activity {
     private TextView pill(String label,boolean active){TextView t=text(label,13);t.setGravity(Gravity.CENTER);t.setPadding(dp(12),dp(9),dp(12),dp(9));t.setBackground(round(active?Color.WHITE:0xFF292A30,dp(30)));t.setTextColor(active?Color.BLACK:Color.WHITE);return t;}
     private void seekBy(long delta){if(player!=null&&!player.isCurrentMediaItemLive())player.seekTo(Math.max(0,player.getCurrentPosition()+delta));}
     private String format(long ms){long sec=Math.max(0,ms/1000);return String.format(Locale.ROOT,"%02d:%02d",sec/60,sec%60);}
-    private void updateTimeline(){if(player!=null&&clock!=null){long d=player.getDuration(),p=player.getCurrentPosition();if(!seeking&&!player.isCurrentMediaItemLive()&&d>0)seekBar.setProgress((int)(p*1000/d));clock.setText(format(p)+" / "+(d>0?format(d):"--:--"));liveBadge.setVisibility(player.isCurrentMediaItemLive()?View.VISIBLE:View.GONE);if(loading!=null&&player.getPlaybackState()==Player.STATE_READY)loading.setVisibility(View.GONE);}}
+    private void updateTimeline(){if(player!=null&&clock!=null){long d=player.getDuration(),p=player.getCurrentPosition();if(System.currentTimeMillis()-lastProgressSaveMs>5000){persistProgress();lastProgressSaveMs=System.currentTimeMillis();}if(!seeking&&!player.isCurrentMediaItemLive()&&d>0)seekBar.setProgress((int)(p*1000/d));clock.setText(format(p)+" / "+(d>0?format(d):"--:--"));liveBadge.setVisibility(player.isCurrentMediaItemLive()?View.VISIBLE:View.GONE);if(loading!=null&&player.getPlaybackState()==Player.STATE_READY)loading.setVisibility(View.GONE);}}
+    private void persistProgress(){try{if(player==null||player.isCurrentMediaItemLive())return;long position=player.getCurrentPosition(),duration=player.getDuration();android.content.SharedPreferences prefs=getSharedPreferences("filmtar_playback",MODE_PRIVATE);if(duration>0&&position>=20000&&position<duration-45000){JSONObject entry=new JSONObject();entry.put("id",itemId.isEmpty()?imdb:itemId);entry.put("name",title);entry.put("poster",posterUrl);entry.put("background",posterUrl);entry.put("description",overview);entry.put("type",type);entry.put("imdb_id",imdb);entry.put("positionMs",position);entry.put("durationMs",duration);entry.put("progress",Math.max(1,Math.min(99,Math.round(position*100f/duration))));entry.put("remaining",Math.max(1,Math.round((duration-position)/60000f)));entry.put("seasonEpisode",seasonEpisode);entry.put("episodeTitle",episodeTitle);prefs.edit().putString("last",entry.toString()).apply();}else if(duration>0&&position>=duration-45000)prefs.edit().remove("last").apply();}catch(Exception ignored){}}
     private void updatePlayIcon(){if(centerControls!=null){LinearLayout row=(LinearLayout)centerControls.getChildAt(0);if(row!=null&&row.getChildCount()>1)((ImageButton)row.getChildAt(1)).setImageResource(player!=null&&player.isPlaying()?R.drawable.ic_pause:R.drawable.ic_play);}}
 
     private void playSource(int index) {
@@ -323,4 +324,6 @@ public class PlayerActivity extends Activity {
     private android.graphics.drawable.GradientDrawable drawerBackground(){android.graphics.drawable.GradientDrawable d=new android.graphics.drawable.GradientDrawable();d.setColor(0xF21A1B20);d.setCornerRadii(new float[]{dp(24),dp(24),dp(8),dp(8),dp(8),dp(8),dp(24),dp(24)});return d;}\n    private void hidePanel(){if(panel!=null){root.removeView(panel);panel=null;}}
     @Override public void onBackPressed(){if(panel!=null)hidePanel();else if(expanded)expanded=false;else finish();}
     @Override protected void onDestroy(){if(player!=null){player.release();player=null;}ui.removeCallbacks(hideControls);ui.removeCallbacks(ticker);io.shutdownNow();getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);super.onDestroy();}
+    @Override protected void onDestroy(){ui.removeCallbacks(ticker);ui.removeCallbacks(hideControls);persistProgress();if(player!=null){player.release();player=null;}io.shutdownNow();super.onDestroy();}
+
 }
