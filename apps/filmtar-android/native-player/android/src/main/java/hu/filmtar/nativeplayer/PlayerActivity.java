@@ -303,7 +303,14 @@ public class PlayerActivity extends Activity {
     private void cycleResize(){resize=resize==AspectRatioFrameLayout.RESIZE_MODE_FIT?AspectRatioFrameLayout.RESIZE_MODE_FILL:resize==AspectRatioFrameLayout.RESIZE_MODE_FILL?AspectRatioFrameLayout.RESIZE_MODE_ZOOM:AspectRatioFrameLayout.RESIZE_MODE_FIT;view.setResizeMode(resize);status(resize==0?"Illesztés":resize==1?"Kitöltés":"Nagyítás");}
     private void speed(){String[] names={"0,75×","1,0×","1,25×","1,5×","1,75×","2,0×"};float[] values={.75f,1f,1.25f,1.5f,1.75f,2f};new AlertDialog.Builder(this).setTitle("Sebesség").setItems(names,(d,w)->player.setPlaybackSpeed(values[w])).show();}
     private void toggleLock(){locked=!locked;top.setVisibility(locked?View.GONE:View.VISIBLE);bottom.setVisibility(locked?View.GONE:View.VISIBLE);if(locked){ui.removeCallbacks(hideControls);view.hideController();}else{view.showController();revealControls();}status(locked?"Lejátszó zárolva":"Lejátszó feloldva");}
+    private void revealControls(){
+        if(top==null||bottom==null||locked)return;
+        top.setVisibility(View.VISIBLE);bottom.setVisibility(View.VISIBLE);
+        ui.removeCallbacks(hideControls);ui.postDelayed(hideControls,5000);
+    }
+
     private boolean gesture(MotionEvent e){
+        if(e.getAction()==MotionEvent.ACTION_DOWN)revealControls();
         if(locked){if(e.getAction()==MotionEvent.ACTION_UP){locked=false;top.setVisibility(View.VISIBLE);bottom.setVisibility(View.VISIBLE);view.showController();}return true;}
         gestures.onTouchEvent(e);
         if(e.getAction()==MotionEvent.ACTION_DOWN){downX=e.getX();downY=e.getY();dragging=false;startBrightness=getWindow().getAttributes().screenBrightness;AudioManager a=(AudioManager)getSystemService(Context.AUDIO_SERVICE);startVolume=a.getStreamVolume(AudioManager.STREAM_MUSIC);return false;}
