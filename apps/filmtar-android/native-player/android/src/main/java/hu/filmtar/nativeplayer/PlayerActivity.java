@@ -141,6 +141,7 @@ public class PlayerActivity extends Activity {
     }
 
 
+    private void loadImage(ImageView target,String url){if(url==null||!url.startsWith("http"))return;io.execute(()->{try{java.net.HttpURLConnection c=(java.net.HttpURLConnection)new java.net.URL(url).openConnection();c.setConnectTimeout(5000);c.setReadTimeout(7000);android.graphics.Bitmap bm=android.graphics.BitmapFactory.decodeStream(c.getInputStream());ui.post(()->{if(bm!=null)target.setImageBitmap(bm);});}catch(Exception ignored){}});}
     private void enterImmersive(){getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);WindowInsetsControllerCompat c=new WindowInsetsControllerCompat(getWindow(),getWindow().getDecorView());c.hide(WindowInsetsCompat.Type.statusBars()|WindowInsetsCompat.Type.navigationBars());c.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);}
     private Button iconButton(String glyph,View.OnClickListener action,int size){Button b=new Button(this);b.setText(glyph);b.setTextColor(Color.WHITE);b.setTextSize(size>60?30:20);b.setAllCaps(false);b.setBackgroundColor(Color.TRANSPARENT);b.setMinWidth(dp(size));b.setMinimumWidth(dp(size));b.setMinHeight(dp(size));b.setPadding(dp(4),dp(2),dp(4),dp(2));b.setOnClickListener(action);return b;}
     private android.graphics.drawable.GradientDrawable round(int color,int radius){android.graphics.drawable.GradientDrawable d=new android.graphics.drawable.GradientDrawable();d.setColor(color);d.setCornerRadius(radius);return d;}
@@ -166,7 +167,7 @@ public class PlayerActivity extends Activity {
             boolean hls = type.equals("tv") || current.optBoolean("isLive", false) || url.toLowerCase(Locale.ROOT).contains("m3u8") || current.optString("type").contains("hls");
             if (hls) player.setMediaSource(new HlsMediaSource.Factory(dataSources).createMediaSource(item));
             else player.setMediaSource(new ProgressiveMediaSource.Factory(dataSources).createMediaSource(item));
-            player.prepare(); player.play(); if(loading!=null)loading.setVisibility(View.GONE); status(current.optString("sourceName", current.optString("source", "Forrás " + (index + 1)))); hidePanel();
+            player.prepare(); player.play(); status(current.optString("sourceName", current.optString("source", "Forrás " + (index + 1)))); hidePanel();
         } catch (Exception e) { nextSource("Forrásindítási hiba: " + e.getMessage()); }
     }
 
@@ -190,11 +191,22 @@ public class PlayerActivity extends Activity {
 
     private void showSources() { showList("Források", sources, (entry, index) -> playSource(index), true); }
     private void showEpisodes() {
-        JSONArray list = type.equals("tv") ? channels : episodes;
-        showList(type.equals("tv") ? "Élő csatornák" : "Epizódok", list, (entry, index) -> {
-            String id = entry.optString("id", ""); if (id.isEmpty()) return;
-            fetchStreams(type.equals("tv") ? "tv" : "series", id, entry.optString("name", entry.optString("title", title)));
-        }, false);
+        JSONArray data=type.equals("tv")?channels:episodes; hidePanel();
+        panel=new LinearLayout(this);panel.setOrientation(LinearLayout.VERTICAL);panel.setPadding(dp(18),dp(18),dp(18),dp(18));panel.setBackgroundColor(0xF21A1B20);
+        LinearLayout head=new LinearLayout(this);head.setGravity(Gravity.CENTER_VERTICAL);TextView h=text(type.equals("tv")?"Csatornák":"Epizódok",22);h.setTypeface(null,1);head.addView(h,new LinearLayout.LayoutParams(0,-2,1));head.addView(button("Bezárás",v->hidePanel()));panel.addView(head);
+        LinearLayout seasons=new LinearLayout(this);seasons.setPadding(0,dp(12),0,dp(12));
+        ArrayList<Integer> seasonValues=new ArrayList<>();if(!type.equals("tv"))for(int i=0;i<data.length();i++){JSONObject e=data.optJSONObject(i);if(e!=null){int sn=e.optInt("season",1);if(!seasonValues.contains(sn))seasonValues.add(sn);}}
+        Collections.sort(seasonValues);final int[] activeSeason={seasonValues.isEmpty()?1:seasonValues.get(0)};
+        ScrollView scroll=new ScrollView(this);LinearLayout rows=new LinearLayout(this);rows.setOrientation(LinearLayout.VERTICAL);
+        Runnable render=()->{rows.removeAllViews();for(int i=0;i<data.length();i++){JSONObject item=data.optJSONObject(i);if(item==null)continue;if(!type.equals("tv")&&item.optInt("season",1)!=activeSeason[0])continue;final int ix=i;
+            String name=item.optString("title",item.optString("name","Epizód "+(i+1)));String desc=item.optString("overview",item.optString("description",""));String badge=type.equals("tv")?"ÉLŐ":"S"+item.optInt("season",1)+" E"+item.optInt("episode",i+1);
+            LinearLayout card=new LinearLayout(this);card.setGravity(Gravity.CENTER_VERTICAL);card.setPadding(dp(10),dp(10),dp(10),dp(10));android.graphics.drawable.GradientDrawable bg=round(0xFF25262B,dp(16));if(item.optString("id").equals(currentEpisodeId))bg.setStroke(dp(2),Color.WHITE);card.setBackground(bg);LinearLayout.LayoutParams rp=new LinearLayout.LayoutParams(-1,-2);rp.bottomMargin=dp(10);rows.addView(card,rp);
+            ImageView image=new ImageView(this);image.setScaleType(ImageView.ScaleType.CENTER_CROP);image.setBackground(round(0xFF383A40,dp(12)));String img=item.optString("thumbnail",item.optString("poster",item.optString("image","")));loadImage(image,img);card.addView(image,new LinearLayout.LayoutParams(dp(132),dp(86)));
+            LinearLayout copy=new LinearLayout(this);copy.setOrientation(LinearLayout.VERTICAL);copy.setPadding(dp(12),0,0,0);copy.addView(text(badge,12));TextView nm=text(name,16);nm.setTypeface(null,1);copy.addView(nm);if(!desc.isEmpty())copy.addView(text(desc,12));card.addView(copy,new LinearLayout.LayoutParams(0,-2,1));
+            card.setOnClickListener(v->{String id=item.optString("id","");if(!id.isEmpty())fetchStreams(type.equals("tv")?"tv":"series",id,name);});
+        }};
+        if(type.equals("tv")){seasons.addView(pill("Összes csatorna",true));}else for(int sn:seasonValues){TextView chip=pill(sn+". évad",sn==activeSeason[0]);chip.setOnClickListener(v->{activeSeason[0]=sn;seasons.removeAllViews();for(int val:seasonValues){TextView c=pill(val+". évad",val==activeSeason[0]);c.setOnClickListener(w->{activeSeason[0]=val;seasons.removeAllViews();for(int vv:seasonValues){TextView cc=pill(vv+". évad",vv==activeSeason[0]);cc.setOnClickListener(z->{activeSeason[0]=vv;render.run();});seasons.addView(cc);}render.run();});seasons.addView(c);}render.run();});seasons.addView(chip);}
+        panel.addView(seasons);scroll.addView(rows);panel.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));FrameLayout.LayoutParams p=new FrameLayout.LayoutParams((int)(getResources().getDisplayMetrics().widthPixels*.55),-1,Gravity.RIGHT);p.setMargins(0,dp(8),dp(8),dp(8));root.addView(panel,p);render.run();
     }
 
     private interface Select { void run(JSONObject item, int index); }
