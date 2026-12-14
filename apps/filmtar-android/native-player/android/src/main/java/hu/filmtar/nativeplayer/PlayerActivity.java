@@ -119,6 +119,7 @@ public class PlayerActivity extends Activity {
         });
         view.setOnTouchListener((v, e) -> gesture(e));
         setContentView(root);
+        revealControls();
     }
 
     private void playSource(int index) {
