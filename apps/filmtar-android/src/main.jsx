@@ -396,6 +396,10 @@ function App() {
           await NativePlayer.open({
             url: player.url,
             title,
+            posterUrl: imageFor(meta || item),
+            overview: clean(episode?.overview || episode?.description || meta?.description || item?.description || ""),
+            episodeTitle: clean(episode?.title || episode?.name || ""),
+            seasonEpisode: episode ? `S${episode.season || 1} E${episode.episode || ""}` : "",
             apiBase: API_BASE,
             imdbId: String(meta?.imdb_id || meta?.imdbId || item?.imdb_id || item?.id || "").match(/tt\d+/)?.[0] || "",
             mediaType: live ? "tv" : (item?.type || "movie"),
