@@ -31,6 +31,8 @@ import java.net.*;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.concurrent.*;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 public class PlayerActivity extends Activity {
     private final Handler ui = new Handler(Looper.getMainLooper());
@@ -39,7 +41,7 @@ public class PlayerActivity extends Activity {
     private PlayerView view;
     private FrameLayout root;
     private LinearLayout top, bottom, panel;
-    private JSONArray sources = new JSONArray(), episodes = new JSONArray(), channels = new JSONArray(), subtitles = new JSONArray();
+    private JSONArray sources = new JSONArray(), episodes = new JSONArray(), channels = new JSONArray(), subtitles = new JSONArray(), subtitleOriginals = new JSONArray();
     private JSONObject current = new JSONObject(), headers = new JSONObject();
     private String api = "https://tv-kafcbd.vercel.app", title = "FilmTár", imdb = "", type = "movie";
     private int sourceIndex = 0, resize = AspectRatioFrameLayout.RESIZE_MODE_FIT;
@@ -47,6 +49,7 @@ public class PlayerActivity extends Activity {
     private boolean subtitleBackground = true;
     private String currentEpisodeId = "";
     private boolean locked = false, dragging = false;
+    private long subtitleOffsetMs = 0;
     private float downX, downY, startBrightness;
     private int startVolume;
     private GestureDetector gestures;
@@ -63,7 +66,7 @@ public class PlayerActivity extends Activity {
         type = i.getStringExtra("mediaType") == null ? "movie" : i.getStringExtra("mediaType");
         sourceIndex = i.getIntExtra("sourceIndex", 0); currentEpisodeId = i.getStringExtra("currentEpisodeId") == null ? "" : i.getStringExtra("currentEpisodeId");
         sources = arr(i.getStringExtra("sources")); episodes = arr(i.getStringExtra("episodes"));
-        channels = arr(i.getStringExtra("channels")); subtitles = arr(i.getStringExtra("subtitles"));
+        channels = arr(i.getStringExtra("channels")); subtitles = arr(i.getStringExtra("subtitles")); subtitleOriginals = subtitles;
         buildUi();
         player = new ExoPlayer.Builder(this).build();
         view.setPlayer(player);
@@ -139,7 +142,7 @@ public class PlayerActivity extends Activity {
         ArrayList<MediaItem.SubtitleConfiguration> list = new ArrayList<>();
         for (int i=0;i<subtitles.length();i++) {
             JSONObject s = subtitles.optJSONObject(i); if (s == null) continue;
-            String url = s.optString("url", ""); if (!url.startsWith("http")) continue;
+            String url = s.optString("url", ""); if (!url.startsWith("http") && !url.startsWith("file://")) continue;
             String mime = url.toLowerCase(Locale.ROOT).contains(".vtt") ? MimeTypes.TEXT_VTT : MimeTypes.APPLICATION_SUBRIP;
             list.add(new MediaItem.SubtitleConfiguration.Builder(Uri.parse(url)).setMimeType(mime)
                 .setLanguage(s.optString("lang", s.optString("language", "und"))).setLabel(s.optString("label", "Felirat"))
@@ -227,6 +230,48 @@ public class PlayerActivity extends Activity {
         status("Felirat megjelenítés frissítve");
     }
 
+    private void cacheSubtitleFiles() {
+        if (subtitleOriginals.length() == 0) { status("Nincs külső felirat."); return; }
+        JSONArray originals = subtitleOriginals;
+        io.execute(() -> {
+            JSONArray local = new JSONArray();
+            try {
+                java.io.File directory = new java.io.File(getCacheDir(), "filmtar-subtitles");
+                if (!directory.exists()) directory.mkdirs();
+                for (int i=0;i<originals.length();i++) {
+                    JSONObject entry = originals.optJSONObject(i); if(entry==null) continue;
+                    String sourceUrl = entry.optString("url", entry.optString("uri", ""));
+                    if(sourceUrl.startsWith("file://")) { local.put(entry); continue; }
+                    if(!sourceUrl.startsWith("http")) continue;
+                    HttpURLConnection connection=(HttpURLConnection)new URL(sourceUrl).openConnection();
+                    connection.setConnectTimeout(12000); connection.setReadTimeout(15000);
+                    Iterator<String> keys=headers.keys();
+                    while(keys.hasNext()){String key=keys.next();connection.setRequestProperty(key,headers.optString(key));}
+                    String subtitleText=read(connection.getInputStream());
+                    if(subtitleOffsetMs!=0) subtitleText=shiftSubtitleTimes(subtitleText,subtitleOffsetMs);
+                    String ext=sourceUrl.toLowerCase(Locale.ROOT).contains(".vtt")?".vtt":".srt";
+                    java.io.File output=new java.io.File(directory,"subtitle-"+i+ext);
+                    try(java.io.FileOutputStream stream=new java.io.FileOutputStream(output)){stream.write(subtitleText.getBytes(StandardCharsets.UTF_8));}
+                    JSONObject copy=new JSONObject(entry.toString());copy.put("url",Uri.fromFile(output).toString());local.put(copy);
+                }
+                ui.post(()->{if(local.length()>0){subtitles=local;playSource(sourceIndex);status("Felirat-időzítés: "+(subtitleOffsetMs/1000.0)+" mp");}});
+            } catch(Exception error) { ui.post(()->status("A külső felirat gyorsítótárazása nem sikerült.")); }
+        });
+    }
+
+    private String shiftSubtitleTimes(String input, long offsetMs) {
+        Pattern pattern=Pattern.compile("(\\d{2}):(\\d{2}):(\\d{2})[,.](\\d{3})");
+        Matcher matcher=pattern.matcher(input);StringBuffer output=new StringBuffer();
+        while(matcher.find()){
+            long time=(((Long.parseLong(matcher.group(1))*60+Long.parseLong(matcher.group(2)))*60+Long.parseLong(matcher.group(3)))*1000)+Long.parseLong(matcher.group(4));
+            time=Math.max(0,time+offsetMs);
+            long hours=time/3600000;time%=3600000;long minutes=time/60000;time%=60000;long seconds=time/1000;long millis=time%1000;
+            String replacement=String.format(Locale.ROOT,"%02d:%02d:%02d,%03d",hours,minutes,seconds,millis);
+            matcher.appendReplacement(output,Matcher.quoteReplacement(replacement));
+        }
+        matcher.appendTail(output);return output.toString();
+    }
+
     private void fetchSubtitles() {
         if(imdb.isEmpty())return;
         io.execute(() -> {
@@ -246,8 +291,8 @@ public class PlayerActivity extends Activity {
                     }
                 }
                 JSONArray result=preferred.length()>0?preferred:english;
-                if(result.length()>0)ui.post(()->{subtitles=result;playSource(sourceIndex);status(preferred.length()>0?"Magyar felirat betöltve":"Angol felirat betöltve");});
-            }catch(Exception e){ui.post(()->status(subtitles.length()>0?"A stream saját feliratai használhatók.":"Külső felirat nem érhető el."));}
+                if(result.length()>0)ui.post(()->{subtitleOriginals=result;subtitles=result;cacheSubtitleFiles();status(preferred.length()>0?"Magyar felirat betöltve":"Angol felirat betöltve");});
+            }catch(Exception e){ui.post(()->{if(subtitleOriginals.length()>0)cacheSubtitleFiles();else status("Külső felirat nem érhető el.");});}
         });
     }
 
