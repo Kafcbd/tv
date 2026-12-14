@@ -212,11 +212,17 @@ public class PlayerActivity extends Activity {
     private void showTracks() {
         if(player==null)return;
         new AlertDialog.Builder(this).setTitle("Feliratok & Hang")
-            .setItems(new String[]{"Hangsáv választása","Feliratsáv választása","Magyar külső feliratok keresése"},
+            .setItems(new String[]{"Hangsáv választása","Feliratsáv választása","Magyar külső feliratok keresése","Felirat méretének növelése","Felirat méretének csökkentése","Sötét felirat-háttér kapcsolása","Felirat −0,5 mp","Felirat +0,5 mp","Felirat-időzítés alaphelyzet"},
             (d,w)->{
                 if(w==0)new TrackSelectionDialogBuilder(this,"Hangsáv",player,C.TRACK_TYPE_AUDIO).build().show();
                 else if(w==1)new TrackSelectionDialogBuilder(this,"Feliratsáv",player,C.TRACK_TYPE_TEXT).build().show();
-                else fetchSubtitles();
+                else if(w==2)fetchSubtitles();
+                else if(w==3){subtitleScale=Math.min(1.8f,subtitleScale+0.1f);applySubtitleStyle();}
+                else if(w==4){subtitleScale=Math.max(0.7f,subtitleScale-0.1f);applySubtitleStyle();}
+                else if(w==5){subtitleBackground=!subtitleBackground;applySubtitleStyle();}
+                else if(w==6){subtitleOffsetMs-=500;cacheSubtitleFiles();}
+                else if(w==7){subtitleOffsetMs+=500;cacheSubtitleFiles();}
+                else {subtitleOffsetMs=0;cacheSubtitleFiles();}
             }).show();
     }
 
