@@ -9,13 +9,13 @@
     "preview": "vite preview --host 0.0.0.0",
     "cap:sync": "cap sync android",
     "android:debug": "npm run build && ([ -d android ] || cap add android) && cap sync android && cd android && ./gradlew --no-daemon assembleDebug",
-    "test:playback": "node scripts/playback-contract-test.mjs"
+    "test:playback": "node scripts/playback-contract-test.mjs",
+    "android:configure-manifest": "node scripts/configure-android-manifest.mjs"
   },
   "dependencies": {
     "@capacitor/android": "9.2.0",
     "@capacitor/core": "9.2.0",
     "@capacitor/status-bar": "9.0.2",
-    "@capgo/capacitor-video-player": "9.0.2",
     "@filmtar/core": "file:../../packages/filmtar-core",
     "@filmtar/native-player": "file:./native-player",
     "lucide-react": "^0.468.0",
