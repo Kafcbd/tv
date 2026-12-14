@@ -145,7 +145,9 @@ function Badge({ children, tone = "neutral" }) {
 }
 
 function App() {
-  const [tab, setTab] = useState("home");\n  const [heroIndex, setHeroIndex] = useState(0);\n  const [continueWatching, setContinueWatching] = useState(() => { try { return JSON.parse(localStorage.getItem("filmtar-continue-watching") || "[]"); } catch { return []; } });
+  const [tab, setTab] = useState("home");
+  const [heroIndex, setHeroIndex] = useState(0);
+  const [continueWatching, setContinueWatching] = useState(() => { try { return JSON.parse(localStorage.getItem("filmtar-continue-watching") || "[]"); } catch { return []; } });
   const [online, setOnline] = useState(false);
   const [catalogs, setCatalogs] = useState({});
   const [liveChannels, setLiveChannels] = useState([]);
@@ -179,7 +181,11 @@ function App() {
     const matchesQuery = !query || clean(channel.name).toLocaleLowerCase("hu").includes(query.toLocaleLowerCase("hu"));
     return matchesCategory && matchesQuery;
   }), [liveChannels, liveCategory, query]);
-  const heroItems = useMemo(() => (catalogs.trendingMovies || []).filter(entry => entry?.background || entry?.poster).slice(0,7), [catalogs.trendingMovies]);\n  const heroItem = heroItems[heroIndex] || catalogs.trendingMovies?.[0] || null;\n  useEffect(() => { if(heroItems.length<2)return undefined; const timer=setInterval(()=>setHeroIndex(index=>(index+1)%heroItems.length),7000); return ()=>clearInterval(timer); }, [heroItems.length]);\n  const popularSeries = useMemo(() => { const seen=new Set(); return (catalogs.popularSeries || []).filter(entry => { const id=entry?.id || entry?.name; if(!id || seen.has(id)) return false; seen.add(id); const genres=(entry.genres || []).join(" ").toLowerCase(); return !/animation|children|family|rajzfilm|gyerek/.test(genres); }); }, [catalogs.popularSeries]);\n  const visibleSources = useMemo(() => streams.filter(stream => {
+  const heroItems = useMemo(() => (catalogs.trendingMovies || []).filter(entry => entry?.background || entry?.poster).slice(0,7), [catalogs.trendingMovies]);
+  const heroItem = heroItems[heroIndex] || catalogs.trendingMovies?.[0] || null;
+  useEffect(() => { if(heroItems.length<2)return undefined; const timer=setInterval(()=>setHeroIndex(index=>(index+1)%heroItems.length),7000); return ()=>clearInterval(timer); }, [heroItems.length]);
+  const popularSeries = useMemo(() => { const seen=new Set(); return (catalogs.popularSeries || []).filter(entry => { const id=entry?.id || entry?.name; if(!id || seen.has(id)) return false; seen.add(id); const genres=(entry.genres || []).join(" ").toLowerCase(); return !/animation|children|family|rajzfilm|gyerek/.test(genres); }); }, [catalogs.popularSeries]);
+  const visibleSources = useMemo(() => streams.filter(stream => {
     if (sourceFilter === "all") return true;
     return providerFor(stream, live) === sourceFilter;
   }), [streams, sourceFilter]);
@@ -570,7 +576,9 @@ function App() {
         </main>
       )}
 
-      {tab === "settings" && <main className="content-view settings-view"><div className="page-heading"><div><span className="eyebrow">FILMTÁR</span><h1>Beállítások</h1></div></div><p className="muted">A lejátszó és az alkalmazás beállításai.</p><button className="secondary-button" onClick={()=>setTab("home")}><Home size={17}/> Vissza a főoldalra</button></main>}\n\n      {tab === "live" && (
+      {tab === "settings" && <main className="content-view settings-view"><div className="page-heading"><div><span className="eyebrow">FILMTÁR</span><h1>Beállítások</h1></div></div><p className="muted">A lejátszó és az alkalmazás beállításai.</p><button className="secondary-button" onClick={()=>setTab("home")}><Home size={17}/> Vissza a főoldalra</button></main>}
+
+      {tab === "live" && (
         <main className="content-view live-view">
           <div className="page-heading"><div><span className="eyebrow"><span className="red-dot" /> ÉLŐ KÖZVETÍTÉSEK</span><h1>Élő TV</h1><p className="muted">OnlineStream és hivatalos MédiaKlikk adások.</p></div><Badge tone="live">{liveChannels.length} csatorna</Badge></div>
           <div className="search-field"><Search size={19} /><input value={query} onChange={event => setQuery(event.target.value)} placeholder="Csatorna keresése…" /></div>
@@ -704,7 +712,8 @@ function App() {
         <nav className="bottom-nav">
           <button className={tab === "home" ? "selected" : ""} onClick={() => setTab("home")}><Home size={21} /><span>Főoldal</span></button>
           <button className={tab === "search" ? "selected" : ""} onClick={() => { setTab("search"); setQuery(""); }}><Search size={21} /><span>Keresés</span></button>
-          <button className={tab === "live" ? "selected" : ""} onClick={() => { setTab("live"); setQuery(""); }}><Tv size={21} /><span>Élő TV</span></button>\n          <button className={tab === "settings" ? "selected" : ""} onClick={() => setTab("settings")}><SettingsIcon size={21} /><span>Beállítások</span></button>
+          <button className={tab === "live" ? "selected" : ""} onClick={() => { setTab("live"); setQuery(""); }}><Tv size={21} /><span>Élő TV</span></button>
+          <button className={tab === "settings" ? "selected" : ""} onClick={() => setTab("settings")}><SettingsIcon size={21} /><span>Beállítások</span></button>
         </nav>
       )}
     </div>
