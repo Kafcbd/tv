@@ -72,7 +72,7 @@ public class PlayerActivity extends Activity {
         });
         if (sources.length() > 0) playSource(Math.min(sourceIndex, sources.length() - 1));
         else status("Nem érkezett stream.");
-        if (subtitles.length() == 0 && !imdb.isEmpty()) fetchSubtitles();
+        if (!imdb.isEmpty()) fetchSubtitles();
     }
 
     private JSONArray arr(String s) { try { return s == null ? new JSONArray() : new JSONArray(s); } catch (Exception e) { return new JSONArray(); } }
@@ -233,16 +233,21 @@ public class PlayerActivity extends Activity {
             try {
                 URL url=new URL("https://opensubtitles-v3.strem.io/subtitles/"+(type.equals("series")?"series":"movie")+"/"+Uri.encode(imdb)+".json");
                 HttpURLConnection c=(HttpURLConnection)url.openConnection(); c.setConnectTimeout(12000); c.setReadTimeout(15000);
-                JSONObject response=new JSONObject(read(c.getInputStream())); JSONArray found=response.optJSONArray("subtitles"); if(found==null)return;
+                JSONObject response=new JSONObject(read(c.getInputStream())); JSONArray found=response.optJSONArray("subtitles"); if(found==null)found=new JSONArray();
                 JSONArray preferred=new JSONArray(), english=new JSONArray();
-                for(int i=0;i<found.length();i++){JSONObject s=found.optJSONObject(i);if(s==null||!s.optString("url").startsWith("http"))continue;
-                    String lang=s.optString("lang",s.optString("language","")).toLowerCase(Locale.ROOT);
-                    if(lang.equals("hu")||lang.equals("hun")||lang.contains("hungarian"))preferred.put(s);
-                    else if(lang.equals("en")||lang.equals("eng"))english.put(s);
+                for(int pass=0;pass<2;pass++){
+                    JSONArray input=pass==0?subtitles:found;
+                    for(int i=0;i<input.length();i++){
+                        JSONObject entry=input.optJSONObject(i); if(entry==null)continue;
+                        String subtitleUrl=entry.optString("url",entry.optString("uri","")); if(!subtitleUrl.startsWith("http"))continue;
+                        String lang=entry.optString("lang",entry.optString("language","")).toLowerCase(Locale.ROOT);
+                        if(lang.equals("hu")||lang.equals("hun")||lang.contains("hungarian"))preferred.put(entry);
+                        else if(lang.equals("en")||lang.equals("eng")||lang.contains("english"))english.put(entry);
+                    }
                 }
                 JSONArray result=preferred.length()>0?preferred:english;
-                if(result.length()>0)ui.post(()->{subtitles=result;playSource(sourceIndex);status("Feliratok betöltve: "+result.length());});
-            }catch(Exception e){ui.post(()->status("Külső felirat nem érhető el."));}
+                if(result.length()>0)ui.post(()->{subtitles=result;playSource(sourceIndex);status(preferred.length()>0?"Magyar felirat betöltve":"Angol felirat betöltve");});
+            }catch(Exception e){ui.post(()->status(subtitles.length()>0?"A stream saját feliratai használhatók.":"Külső felirat nem érhető el."));}
         });
     }
 
