@@ -34,7 +34,8 @@ public class NativePlayerPlugin extends Plugin {
             intent.putExtra("channels", call.getArray("channels") == null ? "[]" : call.getArray("channels").toString());
             intent.putExtra("subtitles", call.getArray("subtitles") == null ? "[]" : call.getArray("subtitles").toString());
             intent.putExtra("itemId", call.getString("itemId", ""));
-            intent.putExtra("currentEpisodeId", call.getString("currentEpisodeId", ""));\n            intent.putExtra("resumePositionMs", call.getLong("resumePositionMs", 0L));
+            intent.putExtra("currentEpisodeId", call.getString("currentEpisodeId", "")); 
+            intent.putExtra("resumePositionMs", call.getLong("resumePositionMs", 0L));
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             getContext().startActivity(intent);
             call.resolve();
