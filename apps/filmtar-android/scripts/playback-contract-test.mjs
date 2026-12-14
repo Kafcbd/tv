@@ -4,6 +4,10 @@ import { readFileSync } from "node:fs";
 const main = readFileSync(new URL("../src/main.jsx", import.meta.url), "utf8");
 const css = readFileSync(new URL("../src/style.css", import.meta.url), "utf8");
 const native = readFileSync(new URL("../native-player/android/src/main/java/hu/filmtar/nativeplayer/ExternalPlayerPlugin.java", import.meta.url), "utf8");
+const player = readFileSync(new URL("../native-player/android/src/main/java/hu/filmtar/nativeplayer/PlayerActivity.java", import.meta.url), "utf8");
+const bridge = readFileSync(new URL("../native-player/android/src/main/java/hu/filmtar/nativeplayer/NativePlayerPlugin.java", import.meta.url), "utf8");
+const nativeManifest = readFileSync(new URL("../native-player/android/src/main/AndroidManifest.xml", import.meta.url), "utf8");
+const manifestScript = readFileSync(new URL("../scripts/configure-android-manifest.mjs", import.meta.url), "utf8");
 const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
 
 assert.match(main, /const API_BASE = "https:\/\/tv-kafcbd\.vercel\.app"/, "the app must use the complete production API origin");
@@ -22,7 +26,7 @@ assert.match(main, /from "@capacitor\/status-bar"/, "native status bar must be c
 assert.doesNotMatch(main, /<video ref=\{videoRef\} controls autoPlay playsInline \/>[\s\S]*?native-player-stage/, "native and web player views must remain distinct");
 assert.match(css, /max\(env\(safe-area-inset-top,0px\),24px\)/, "top safe-area padding must cover Android 16 edge-to-edge devices");
 assert.match(css, /max\(env\(safe-area-inset-bottom,0px\),12px\)/, "bottom safe-area padding must include the gesture inset");
-assert.equal(pkg.dependencies["@capgo/capacitor-video-player"], "9.0.2");
+assert.equal(pkg.dependencies["@filmtar/native-player"], "file:./native-player");
 assert.equal(pkg.dependencies["@capacitor/status-bar"], "9.0.2");
 assert.equal(pkg.dependencies["lucide-react"], "^0.468.0");
 assert.match(native, /putExtra\("headers",\s*headerArray\)/, "MX Player headers extra must be present");
