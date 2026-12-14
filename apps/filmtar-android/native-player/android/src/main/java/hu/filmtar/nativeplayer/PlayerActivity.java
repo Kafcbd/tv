@@ -306,7 +306,7 @@ public class PlayerActivity extends Activity {
         });
     }
 
-    private String read(InputStream in)throws Exception{BufferedReader r=new BufferedReader(new InputStreamReader(in,StandardCharsets.UTF_8));StringBuilder b=new StringBuilder();String l;while((l=r.readLine())!=null)b.append(l);r.close();return b.toString();}
+    private String read(InputStream in)throws Exception{BufferedReader r=new BufferedReader(new InputStreamReader(in,StandardCharsets.UTF_8));StringBuilder b=new StringBuilder();String l;while((l=r.readLine())!=null)b.append(l).append("\n");r.close();return b.toString();}
     private void cycleResize(){resize=resize==AspectRatioFrameLayout.RESIZE_MODE_FIT?AspectRatioFrameLayout.RESIZE_MODE_FILL:resize==AspectRatioFrameLayout.RESIZE_MODE_FILL?AspectRatioFrameLayout.RESIZE_MODE_ZOOM:AspectRatioFrameLayout.RESIZE_MODE_FIT;view.setResizeMode(resize);status(resize==0?"Illesztés":resize==1?"Kitöltés":"Nagyítás");}
     private void speed(){String[] names={"0,75×","1,0×","1,25×","1,5×","1,75×","2,0×"};float[] values={.75f,1f,1.25f,1.5f,1.75f,2f};new AlertDialog.Builder(this).setTitle("Sebesség").setItems(names,(d,w)->player.setPlaybackSpeed(values[w])).show();}
     private void toggleLock(){locked=!locked;top.setVisibility(locked?View.GONE:View.VISIBLE);bottom.setVisibility(locked?View.GONE:View.VISIBLE);if(locked){ui.removeCallbacks(hideControls);view.hideController();}else{view.showController();revealControls();}status(locked?"Lejátszó zárolva":"Lejátszó feloldva");}
