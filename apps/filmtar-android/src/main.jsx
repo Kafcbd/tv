@@ -192,6 +192,21 @@ function App() {
   }, [native]);
 
   useEffect(() => {
+    if (!native) return undefined;
+    const restoreWebScreen = () => {
+      setTab(isLiveItem(item) ? "live" : "detail");
+      setPlayer(null);
+      setPlayerError("");
+    };
+    window.addEventListener("focus", restoreWebScreen);
+    document.addEventListener("resume", restoreWebScreen);
+    return () => {
+      window.removeEventListener("focus", restoreWebScreen);
+      document.removeEventListener("resume", restoreWebScreen);
+    };
+  }, [native, item]);
+
+  useEffect(() => {
     let active = true;
     const requests = [
       ["trendingMovies", catalog("movie", "hu-trending-movies")],
@@ -382,7 +397,7 @@ function App() {
             url: player.url,
             title,
             apiBase: API_BASE,
-            imdbId: String(meta?.imdb_id || meta?.imdbId || item?.imdb_id || item?.id || "").match(/tt\\d+/)?.[0] || "",
+            imdbId: String(meta?.imdb_id || meta?.imdbId || item?.imdb_id || item?.id || "").match(/tt\d+/)?.[0] || "",
             mediaType: live ? "tv" : (item?.type || "movie"),
             sourceIndex: currentIndex,
             sources: nativeSources,
