@@ -26,8 +26,8 @@ assert.equal(pkg.dependencies["@filmtar/native-player"], "file:./native-player")
 assert.equal(pkg.dependencies["@capgo/capacitor-video-player"], undefined);
 assert.match(bridge, /@CapacitorPlugin\(name = "NativePlayer"\)/);
 assert.match(bridge, /PlayerActivity\.class/);
-assert.match(player, /new HlsMediaSource\.Factory\(http\)/);
-assert.match(player, /new ProgressiveMediaSource\.Factory\(http\)/);
+assert.match(player, /new HlsMediaSource\\.Factory\\(dataSources\\)/);
+assert.match(player, /new ProgressiveMediaSource\\.Factory\\(dataSources\\)/);
 assert.match(player, /setDefaultRequestProperties\(request\)/);
 assert.match(player, /TrackSelectionDialogBuilder/);
 assert.match(player, /subtitleOffsetMs-=500/);
