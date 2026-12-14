@@ -260,13 +260,13 @@ public class PlayerActivity extends Activity {
     }
 
     private String shiftSubtitleTimes(String input, long offsetMs) {
-        Pattern pattern=Pattern.compile("(\\d{2}):(\\d{2}):(\\d{2})[,.](\\d{3})");
+        Pattern pattern=Pattern.compile("(\\d{2}):(\\d{2}):(\\d{2})([,.])(\\d{3})");
         Matcher matcher=pattern.matcher(input);StringBuffer output=new StringBuffer();
         while(matcher.find()){
-            long time=(((Long.parseLong(matcher.group(1))*60+Long.parseLong(matcher.group(2)))*60+Long.parseLong(matcher.group(3)))*1000)+Long.parseLong(matcher.group(4));
+            long time=(((Long.parseLong(matcher.group(1))*60+Long.parseLong(matcher.group(2)))*60+Long.parseLong(matcher.group(3)))*1000)+Long.parseLong(matcher.group(5));
             time=Math.max(0,time+offsetMs);
             long hours=time/3600000;time%=3600000;long minutes=time/60000;time%=60000;long seconds=time/1000;long millis=time%1000;
-            String replacement=String.format(Locale.ROOT,"%02d:%02d:%02d,%03d",hours,minutes,seconds,millis);
+            String replacement=String.format(Locale.ROOT,"%02d:%02d:%02d%s%03d",hours,minutes,seconds,matcher.group(4),millis);
             matcher.appendReplacement(output,Matcher.quoteReplacement(replacement));
         }
         matcher.appendTail(output);return output.toString();
