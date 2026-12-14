@@ -66,7 +66,8 @@ public class PlayerActivity extends Activity {
         api = i.getStringExtra("apiBase") == null ? api : i.getStringExtra("apiBase");
         imdb = i.getStringExtra("imdbId") == null ? "" : i.getStringExtra("imdbId");
         type = i.getStringExtra("mediaType") == null ? "movie" : i.getStringExtra("mediaType");
-        sourceIndex = i.getIntExtra("sourceIndex", 0); currentEpisodeId = i.getStringExtra("currentEpisodeId") == null ? "" : i.getStringExtra("currentEpisodeId");\n        if (currentEpisodeId.isEmpty() && type.equals("tv")) currentEpisodeId = i.getStringExtra("itemId") == null ? "" : i.getStringExtra("itemId");
+        sourceIndex = i.getIntExtra("sourceIndex", 0); currentEpisodeId = i.getStringExtra("currentEpisodeId") == null ? "" : i.getStringExtra("currentEpisodeId");
+        if (currentEpisodeId.isEmpty() && type.equals("tv")) currentEpisodeId = i.getStringExtra("itemId") == null ? "" : i.getStringExtra("itemId");
         sources = arr(i.getStringExtra("sources")); episodes = arr(i.getStringExtra("episodes"));
         channels = arr(i.getStringExtra("channels")); subtitles = arr(i.getStringExtra("subtitles")); subtitleOriginals = subtitles;
         buildUi();
