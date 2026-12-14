@@ -20,7 +20,6 @@ globalThis.requestAnimationFrame = dom.window.requestAnimationFrame.bind(dom.win
 globalThis.cancelAnimationFrame = dom.window.cancelAnimationFrame.bind(dom.window);
 globalThis.localStorage = dom.window.localStorage;
 globalThis.sessionStorage = dom.window.sessionStorage;
-globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 const consoleErrors = [];
 const originalError = console.error;
