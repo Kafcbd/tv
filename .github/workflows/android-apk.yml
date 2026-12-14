@@ -66,6 +66,10 @@ jobs:
         working-directory: apps/filmtar-android
         run: npx cap sync android
 
+      - name: Configure Android manifest
+        working-directory: apps/filmtar-android
+        run: npm run android:configure-manifest
+
       - name: Assemble debug APK
         working-directory: apps/filmtar-android/android
         shell: bash
