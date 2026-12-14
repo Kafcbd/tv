@@ -1,47 +1,41 @@
-import React,{useEffect,useMemo,useState} from 'react';
+import React,{useEffect,useMemo,useRef,useState} from 'react';
 import {createRoot} from 'react-dom/client';
-import {chooseSources} from '@filmtar/core';
+import {chooseSources,rankFallbackSources} from '@filmtar/core';
 import './style.css';
-const API_BASE=(import.meta.env.VITE_FILMTAR_API_URL||'https://tv-kafcbd.vercel.app').replace(/\/+$/,'');
+const API=(import.meta.env.VITE_FILMTAR_API_URL||'https://tv-kafcbd.vercel.app').replace(/\/+$/,'');
+const LIVE=['hu-live-orszagos','hu-live-film','hu-live-doksi','hu-live-sport','hu-live-gyerek','hu-live-helyi'];
+const FALLBACK='https://images.metahub.space/poster/medium/tt0133093/img';
+const clean=s=>String(s||'').replace(/<[^>]*>/g,'').trim();
+const img=x=>x?.poster||x?.background||FALLBACK;
+const yr=x=>String(x?.releaseInfo||x?.year||'').slice(0,4);
+const warn=s=>!!(s.warning||s.warnings?.length||s.matchDetails?.warning||s.matchDetails?.warnings?.length||s.matchDetails?.warningText);
+const q=s=>s.quality||((String(s.name||'')+' '+String(s.title||'')).match(/1080p|720p|480p|360p/i)||[])[0]||'HD';
+const get=async p=>{const r=await fetch(API+p,{headers:{Accept:'application/json'}});if(!r.ok)throw Error('HTTP '+r.status);return r.json();};
+function Poster({item,click}){return <button className="poster" onClick={()=>click(item)}><img loading="lazy" src={img(item)} onError={e=>e.currentTarget.src=FALLBACK}/><b>{clean(item.name)}</b><small>{yr(item)}</small></button>;}
+function Shelf({title,items,click}){return items?.length?<section className="shelf"><h2>{title}</h2><div className="rail">{items.map(x=><Poster key={x.id} item={x} click={click}/>)}</div></section>:null;}
 function App(){
- const [health,setHealth]=useState({state:'checking',version:'',checkedAt:null});
- const [query,setQuery]=useState('');
- const [mediaType,setMediaType]=useState('movie');
- const sourceCount=useMemo(()=>chooseSources(mediaType).length,[mediaType]);
- useEffect(()=>{
-  let active=true;
-  const check=async()=>{
-   try{
-    const response=await fetch(API_BASE+'/api/health',{cache:'no-store',signal:AbortSignal.timeout(8000)});
-    if(!response.ok)throw new Error('HTTP '+response.status);
-    const data=await response.json();
-    if(active)setHealth({state:data.status==='ok'?'online':'error',version:data.version||'',checkedAt:new Date()});
-   }catch{if(active)setHealth({state:'offline',version:'',checkedAt:new Date()});}
-  };
-  check();const timer=window.setInterval(check,30000);
-  return()=>{active=false;window.clearInterval(timer);};
- },[]);
- const statusLabel=health.state==='online'?'Szerver online':health.state==='checking'?'Kapcsolódás…':'Szerver nem elérhető';
- return <main className="app-shell">
-  <header className="topbar"><div className="brand-mark">F</div><div className="brand-copy"><span className="eyebrow">MAGYAR STREAMING</span><strong>FilmTár</strong></div><div className={'connection '+health.state}><span className="pulse"/>{statusLabel}</div></header>
-  <section className="hero">
-   <div className="hero-kicker"><span/> A TE MAGYAR FILMTÁRAD</div>
-   <h1>A következő<br/><em>kedvenced</em> itt vár.</h1>
-   <p>Filmek és sorozatok magyarul, egyetlen helyen.</p>
-   <div className="search-panel">
-    <div className="type-switch" role="group" aria-label="Tartalom típusa">
-     <button className={mediaType==='movie'?'selected':''} onClick={()=>setMediaType('movie')}>Filmek</button>
-     <button className={mediaType==='series'?'selected':''} onClick={()=>setMediaType('series')}>Sorozatok</button>
-    </div>
-    <div className="search-row"><span className="search-icon">⌕</span><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Mit szeretnél megnézni?" aria-label="Keresés"/><button className="search-button" onClick={()=>window.dispatchEvent(new CustomEvent('filmtar-search',{detail:{query,mediaType}}))}>Keresés</button></div>
-   </div>
-  </section>
-  <section className="status-grid" aria-label="Szerver állapota">
-   <article className="status-card"><span className="card-label">KAPCSOLAT</span><strong className={health.state==='online'?'online-text':''}>{health.state==='online'?'Aktív':health.state==='checking'?'Ellenőrzés':'Kapcsolat nélkül'}</strong><small>{API_BASE.replace(/^https:\/\//,'')}</small></article>
-   <article className="status-card"><span className="card-label">ELÉRHETŐ FORRÁSOK</span><strong>{sourceCount}<small className="unit"> / 18</small></strong><small>{mediaType==='movie'?'filmforrás':'sorozatforrás'} a közös forrásválasztóban</small></article>
-   <article className="status-card"><span className="card-label">BACKEND VERZIÓ</span><strong>{health.version||'—'}</strong><small>{health.checkedAt?'Utoljára ellenőrizve: '+health.checkedAt.toLocaleTimeString('hu-HU',{hour:'2-digit',minute:'2-digit'}):'Automatikus ellenőrzés'}</small></article>
-  </section>
-  <footer><span>FILMTÁR HU</span><span>Az első Android kiadás alapverziója</span></footer>
- </main>;
+ const [tab,T]=useState('home'),[online,O]=useState(false),[movies,M]=useState([]),[series,S]=useState([]),[hu,H]=useState([]),[live,L]=useState([]);
+ const [query,Q]=useState(''),[filter,F]=useState('all'),[hits,X]=useState([]),[item,I]=useState(null),[meta,Meta]=useState(null),[streams,Streams]=useState([]),[episodes,E]=useState([]),[season,Season]=useState(1),[episode,Episode]=useState(null),[busy,B]=useState(false),[error,Err]=useState('');
+ const [player,P]=useState(null),[playerIndex,PI]=useState(0),[playerError,PE]=useState('');const video=useRef(null),hls=useRef(null),started=useRef(false),timer=useRef(null);
+ const cleanStreams=useMemo(()=>streams.filter(s=>s.url||s.externalUrl),[streams]);
+ const best=useMemo(()=>cleanStreams.find(s=>!warn(s))||cleanStreams[0]||null,[cleanStreams]);
+ const liveFiltered=useMemo(()=>live.filter(x=>!query||clean(x.name).toLowerCase().includes(query.toLowerCase())),[live,query]);
+ const fallbackOrder=useMemo(()=>{const ids=rankFallbackSources(item?.type||'movie');return [...cleanStreams].sort((a,b)=>{const x=ids.indexOf(a.source),y=ids.indexOf(b.source);return (x<0?999:x)-(y<0?999:y);});},[cleanStreams,item]);
+ useEffect(()=>{let on=true;Promise.all([get('/api/health'),get('/catalog/movie/hu-popular-movies.json'),get('/catalog/series/hu-popular-series.json'),get('/catalog/movie/hu-hungarian-movies.json'),...LIVE.map(id=>get('/catalog/tv/'+id+'.json').catch(()=>({metas:[]})))]).then(([health,m,s,h,...tv])=>{if(!on)return;O(health.status==='ok');M(m.metas||[]);S(s.metas||[]);H(h.metas||[]);L(tv.flatMap(x=>x.metas||[]));}).catch(()=>O(false));return()=>{on=false;};},[]);
+ useEffect(()=>{if(!query.trim()){X([]);return;}let dead=false;const t=setTimeout(async()=>{B(true);const types=filter==='all'?['movie','series']:filter==='tv'?[]:[filter];try{const [m,s]=await Promise.all([types.includes('movie')?get('/catalog/movie/hu-popular-movies.json?search='+encodeURIComponent(query)).catch(()=>({metas:[]})):Promise.resolve({metas:[]}),types.includes('series')?get('/catalog/series/hu-popular-series.json?search='+encodeURIComponent(query)).catch(()=>({metas:[]})):Promise.resolve({metas:[]})]);if(!dead)X([...(m.metas||[]),...(s.metas||[]),...(filter==='tv'||filter==='all'?live.filter(x=>clean(x.name).toLowerCase().includes(query.toLowerCase())):[])]);}finally{if(!dead)B(false);}},250);return()=>{dead=true;clearTimeout(t);};},[query,filter,live]);
+ async function openItem(x){I(x);Meta(x);Streams([]);E([]);Episode(null);Err('');T('detail');B(true);try{const r=await get('/meta/'+(x.type||'movie')+'/'+encodeURIComponent(x.id)+'.json');const m=r.meta||x;Meta(m);E(m.videos||[]);Season(Math.min(...(m.videos||[]).map(v=>Number(v.season)||1),1));}catch(e){Err('Az adatlap betöltése nem sikerült.');}finally{B(false);}}
+ async function loadStreams(x,ep){B(true);Err('');try{const id=ep?.id||x.id;const type=x.type==='series'?'series':x.type==='tv'?'tv':'movie';const r=await get('/stream/'+type+'/'+encodeURIComponent(id)+'.json?timeout=30');const list=(r.streams||[]).map((s,i)=>({...s,_index:i})).sort((a,b)=>(Number(b.matchScore)||0)-(Number(a.matchScore)||0));Streams(list);if(!list.length)Err('Ehhez a címhez jelenleg nincs elérhető forrás.');return list;}catch(e){Err('A forráslekérés sikertelen: '+e.message);return [];}finally{B(false);}}
+ function play(s){if(!s)return;P(s);PI(Math.max(0,fallbackOrder.findIndex(x=>x.url===s.url)));PE('');started.current=false;T('player');}
+ function next(){const n=playerIndex+1;if(n<fallbackOrder.length){PI(n);P(fallbackOrder[n]);PE('A forrás nem indult el, következő forrás…');started.current=false;}else PE('Nem sikerült elindítani a további forrásokat.');}
+ useEffect(()=>{if(tab!=='player'||!player?.url)return;let dead=false;const v=video.current;if(!v)return;const playing=()=>{started.current=true;PE('');};const failed=()=>{if(!dead&&!started.current)next();};v.addEventListener('playing',playing);v.addEventListener('error',failed);timer.current=setTimeout(()=>{if(!dead&&!started.current)next();},5000);(async()=>{try{if(/\.m3u8(?:$|[?#])/i.test(player.url)&&!v.canPlayType('application/vnd.apple.mpegurl')){const mod=await import('https://cdn.jsdelivr.net/npm/hls.js@1.6.13/+esm');if(mod.default.isSupported()){hls.current=new mod.default();hls.current.loadSource(player.url);hls.current.attachMedia(v);hls.current.on(mod.default.Events.ERROR,(_,d)=>{if(d.fatal&&!dead)next();});}else v.src=player.url;}else v.src=player.url;v.play().catch(()=>{});}catch(e){PE('Lejátszóhiba: '+e.message);}})();return()=>{dead=true;clearTimeout(timer.current);v.removeEventListener('playing',playing);v.removeEventListener('error',failed);hls.current?.destroy();hls.current=null;v.pause();v.removeAttribute('src');v.load();};},[tab,player,playerIndex]);
+ function external(){if(!player?.url)return;window.location.href='intent://'+player.url.replace(/^https?:\/\//,'')+'#Intent;scheme=https;action=android.intent.action.VIEW;type=video/*;end';}
+ const openLive=async ch=>{I(ch);Meta(ch);await loadStreams(ch);T('detail');};
+ return <div className="app"><header><button className="logo" onClick={()=>T('home')}>FilmTár</button><i className={online?'online':''}/></header>
+ {tab==='home'&&<main><section className="hero" style={{backgroundImage:'linear-gradient(0deg,#0b0b0f 0%,transparent 75%),url('+img(movies[0]||series[0])+')'}}><div><small>KIEMELT TARTALOM</small><h1>{clean(movies[0]?.name||'FilmTár')}</h1><p>{clean(movies[0]?.description||'Filmek és sorozatok magyarul.')}</p><button className="red" onClick={()=>movies[0]&&openItem(movies[0])}>▶ Lejátszás</button><button className="light" onClick={()=>movies[0]&&openItem(movies[0])}>Adatlap</button></div></section><Shelf title="Felkapott filmek" items={movies} click={openItem}/><Shelf title="Népszerű sorozatok" items={series} click={openItem}/><Shelf title="Ajánlott magyar tartalmak" items={hu} click={openItem}/></main>}
+ {tab==='search'&&<main className="page"><h1>Keresés</h1><input className="search" value={query} onChange={e=>Q(e.target.value)} placeholder="Film, sorozat vagy TV-csatorna…"/><div className="filters">{[['all','Összes'],['movie','Filmek'],['series','Sorozatok'],['tv','TV']].map(([v,n])=><button className={filter===v?'active':''} onClick={()=>F(v)} key={v}>{n}</button>)}</div>{busy&&<p>Keresés…</p>}<div className="grid">{hits.map((x,i)=><Poster key={x.id||i} item={x} click={x.type==='tv'?openLive:openItem}/>)}</div></main>}
+ {tab==='live'&&<main className="page"><h1>Élő TV</h1><input className="search" value={query} onChange={e=>Q(e.target.value)} placeholder="Csatorna keresése…"/><div className="channels">{liveFiltered.map(ch=><button key={ch.id} onClick={()=>openLive(ch)}><img src={ch.logo||ch.poster||FALLBACK}/><b>{clean(ch.name)}</b><small>● ÉLŐ</small></button>)}</div></main>}
+ {tab==='detail'&&<main className="page detail"><button className="back" onClick={()=>T('home')}>‹ Vissza</button><img className="backdrop" src={img(meta||item)}/><h1>{clean(meta?.name||item?.name)}</h1><p>{yr(meta||item)} {meta?.imdbRating?' · ★ '+meta.imdbRating:''}</p><p>{clean(meta?.description)}</p>{meta?.type==='series'&&episodes.length>0&&<><h2>Évad és epizód</h2><select value={season} onChange={e=>Season(Number(e.target.value))}>{[...new Set(episodes.map(v=>Number(v.season)||1))].sort((a,b)=>a-b).map(n=><option value={n} key={n}>{n}. évad</option>)}</select>{episodes.filter(v=>(Number(v.season)||1)===season).map((ep,i)=><button className="episode" key={ep.id||i} onClick={()=>{Episode(ep);loadStreams(item,ep);}}>{ep.episode||i+1}. {clean(ep.title||ep.name||'Epizód')}</button>)}</> }<button className="red full" onClick={async()=>{const list=await loadStreams(item,episode);const clean=list.filter(s=>!warn(s));play(clean[0]||list[0]);}}>▶ Lejátszás (Legjobb forrás)</button>{streams.length>0&&<section><h2>Elérhető források</h2>{streams.map((s,i)=><button className="source" key={s.url||i} onClick={()=>play(s)}><span><b>{s.sourceName||s.source||s.name||'Forrás'}</b><small>{q(s)} · {s.audio||'Magyar hang'} {s.subtitles?'· Felirat':''}</small>{warn(s)&&<small className="warning">⚠️ {clean(s.warning||s.matchDetails?.warningText||'Ellenőrizendő forrás')}</small>}</span>▶</button>)}</section>}{busy&&<p>Betöltés…</p>}{error&&<p className="warning">{error}</p>}</main>}
+ {tab==='player'&&<div className="player"><div className="playerbar"><button onClick={()=>T(item?.type==='tv'?'live':'detail')}>✕ Bezárás</button>{clean(meta?.name||item?.name)}</div><video ref={video} controls autoPlay playsInline/><p className="warning">{playerError}</p><button onClick={next}>Forrás váltása</button><button onClick={external}>Megnyitás külső lejátszóban (VLC / MX)</button></div>}
+ <nav><button className={tab==='home'?'sel':''} onClick={()=>T('home')}>⌂<small>Főoldal</small></button><button className={tab==='search'?'sel':''} onClick={()=>{T('search');Q('');}}>⌕<small>Keresés</small></button><button className={tab==='live'?'sel':''} onClick={()=>{T('live');Q('');}}>▣<small>Élő TV</small></button></nav></div>;
 }
 createRoot(document.getElementById('root')).render(<React.StrictMode><App/></React.StrictMode>);
