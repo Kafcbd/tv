@@ -72,3 +72,35 @@ button:disabled{opacity:.55;cursor:wait}
 @media(min-width:850px){.featured-hero{padding-left:7vw}.poster-card{flex-basis:160px;width:160px}.poster-grid{grid-template-columns:repeat(auto-fill,minmax(145px,1fr))}.channel-grid{grid-template-columns:repeat(auto-fill,minmax(260px,1fr))}.detail-hero{min-height:690px}.source-list{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:600px){.featured-hero{min-height:470px;height:66vh;padding:32px 20px 45px;background-position:58% center}.hero-copy h1{font-size:39px}.hero-copy p{font-size:13px}.shelf-heading h2{font-size:17px}.poster-card{flex-basis:112px;width:112px}.content-view{padding-top:25px}.page-heading h1{font-size:30px}.poster-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:19px 10px}.poster-grid .poster-card{width:100%;flex-basis:auto}.detail-hero{min-height:620px;padding:14px 18px 28px;background-position:57% center}.detail-hero-copy h1{font-size:38px}.detail-description{font-size:12px}.detail-actions{gap:8px}.detail-actions .primary-button{width:100%}.detail-actions .secondary-button{flex:1}.episode-section,.source-section{padding-left:18px;padding-right:18px}.source-card{padding:12px}.source-title-row strong{font-size:12px}.channel-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.channel-card{padding:9px;gap:8px}.channel-logo{width:43px;height:42px;flex-basis:43px}.channel-info strong{font-size:11px}.channel-card>svg{width:15px}.cinema-player{padding-left:12px;padding-right:12px}.cinema-controls{padding:12px}.control-actions{display:grid;grid-template-columns:1fr}.control-actions .secondary-button{width:100%}}
 @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important}}
+
+
+/* Final Nuvio / Netflix home presentation */
+.hero-carousel{min-height:560px;height:min(78vh,760px);align-items:center;justify-content:center;text-align:center;padding:56px 8vw 78px;background-position:center 25%;background-size:cover}
+.hero-carousel .hero-copy{max-width:760px;margin:0 auto}
+.hero-carousel .hero-copy .eyebrow,.hero-carousel .hero-rating,.hero-carousel .hero-actions{justify-content:center}
+.hero-carousel .hero-copy h1{max-width:760px;margin:14px auto;font-size:clamp(36px,6.2vw,76px)}
+.hero-carousel .hero-copy p{max-width:640px;margin:12px auto;color:#e0e0e5}
+.hero-rating{display:flex;align-items:center;gap:14px;color:#f5f5f7;font-size:12px;font-weight:800}
+.hero-rating span:first-child{color:#ffd36c}
+.hero-dots{position:absolute;bottom:28px;left:0;right:0;display:flex;justify-content:center;gap:8px;z-index:3}
+.hero-dots button{width:7px;height:7px;border:0;border-radius:20px;background:rgba(255,255,255,.4);padding:0;transition:width .2s,background .2s}
+.hero-dots button.active{width:24px;background:#e50914}
+.provider-rail{display:flex;align-items:center;gap:5vw;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;padding:26px 4vw 34px;margin:0 0 14px;background:#090a0e}
+.provider-rail::-webkit-scrollbar{display:none}
+.provider-rail img{height:clamp(38px,6vw,76px);width:58vw;max-width:440px;min-width:58vw;object-fit:contain;flex:0 0 58vw;scroll-snap-align:start}
+.continue-shelf{padding:0 clamp(16px,3vw,44px) 28px}
+.continue-rail{display:flex;gap:13px;overflow-x:auto;padding:2px 1px 9px;scrollbar-width:thin}
+.continue-card{position:relative;flex:0 0 clamp(220px,32vw,340px);border:0;padding:0;background:none;color:#fff;text-align:left}
+.continue-card img{display:block;width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:7px;background:#191a20}
+.continue-card strong{display:block;font-size:12px;margin-top:8px}
+.continue-left{position:absolute;left:8px;bottom:37px;padding:5px 8px;border-radius:4px;background:rgba(0,0,0,.78);font-size:10px;font-weight:800}
+.continue-progress{display:block;height:3px;background:#555;margin-top:5px;border-radius:5px;overflow:hidden}
+.continue-progress i{display:block;height:100%;background:#e50914}
+.bottom-nav{left:50%;right:auto;bottom:max(18px,env(safe-area-inset-bottom,18px));transform:translateX(-50%);width:min(560px,calc(100% - 34px));height:64px;padding:0 12px;gap:4px;border:1px solid rgba(255,255,255,.12);border-radius:999px;background:rgba(20,20,24,.88);box-shadow:0 12px 40px rgba(0,0,0,.45);backdrop-filter:blur(22px)}
+.bottom-nav button{height:52px;flex:1;border-radius:999px;gap:3px}
+.bottom-nav button.selected{background:rgba(229,9,20,.13);color:#fff}
+.bottom-nav button.selected svg{color:#e50914}
+.home-view{padding-bottom:100px}
+.catalog-shelf{padding-bottom:26px}
+.shelf-heading>span{display:none}
+@media(max-width:600px){.hero-carousel{min-height:510px;height:70vh;padding:32px 18px 70px;background-position:center center}.hero-carousel .hero-copy h1{font-size:38px;letter-spacing:-1.2px}.hero-carousel .hero-copy p{font-size:12px}.provider-rail{gap:7vw;padding:20px 18px 28px}.provider-rail img{height:44px;width:58vw;min-width:58vw;flex-basis:58vw}.bottom-nav{height:60px;bottom:max(14px,env(safe-area-inset-bottom,14px))}.bottom-nav button span{font-size:9px}.continue-card{flex-basis:245px}}
