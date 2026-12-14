@@ -185,7 +185,7 @@ function App() {
   const heroItems = useMemo(() => (catalogs.trendingMovies || []).filter(entry => entry?.background || entry?.poster).slice(0,7), [catalogs.trendingMovies]);
   const heroItem = heroItems[heroIndex] || catalogs.trendingMovies?.[0] || null;
   useEffect(() => { if(heroItems.length<2)return undefined; const timer=setInterval(()=>setHeroIndex(index=>(index+1)%heroItems.length),7000); return ()=>clearInterval(timer); }, [heroItems.length]);
-  const popularSeries = useMemo(() => { const seen=new Set(); return (catalogs.popularSeries || []).filter(entry => { const id=entry?.id || entry?.name; if(!id || seen.has(id)) return false; seen.add(id); const genres=(entry.genres || []).join(" ").toLowerCase(); return !/animation|children|family|rajzfilm|gyerek/.test(genres); }); }, [catalogs.popularSeries]);
+  const popularSeries = useMemo(() => { const seen=new Set(); return (catalogs.popularSeries || []).filter(entry => { const id=entry?.id || entry?.name; if(!id || seen.has(id)) return false; seen.add(id); const genres=(entry.genres || []).map(genre=>typeof genre==="string"?genre:genre?.name||"").join(" ").toLowerCase(); return !/animation|children|family|rajzfilm|gyerek/.test(genres); }); }, [catalogs.popularSeries]);
   const visibleSources = useMemo(() => streams.filter(stream => {
     if (sourceFilter === "all") return true;
     return providerFor(stream, live) === sourceFilter;
