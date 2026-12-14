@@ -20,6 +20,10 @@ public class NativePlayerPlugin extends Plugin {
             Intent intent = new Intent(getContext(), PlayerActivity.class);
             intent.putExtra("url", url);
             intent.putExtra("title", call.getString("title", "FilmTár"));
+            intent.putExtra("posterUrl", call.getString("posterUrl", ""));
+            intent.putExtra("overview", call.getString("overview", ""));
+            intent.putExtra("episodeTitle", call.getString("episodeTitle", ""));
+            intent.putExtra("seasonEpisode", call.getString("seasonEpisode", ""));
             intent.putExtra("apiBase", call.getString("apiBase", "https://tv-kafcbd.vercel.app"));
             intent.putExtra("imdbId", call.getString("imdbId", ""));
             intent.putExtra("mediaType", call.getString("mediaType", "movie"));
