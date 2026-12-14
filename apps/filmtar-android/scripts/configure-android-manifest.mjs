@@ -7,11 +7,13 @@ if (!/<application[^>]*android:usesCleartextTraffic=/.test(manifest)) {
 } else {
   manifest = manifest.replace(/(<application\b[^>]*?)android:usesCleartextTraffic="[^"]*"/, '$1android:usesCleartextTraffic="true"');
 }
-const activity = /<activity\b(?=[^>]*android:name="[^"]*MainActivity")[^>]*>/;
-if (!activity.test(manifest)) throw new Error("MainActivity manifest entry was not found after Capacitor sync.");
-manifest = manifest.replace(activity, tag => {
-  if (/android:screenOrientation=/.test(tag)) return tag.replace(/android:screenOrientation="[^"]*"/, 'android:screenOrientation="portrait"');
-  return tag.replace(/>$/, ' android:screenOrientation="portrait">');
-});
+const activities = [...manifest.matchAll(/<activity\b[^>]*>/g)];
+const mainActivity = activities.find(match => !match[0].includes("hu.filmtar.nativeplayer.PlayerActivity"));
+if (!mainActivity) throw new Error("Capacitor main activity manifest entry was not found.");
+const tag = mainActivity[0];
+const portraitTag = /android:screenOrientation=/.test(tag)
+  ? tag.replace(/android:screenOrientation="[^"]*"/, 'android:screenOrientation="portrait"')
+  : tag.replace(/>$/, ' android:screenOrientation="portrait">');
+manifest = manifest.replace(tag, portraitTag);
 writeFileSync(path, manifest);
-console.log("Android manifest configured: cleartext traffic enabled; MainActivity locked to portrait.");
+console.log("Android manifest configured: cleartext traffic enabled; app activity locked to portrait.");
