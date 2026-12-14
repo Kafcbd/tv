@@ -2,7 +2,8 @@ package hu.filmtar.nativeplayer;
 
 import android.content.Intent;
 import com.getcapacitor.Plugin;
-import com.getcapacitor.PluginCall;\nimport com.getcapacitor.JSObject;
+import com.getcapacitor.PluginCall;
+import com.getcapacitor.JSObject;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import org.json.JSONArray;
@@ -41,4 +42,12 @@ public class NativePlayerPlugin extends Plugin {
             call.reject("A natív FilmTár-lejátszó nem indítható: " + error.getMessage(), error);
         }
     }
+    @PluginMethod
+    public void getLastPlayback(PluginCall call) {
+        JSObject result = new JSObject();
+        String entry = getContext().getSharedPreferences("filmtar_playback", android.content.Context.MODE_PRIVATE).getString("last", "");
+        result.put("entry", entry);
+        call.resolve(result);
+    }
+
 }
