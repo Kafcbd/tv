@@ -54,6 +54,7 @@ public class PlayerActivity extends Activity {
     private float downX, downY, startBrightness;
     private int startVolume;
     private GestureDetector gestures;
+    private final Runnable hideControls = () -> { if (!locked && panel == null) { top.setVisibility(View.GONE); bottom.setVisibility(View.GONE); } };
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -84,7 +85,7 @@ public class PlayerActivity extends Activity {
     private Button button(String text, View.OnClickListener click) {
         Button b = new Button(this); b.setText(text); b.setTextSize(11); b.setAllCaps(false); b.setTextColor(Color.WHITE);
         b.setBackgroundTintList(android.content.res.ColorStateList.valueOf(0xCC282A30));
-        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-2, dp(42)); p.setMargins(dp(2), dp(2), dp(2), dp(2)); b.setLayoutParams(p); b.setOnClickListener(click); return b;
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-2, dp(42)); p.setMargins(dp(2), dp(2), dp(2), dp(2)); b.setLayoutParams(p); b.setOnClickListener(v -> { revealControls(); click.onClick(v); }); return b;
     }
     private TextView text(String value, int size) { TextView t = new TextView(this); t.setText(value); t.setTextSize(size); t.setTextColor(Color.WHITE); return t; }
 
@@ -301,7 +302,7 @@ public class PlayerActivity extends Activity {
     private String read(InputStream in)throws Exception{BufferedReader r=new BufferedReader(new InputStreamReader(in,StandardCharsets.UTF_8));StringBuilder b=new StringBuilder();String l;while((l=r.readLine())!=null)b.append(l);r.close();return b.toString();}
     private void cycleResize(){resize=resize==AspectRatioFrameLayout.RESIZE_MODE_FIT?AspectRatioFrameLayout.RESIZE_MODE_FILL:resize==AspectRatioFrameLayout.RESIZE_MODE_FILL?AspectRatioFrameLayout.RESIZE_MODE_ZOOM:AspectRatioFrameLayout.RESIZE_MODE_FIT;view.setResizeMode(resize);status(resize==0?"Illesztés":resize==1?"Kitöltés":"Nagyítás");}
     private void speed(){String[] names={"0,75×","1,0×","1,25×","1,5×","1,75×","2,0×"};float[] values={.75f,1f,1.25f,1.5f,1.75f,2f};new AlertDialog.Builder(this).setTitle("Sebesség").setItems(names,(d,w)->player.setPlaybackSpeed(values[w])).show();}
-    private void toggleLock(){locked=!locked;top.setVisibility(locked?View.GONE:View.VISIBLE);bottom.setVisibility(locked?View.GONE:View.VISIBLE);if(locked)view.hideController();else view.showController();status(locked?"Lejátszó zárolva":"Lejátszó feloldva");}
+    private void toggleLock(){locked=!locked;top.setVisibility(locked?View.GONE:View.VISIBLE);bottom.setVisibility(locked?View.GONE:View.VISIBLE);if(locked){ui.removeCallbacks(hideControls);view.hideController();}else{view.showController();revealControls();}status(locked?"Lejátszó zárolva":"Lejátszó feloldva");}
     private boolean gesture(MotionEvent e){
         if(locked){if(e.getAction()==MotionEvent.ACTION_UP){locked=false;top.setVisibility(View.VISIBLE);bottom.setVisibility(View.VISIBLE);view.showController();}return true;}
         gestures.onTouchEvent(e);
@@ -326,5 +327,5 @@ public class PlayerActivity extends Activity {
     }
     private void hidePanel(){if(panel!=null){root.removeView(panel);panel=null;}}
     @Override public void onBackPressed(){if(panel!=null)hidePanel();else finish();}
-    @Override protected void onDestroy(){if(player!=null){player.release();player=null;}io.shutdownNow();getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);super.onDestroy();}
+    @Override protected void onDestroy(){if(player!=null){player.release();player=null;}ui.removeCallbacks(hideControls);io.shutdownNow();getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);super.onDestroy();}
 }
