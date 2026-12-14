@@ -16,7 +16,7 @@ assert.match(main, /behaviorHints\?\.proxyHeaders\?\.request/, "proxy request he
 assert.match(main, /VideoPlayer\.initPlayer\(\{[\s\S]*?headers,[\s\S]*?displayMode: "landscape"/, "native ExoPlayer must receive URL headers and landscape mode");
 assert.match(main, /VideoPlayer\.isPlaying/, "native startup must be checked");
 assert.match(main, /Date\.now\(\) \+ 12000/, "native startup must have a bounded failover timeout");
-assert.match(main, /ExternalPlayer\.open\(\{ url: player\.url,[\s\S]*?headers \}/, "external playback must receive source headers");
+assert.match(main, /ExternalPlayer\.open\(\{ url: target\.url,[\s\S]*?headers \}/, "external playback must receive source headers");
 assert.match(main, /from "lucide-react"/, "navigation and controls must use Lucide SVG icons");
 assert.match(main, /from "@capacitor\/status-bar"/, "native status bar must be configured");
 assert.doesNotMatch(main, /<video ref=\{videoRef\} controls autoPlay playsInline \/>[\s\S]*?native-player-stage/, "native and web player views must remain distinct");
