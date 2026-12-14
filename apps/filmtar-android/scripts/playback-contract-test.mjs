@@ -40,7 +40,7 @@ assert.match(player, /nextEpisode\(\)/);
 assert.match(player, /showSources\(\)/);
 assert.match(manifest, /usesCleartextTraffic="true"/);
 assert.match(manifest, /PlayerActivity[\s\S]*screenOrientation="sensorLandscape"/);
-assert.match(manifestScript, /MainActivity[\s\S]*portrait/);
+assert.match(manifestScript, /screenOrientation="portrait"/);
 assert.match(external, /putExtra\("headers",\s*headerArray\)/);
 assert.match(external, /putExtra\("http-headers",\s*headerArray\)/);
 assert.match(external, /putExtra\("subs",\s*new String\[\]\{subtitleUrl\}\)/);
