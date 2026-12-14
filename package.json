@@ -6,7 +6,7 @@
   "scripts": {
     "start": "node --max-old-space-size=220 --max-semi-space-size=8 server.js",
     "dev": "node --watch server.js",
-    "test": "node scripts/verify.js && node scripts/matching-test.js && node scripts/catalog-test.js && node scripts/matching-architecture-test.js && node scripts/hoster-context-test.js && node scripts/aggregator-context-test.js && node scripts/aggregator-context-phase4-test.js && node scripts/aggregator-context-phase5-test.js && node scripts/netmozi-context-test.js && node scripts/server-smoke-test.js"
+    "test": "node scripts/verify.js && node scripts/matching-test.js && node scripts/catalog-test.js && node scripts/matching-architecture-test.js && node scripts/hoster-context-test.js && node scripts/aggregator-context-test.js && node scripts/aggregator-context-phase4-test.js && node scripts/aggregator-context-phase5-test.js && node scripts/netmozi-context-test.js && node scripts/scraper-registry-test.js && node scripts/server-smoke-test.js"
   },
   "dependencies": {
     "cors": "^2.8.5",
