@@ -131,7 +131,7 @@ function Shelf({ title, items, onOpen, icon: Icon }) {
     <section className="catalog-shelf">
       <div className="shelf-heading">
         <h2>{Icon && <Icon size={18} />} {title}</h2>
-        <span>{items.length} cím</span>
+        
       </div>
       <div className="poster-rail">
         {items.map((item, index) => <Poster key={item.id || title + index} item={item} onOpen={onOpen} />)}
@@ -145,7 +145,7 @@ function Badge({ children, tone = "neutral" }) {
 }
 
 function App() {
-  const [tab, setTab] = useState("home");
+  const [tab, setTab] = useState("home");\n  const [heroIndex, setHeroIndex] = useState(0);\n  const [continueWatching, setContinueWatching] = useState(() => { try { return JSON.parse(localStorage.getItem("filmtar-continue-watching") || "[]"); } catch { return []; } });
   const [online, setOnline] = useState(false);
   const [catalogs, setCatalogs] = useState({});
   const [liveChannels, setLiveChannels] = useState([]);
@@ -179,7 +179,7 @@ function App() {
     const matchesQuery = !query || clean(channel.name).toLocaleLowerCase("hu").includes(query.toLocaleLowerCase("hu"));
     return matchesCategory && matchesQuery;
   }), [liveChannels, liveCategory, query]);
-  const visibleSources = useMemo(() => streams.filter(stream => {
+  const heroItems = useMemo(() => (catalogs.trendingMovies || []).filter(entry => entry?.background || entry?.poster).slice(0,7), [catalogs.trendingMovies]);\n  const heroItem = heroItems[heroIndex] || catalogs.trendingMovies?.[0] || null;\n  const popularSeries = useMemo(() => { const seen=new Set(); return (catalogs.popularSeries || []).filter(entry => { const id=entry?.id || entry?.name; if(!id || seen.has(id)) return false; seen.add(id); const genres=(entry.genres || []).join(" ").toLowerCase(); return !/animation|children|family|rajzfilm|gyerek/.test(genres); }); }, [catalogs.popularSeries]);\n  const visibleSources = useMemo(() => streams.filter(stream => {
     if (sourceFilter === "all") return true;
     return providerFor(stream, live) === sourceFilter;
   }), [streams, sourceFilter]);
@@ -187,7 +187,7 @@ function App() {
   useEffect(() => {
     if (!native) return;
     StatusBar.setOverlaysWebView({ overlay: false }).catch(() => {});
-    StatusBar.setStyle({ style: StatusBarStyle.Light }).catch(() => {});
+    StatusBar.setStyle({ style: StatusBarStyle.Dark }).catch(() => {});
     StatusBar.setBackgroundColor({ color: "#090a0e" }).catch(() => {});
   }, [native]);
 
@@ -524,21 +524,31 @@ function App() {
 
       {tab === "home" && (
         <main className="home-view">
-          <section className="featured-hero" style={{ backgroundImage: "linear-gradient(90deg,rgba(5,6,9,.96) 0%,rgba(5,6,9,.72) 42%,rgba(5,6,9,.08) 100%),linear-gradient(0deg,#090a0e 0%,transparent 55%),url(" + imageFor(catalogs.trendingMovies?.[0]) + ")" }}>
+          <section className="featured-hero hero-carousel" style={{ backgroundImage: "linear-gradient(0deg,#090a0e 0%,rgba(5,6,9,.25) 55%,rgba(5,6,9,.18) 100%),linear-gradient(90deg,rgba(5,6,9,.3),transparent 65%),url(" + imageFor(heroItem) + ")" }}>
             <div className="hero-copy">
-              <span className="eyebrow"><span className="red-dot" /> FILMTÁR AJÁNLÓ</span>
-              <h1>{clean(catalogs.trendingMovies?.[0]?.name || "A következő kedvenced")}</h1>
-              <p>{clean(catalogs.trendingMovies?.[0]?.description || "Magyar filmek, sorozatok és élő televízió egy helyen.")}</p>
+              <span className="eyebrow"><span className="red-dot" /> KIEMELT TARTALOM</span>
+              <h1>{clean(heroItem?.name || "A következő kedvenced")}</h1>
+              <div className="hero-rating">{heroItem?.imdbRating ? <span>★ IMDb {heroItem.imdbRating}</span> : <span>FILMTÁR AJÁNLÓ</span>} {yearFor(heroItem) && <span>{yearFor(heroItem)}</span>}</div>
+              <p>{clean(heroItem?.description || "Válogatott magyar filmek és sorozatok.")}</p>
               <div className="hero-actions">
-                <button className="primary-button" onClick={() => catalogs.trendingMovies?.[0] && openItem(catalogs.trendingMovies[0])}><Play size={17} fill="currentColor" /> Lejátszás</button>
-                <button className="secondary-button" onClick={() => catalogs.trendingMovies?.[0] && openItem(catalogs.trendingMovies[0])}><Info size={17} /> Adatlap</button>
+                <button className="primary-button" onClick={() => heroItem && openItem(heroItem)}><Play size={17} fill="currentColor" /> Lejátszás</button>
+                <button className="secondary-button" onClick={() => heroItem && openItem(heroItem)}><Info size={17} /> Adatlap</button>
               </div>
             </div>
-            <div className="hero-fade" />
+            <div className="hero-dots">{heroItems.map((entry,index)=><button key={entry.id || index} aria-label={"Kiemelt "+(index+1)} className={index===heroIndex?"active":""} onClick={()=>setHeroIndex(index)} />)}</div>
           </section>
+          {continueWatching.length > 0 && <section className="continue-shelf"><div className="shelf-heading"><h2>Nézés folytatása</h2></div><div className="continue-rail">{continueWatching.map(entry=><button className="continue-card" key={entry.id} onClick={()=>openItem(entry.item)}><img src={imageFor(entry.item)} onError={event=>{event.currentTarget.src=FALLBACK_POSTER;}}/><span className="continue-left">{entry.remaining} perc van hátra</span><span className="continue-progress"><i style={{width:entry.progress+"%"}} /></span><strong>{clean(entry.item?.name)}</strong></button>)}</div></section>}
+          <div className="provider-rail" aria-label="Streaming szolgáltatók">
+            <img alt="Netflix" src="https://cdn.simpleicons.org/netflix/E50914" />
+            <img alt="HBO Max" src="https://cdn.simpleicons.org/hbo/FFFFFF" />
+            <img alt="Disney+" src="https://cdn.simpleicons.org/disneyplus/FFFFFF" />
+            <img alt="Prime Video" src="https://cdn.simpleicons.org/primevideo/00A8E0" />
+            <img alt="SkyShowtime" src="https://cdn.simpleicons.org/skyshowtime/FFFFFF" />
+            <img alt="Apple TV+" src="https://cdn.simpleicons.org/appletv/FFFFFF" />
+          </div>
           <div className="home-shelves">
             <Shelf title="Felkapott filmek" items={catalogs.trendingMovies} onOpen={openItem} icon={Film} />
-            <Shelf title="Népszerű sorozatok" items={catalogs.popularSeries} onOpen={openItem} icon={Tv} />
+            <Shelf title="Népszerű sorozatok" items={popularSeries} onOpen={openItem} icon={Tv} />
             <Shelf title="Magyar klasszikusok" items={catalogs.hungarianMovies} onOpen={openItem} icon={Clapperboard} />
             <Shelf title="Akció és kaland" items={catalogs.actionMovies} onOpen={openItem} icon={Play} />
             <Shelf title="Sci-fi és fantasy" items={catalogs.sciFiMovies} onOpen={openItem} icon={Film} />
@@ -560,7 +570,7 @@ function App() {
         </main>
       )}
 
-      {tab === "live" && (
+      {tab === "settings" && <main className="content-view settings-view"><div className="page-heading"><div><span className="eyebrow">FILMTÁR</span><h1>Beállítások</h1></div></div><p className="muted">A lejátszó és az alkalmazás beállításai.</p><button className="secondary-button" onClick={()=>setTab("home")}><Home size={17}/> Vissza a főoldalra</button></main>}\n\n      {tab === "live" && (
         <main className="content-view live-view">
           <div className="page-heading"><div><span className="eyebrow"><span className="red-dot" /> ÉLŐ KÖZVETÍTÉSEK</span><h1>Élő TV</h1><p className="muted">OnlineStream és hivatalos MédiaKlikk adások.</p></div><Badge tone="live">{liveChannels.length} csatorna</Badge></div>
           <div className="search-field"><Search size={19} /><input value={query} onChange={event => setQuery(event.target.value)} placeholder="Csatorna keresése…" /></div>
@@ -694,7 +704,7 @@ function App() {
         <nav className="bottom-nav">
           <button className={tab === "home" ? "selected" : ""} onClick={() => setTab("home")}><Home size={21} /><span>Főoldal</span></button>
           <button className={tab === "search" ? "selected" : ""} onClick={() => { setTab("search"); setQuery(""); }}><Search size={21} /><span>Keresés</span></button>
-          <button className={tab === "live" ? "selected" : ""} onClick={() => { setTab("live"); setQuery(""); }}><Tv size={21} /><span>Élő TV</span></button>
+          <button className={tab === "live" ? "selected" : ""} onClick={() => { setTab("live"); setQuery(""); }}><Tv size={21} /><span>Élő TV</span></button>\n          <button className={tab === "settings" ? "selected" : ""} onClick={() => setTab("settings")}><SettingsIcon size={21} /><span>Beállítások</span></button>
         </nav>
       )}
     </div>
