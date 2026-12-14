@@ -1,0 +1,13 @@
+const assert = require('node:assert/strict');
+const { extractSearchResults, isExactTitleResult } = require('../src/scrapers/sorozat_cc');
+const html = '<a href="/film/123/matrix">Matrix 1999 8.7</a><a href="/sorozat/1063/total-szivas">Totál szívás 2008 9.5</a>';
+const movies = extractSearchResults(html, 'movie');
+const series = extractSearchResults(html, 'series');
+assert.equal(movies.length, 1);
+assert.equal(series.length, 1);
+assert.equal(isExactTitleResult(series[0], 'Totál szívás', '2008–2013'), true);
+assert.equal(isExactTitleResult(series[0], 'Totál szívás', '2010–2013'), false);
+const { ALL_SCRAPERS } = require('../src/addon');
+const cc = ALL_SCRAPERS.find(item => item.id === 'sorozatcc');
+assert.deepEqual(cc.types, ['movie', 'series']);
+console.log('Sorozat.cc movie/series tests passed');

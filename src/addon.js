@@ -21,6 +21,9 @@ const { scrapeVideakid } = require('./scrapers/videakid');
 const { scrapeSorozatokNet } = require('./scrapers/sorozatok_net');
 const { scrapeOnianime } = require('./scrapers/onianime');
 const { scrapeSorozatCC } = require('./scrapers/sorozat_cc');
+const { scrapeFilmi } = require('./scrapers/filmi');
+const { scrapeMozigo24 } = require('./scrapers/mozigo24');
+const { shouldWarnCommunityUpload } = require('./matching/community-warning');
 
 const FAST_SCRAPER_IDS = new Set([
   'videa',
@@ -38,7 +41,9 @@ const FAST_SCRAPER_IDS = new Set([
   'sorozatoknet',
   'onlinestream',
   'onianime',
-  'sorozatcc'
+  'sorozatcc',
+  'filmi',
+  'mozigo24'
 ]);
 
 const ALL_SCRAPERS = [
@@ -57,7 +62,9 @@ const ALL_SCRAPERS = [
   { id: 'videakid', name: 'Videakid', fn: scrapeVideakid, fast: true },
   { id: 'sorozatoknet', name: 'Sorozatok.net', fn: scrapeSorozatokNet, fast: true },
   { id: 'onianime', name: 'OniAnime', fn: scrapeOnianime, fast: true },
-  { id: 'sorozatcc', name: 'Sorozat.cc', fn: scrapeSorozatCC, fast: true },
+  { id: 'sorozatcc', name: 'Sorozat.cc', fn: scrapeSorozatCC, fast: true, types: ['movie', 'series'] },
+  { id: 'filmi', name: 'Filmi.hu', fn: scrapeFilmi, fast: true, types: ['movie'] },
+  { id: 'mozigo24', name: 'MoziGo24', fn: scrapeMozigo24, fast: true, types: ['movie'] },
   { id: 'onlinestream', name: 'OnlineStream IPTV', fn: async () => [], fast: true },
   { id: 'onlinestream_local', name: 'OnlineStream Helyi TV-k', fn: async () => [], fast: true }
 ];
@@ -694,11 +701,14 @@ async function getStreams(type, rawId, config = {}) {
       if (s.yearVerified === false) {
         s.name = `${cleanName} ⚠️ [Lehet nem jó a videó!]`;
         s.title = `${cleanTitle}\n⚠️ FIGYELEM: Lehet, hogy nem a jó videó (nem ellenőrzött évszám/feltöltés)!`;
-      } else if (USER_UPLOAD_SOURCES.has(s.source)) {
+      } else if (USER_UPLOAD_SOURCES.has(s.source) && shouldWarnCommunityUpload(s)) {
         s.name = cleanName;
         if (!cleanTitle.includes('FIGYELEM') && !cleanTitle.includes('lehet, hogy nem a jó videó')) {
           s.title = `${cleanTitle}\n⚠️ Közösségi feltöltés – lehet, hogy nem a jó videó`;
         }
+      } else if (USER_UPLOAD_SOURCES.has(s.source)) {
+        s.name = cleanName;
+        s.title = cleanTitle;
       }
       delete s.description;
       s.url = String(s.url).trim().replace(/\s+/g, '%20');

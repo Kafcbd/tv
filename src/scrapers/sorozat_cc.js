@@ -155,7 +155,8 @@ function isExactTitleResult(result, candidate, year) {
 
   const resultYears = [...result.text.matchAll(/\b(19\d{2}|20\d{2})\b/g)];
   const resultYear = resultYears[resultYears.length - 1]?.[1];
-  if (year && resultYear && String(year) !== resultYear) return false;
+  const expectedYear = String(year || '').match(/\b(?:19|20)\d{2}\b/)?.[0] || '';
+  if (expectedYear && resultYear && expectedYear !== resultYear) return false;
   return true;
 }
 
@@ -1222,5 +1223,7 @@ module.exports = {
   extractDoodPassPath,
   isHungarianDub,
   mapVideaStreams,
-  isSupportedLegacySorozatRecord
+  isSupportedLegacySorozatRecord,
+  extractSearchResults,
+  isExactTitleResult
 };

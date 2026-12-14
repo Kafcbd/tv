@@ -27,9 +27,10 @@ function findBestDooPlayItem(results, meta) {
 
   for (const key of Object.keys(results)) {
     const item = results[key];
-    if (!item || !item.url) continue;
-
-    const isTvShow = item.url.includes('/tvshows/');
+    if (!item) continue;
+    const itemUrl = item.permalink || item.url;
+    if (!itemUrl) continue;
+    const isTvShow = item.type === 'dbmvs-tvshows' || itemUrl.includes('/tvshows/');
     if (isSeries && !isTvShow) continue;
     if (!isSeries && isTvShow) continue;
 
@@ -38,7 +39,7 @@ function findBestDooPlayItem(results, meta) {
       (meta.englishTitle && isTitleMatch(meta.englishTitle, item.title, meta.year, isSeries));
     if (!titleMatches) continue;
 
-    const itemYear = item.extra?.date ? parseInt(item.extra.date, 10) : null;
+    const itemYear = item.extra?.date ? parseInt(item.extra.date, 10) : item.date ? parseInt(item.date, 10) : null;
     let score = 100;
 
     if (targetYear && itemYear) {
@@ -51,7 +52,7 @@ function findBestDooPlayItem(results, meta) {
 
     if (score > bestScore) {
       bestScore = score;
-      bestItem = item;
+      bestItem = { ...item, url: itemUrl, extra: item.extra || { date: item.date } };
     }
   }
 
@@ -181,7 +182,7 @@ async function scrapeOnlineFilmek(meta) {
       let searchMatched = false;
 
       // 1. DooPlay search API with title & year verification
-      const apiUrl = `https://www.onlinefilmekingyen1.com/wp-json/dooplay/search/?keyword=${encodeURIComponent(term)}&nonce=7b089995bb`;
+      const apiUrl = `https://www.onlinefilmekingyen1.com/wp-json/dbmovies/v1/search?keyword=${encodeURIComponent(term)}`;
       try {
         const apiRes = await fetch(apiUrl, {
           headers: {
@@ -192,7 +193,7 @@ async function scrapeOnlineFilmek(meta) {
         });
         if (apiRes.ok) {
           const results = await apiRes.json();
-          const matched = findBestDooPlayItem(results, meta);
+          const matched = findBestDooPlayItem(results?.posts || results, meta);
           if (matched) {
             itemUrl = matched.url;
             postTitle = matched.title;
