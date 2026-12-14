@@ -213,9 +213,9 @@ function App() {
       requests.forEach(([key], index) => { nextCatalogs[key] = values[index + 1] || []; });
       setCatalogs(nextCatalogs);
       const categoryStart = 1 + requests.length;
-      const onlineChannels = values.slice(categoryStart, categoryStart + LIVE_CATEGORIES.length).flat();
+      const onlineChannels = values.slice(categoryStart, categoryStart + LIVE_CATEGORIES.length).flatMap((channels, index) => channels.map(channel => ({ ...channel, category: LIVE_CATEGORIES[index][0] })));
       const mediaStart = categoryStart + LIVE_CATEGORIES.length;
-      const officialChannels = values.slice(mediaStart).map(result => result?.meta).filter(Boolean);
+      const officialChannels = values.slice(mediaStart).map(result => result?.meta).filter(Boolean).map(channel => ({ ...channel, category: channel.id.includes("m4") ? "hu-live-sport" : "hu-live-orszagos" }));
       const unique = new Map();
       [...onlineChannels, ...officialChannels].forEach(channel => {
         if (channel?.id) unique.set(channel.id, { ...channel, type: "tv", behaviorHints: { ...(channel.behaviorHints || {}), isLive: true } });
