@@ -131,7 +131,7 @@ function Shelf({ title, items, onOpen, icon: Icon }) {
     <section className="catalog-shelf">
       <div className="shelf-heading">
         <h2>{Icon && <Icon size={18} />} {title}</h2>
-        <span>{items.length} cím</span>
+        
       </div>
       <div className="poster-rail">
         {items.map((item, index) => <Poster key={item.id || title + index} item={item} onOpen={onOpen} />)}
@@ -146,6 +146,8 @@ function Badge({ children, tone = "neutral" }) {
 
 function App() {
   const [tab, setTab] = useState("home");
+  const [heroIndex, setHeroIndex] = useState(0);
+  const [continueWatching, setContinueWatching] = useState(() => { try { return JSON.parse(localStorage.getItem("filmtar-continue-watching") || "[]"); } catch { return []; } });
   const [online, setOnline] = useState(false);
   const [catalogs, setCatalogs] = useState({});
   const [liveChannels, setLiveChannels] = useState([]);
@@ -171,6 +173,7 @@ function App() {
   const hlsRef = useRef(null);
   const playbackAttemptRef = useRef(0);
   const detailLoadRef = useRef(0);
+  const resumePositionRef = useRef(0);
 
   const native = Capacitor.isNativePlatform();
   const live = isLiveItem(item || meta);
@@ -179,24 +182,50 @@ function App() {
     const matchesQuery = !query || clean(channel.name).toLocaleLowerCase("hu").includes(query.toLocaleLowerCase("hu"));
     return matchesCategory && matchesQuery;
   }), [liveChannels, liveCategory, query]);
+  const heroItems = useMemo(() => (catalogs.trendingMovies || []).filter(entry => entry?.background || entry?.poster).slice(0,7), [catalogs.trendingMovies]);
+  const heroItem = heroItems[heroIndex] || catalogs.trendingMovies?.[0] || null;
+  useEffect(() => { if(heroItems.length<2)return undefined; const timer=setInterval(()=>setHeroIndex(index=>(index+1)%heroItems.length),7000); return ()=>clearInterval(timer); }, [heroItems.length]);
+  const popularSeries = useMemo(() => { const seen=new Set(); return (catalogs.popularSeries || []).filter(entry => { const id=entry?.id || entry?.name; if(!id || seen.has(id)) return false; seen.add(id); const genres=(entry.genres || []).map(genre=>typeof genre==="string"?genre:genre?.name||"").join(" ").toLowerCase(); return !/animation|children|family|rajzfilm|gyerek/.test(genres); }); }, [catalogs.popularSeries]);
   const visibleSources = useMemo(() => streams.filter(stream => {
     if (sourceFilter === "all") return true;
     return providerFor(stream, live) === sourceFilter;
   }), [streams, sourceFilter]);
 
   useEffect(() => {
+    if (!native || typeof NativePlayer.getLastPlayback !== "function") return;
+    NativePlayer.getLastPlayback().then(result => {
+      if (!result?.entry) return;
+      const saved = JSON.parse(result.entry);
+      if (!saved?.id || !saved?.name) return;
+      const resumeItem = { id: saved.id, name: saved.name, poster: saved.poster, background: saved.background, description: saved.description, type: saved.type, imdb_id: saved.imdb_id };
+      setContinueWatching(previous => [ { id: saved.id, item: resumeItem, positionMs: Number(saved.positionMs)||0, progress: Number(saved.progress)||0, remaining: Number(saved.remaining)||0 }, ...previous.filter(entry => entry.id !== saved.id) ].slice(0,12));
+    }).catch(() => {});
+  }, [native]);
+
+  useEffect(() => {
     if (!native) return;
     StatusBar.setOverlaysWebView({ overlay: false }).catch(() => {});
-    StatusBar.setStyle({ style: StatusBarStyle.Light }).catch(() => {});
+    StatusBar.setStyle({ style: StatusBarStyle.Dark }).catch(() => {});
     StatusBar.setBackgroundColor({ color: "#090a0e" }).catch(() => {});
   }, [native]);
 
   useEffect(() => {
     if (!native) return undefined;
+    const refreshProgress = () => {
+      if (typeof NativePlayer.getLastPlayback !== "function") return;
+      NativePlayer.getLastPlayback().then(result => {
+        if (!result?.entry) return;
+        const saved=JSON.parse(result.entry);
+        if (!saved?.id || !saved?.name) return;
+        const resumeItem={id:saved.id,name:saved.name,poster:saved.poster,background:saved.background,description:saved.description,type:saved.type,imdb_id:saved.imdb_id};
+        setContinueWatching(previous=>[{id:saved.id,item:resumeItem,positionMs:Number(saved.positionMs)||0,progress:Number(saved.progress)||0,remaining:Number(saved.remaining)||0},...previous.filter(entry=>entry.id!==saved.id)].slice(0,12));
+      }).catch(()=>{});
+    };
     const restoreWebScreen = () => {
       setTab(isLiveItem(item) ? "live" : "detail");
       setPlayer(null);
       setPlayerError("");
+      refreshProgress();
     };
     window.addEventListener("focus", restoreWebScreen);
     document.addEventListener("resume", restoreWebScreen);
@@ -396,6 +425,10 @@ function App() {
           await NativePlayer.open({
             url: player.url,
             title,
+            posterUrl: imageFor(meta || item),
+            overview: clean(episode?.overview || episode?.description || meta?.description || item?.description || ""),
+            episodeTitle: clean(episode?.title || episode?.name || ""),
+            seasonEpisode: episode ? `S${episode.season || 1} E${episode.episode || ""}` : "",
             apiBase: API_BASE,
             imdbId: String(meta?.imdb_id || meta?.imdbId || item?.imdb_id || item?.id || "").match(/tt\d+/)?.[0] || "",
             mediaType: live ? "tv" : (item?.type || "movie"),
@@ -405,8 +438,10 @@ function App() {
             channels: liveChannels,
             subtitles: streamSubtitles,
             itemId: item?.id || "",
-            currentEpisodeId: episode?.id || ""
+            currentEpisodeId: episode?.id || "",
+            resumePositionMs: resumePositionRef.current
           });
+          resumePositionRef.current = 0;
           if (!cancelled) setPlayerError("");
         } catch (failure) {
           if (!cancelled) await failover("Natív ExoPlayer-hiba: " + failure.message);
@@ -419,8 +454,18 @@ function App() {
     if (!video) return undefined;
     const onPlaying = () => setPlayerError("");
     const onError = () => { failover("A böngészős lejátszó hibát jelzett; következő forrás…"); };
+    const onTimeUpdate = () => {
+      const total=Number(video.duration), current=Number(video.currentTime);
+      if(!Number.isFinite(total)||total<60||!Number.isFinite(current))return;
+      const id=item?.id||meta?.id||player?.url;if(!id)return;
+      if(current>=total-45){setContinueWatching(previous=>{const next=previous.filter(entry=>entry.id!==id);try{localStorage.setItem("filmtar-continue-watching",JSON.stringify(next));}catch{}return next;});return;}
+      if(current<20)return;
+      const entry={id,item:{...(meta||item),name:clean(meta?.name||item?.name||"FilmTár"),background:imageFor(meta||item)},progress:Math.max(1,Math.min(99,Math.round(current/total*100))),remaining:Math.max(1,Math.ceil((total-current)/60))};
+      setContinueWatching(previous=>{const next=[entry,...previous.filter(value=>value.id!==id)].slice(0,12);try{localStorage.setItem("filmtar-continue-watching",JSON.stringify(next));}catch{}return next;});
+    };
     video.addEventListener("playing", onPlaying);
     video.addEventListener("error", onError);
+    video.addEventListener("timeupdate", onTimeUpdate);
     const startupTimer = setTimeout(() => {
       if (video.readyState < 2) failover("A stream 8 másodperc alatt nem indult el; következő forrás…");
     }, 8000);
@@ -458,6 +503,7 @@ function App() {
       clearTimeout(startupTimer);
       video.removeEventListener("playing", onPlaying);
       video.removeEventListener("error", onError);
+      video.removeEventListener("timeupdate", onTimeUpdate);
       hlsRef.current?.destroy();
       hlsRef.current = null;
       video.pause();
@@ -520,21 +566,31 @@ function App() {
 
       {tab === "home" && (
         <main className="home-view">
-          <section className="featured-hero" style={{ backgroundImage: "linear-gradient(90deg,rgba(5,6,9,.96) 0%,rgba(5,6,9,.72) 42%,rgba(5,6,9,.08) 100%),linear-gradient(0deg,#090a0e 0%,transparent 55%),url(" + imageFor(catalogs.trendingMovies?.[0]) + ")" }}>
+          <section className="featured-hero hero-carousel" style={{ backgroundImage: "linear-gradient(0deg,#090a0e 0%,rgba(5,6,9,.25) 55%,rgba(5,6,9,.18) 100%),linear-gradient(90deg,rgba(5,6,9,.3),transparent 65%),url(" + (heroItem?.background || imageFor(heroItem)) + ")" }}>
             <div className="hero-copy">
-              <span className="eyebrow"><span className="red-dot" /> FILMTÁR AJÁNLÓ</span>
-              <h1>{clean(catalogs.trendingMovies?.[0]?.name || "A következő kedvenced")}</h1>
-              <p>{clean(catalogs.trendingMovies?.[0]?.description || "Magyar filmek, sorozatok és élő televízió egy helyen.")}</p>
+              <span className="eyebrow"><span className="red-dot" /> KIEMELT TARTALOM</span>
+              <h1>{clean(heroItem?.name || "A következő kedvenced")}</h1>
+              <div className="hero-rating">{heroItem?.imdbRating ? <span>★ IMDb {heroItem.imdbRating}</span> : <span>FILMTÁR AJÁNLÓ</span>} {yearFor(heroItem) && <span>{yearFor(heroItem)}</span>}</div>
+              <p>{clean(heroItem?.description || "Válogatott magyar filmek és sorozatok.")}</p>
               <div className="hero-actions">
-                <button className="primary-button" onClick={() => catalogs.trendingMovies?.[0] && openItem(catalogs.trendingMovies[0])}><Play size={17} fill="currentColor" /> Lejátszás</button>
-                <button className="secondary-button" onClick={() => catalogs.trendingMovies?.[0] && openItem(catalogs.trendingMovies[0])}><Info size={17} /> Adatlap</button>
+                <button className="primary-button" onClick={() => heroItem && openItem(heroItem)}><Play size={17} fill="currentColor" /> Lejátszás</button>
+                <button className="secondary-button" onClick={() => heroItem && openItem(heroItem)}><Info size={17} /> Adatlap</button>
               </div>
             </div>
-            <div className="hero-fade" />
+            <div className="hero-dots">{heroItems.map((entry,index)=><button key={entry.id || index} aria-label={"Kiemelt "+(index+1)} className={index===heroIndex?"active":""} onClick={()=>setHeroIndex(index)} />)}</div>
           </section>
+          {continueWatching.length > 0 && <section className="continue-shelf"><div className="shelf-heading"><h2>Nézés folytatása</h2></div><div className="continue-rail">{continueWatching.map(entry=><button className="continue-card" key={entry.id} onClick={()=>{resumePositionRef.current=entry.positionMs||0;openItem(entry.item);}}><img src={imageFor(entry.item)} onError={event=>{event.currentTarget.src=FALLBACK_POSTER;}}/><span className="continue-left">{entry.remaining} perc van hátra</span><span className="continue-progress"><i style={{width:entry.progress+"%"}} /></span><strong>{clean(entry.item?.name)}</strong></button>)}</div></section>}
+          <div className="provider-rail" aria-label="Streaming szolgáltatók">
+            <img alt="Netflix" src="https://cdn.simpleicons.org/netflix/E50914" />
+            <img alt="HBO Max" src="https://cdn.simpleicons.org/hbo/FFFFFF" />
+            <img alt="Disney+" src="https://cdn.simpleicons.org/disneyplus/FFFFFF" />
+            <img alt="Prime Video" src="https://cdn.simpleicons.org/primevideo/00A8E0" />
+            <img alt="SkyShowtime" src="https://cdn.simpleicons.org/skyshowtime/FFFFFF" />
+            <img alt="Apple TV+" src="https://cdn.simpleicons.org/appletv/FFFFFF" />
+          </div>
           <div className="home-shelves">
             <Shelf title="Felkapott filmek" items={catalogs.trendingMovies} onOpen={openItem} icon={Film} />
-            <Shelf title="Népszerű sorozatok" items={catalogs.popularSeries} onOpen={openItem} icon={Tv} />
+            <Shelf title="Népszerű sorozatok" items={popularSeries} onOpen={openItem} icon={Tv} />
             <Shelf title="Magyar klasszikusok" items={catalogs.hungarianMovies} onOpen={openItem} icon={Clapperboard} />
             <Shelf title="Akció és kaland" items={catalogs.actionMovies} onOpen={openItem} icon={Play} />
             <Shelf title="Sci-fi és fantasy" items={catalogs.sciFiMovies} onOpen={openItem} icon={Film} />
@@ -555,6 +611,8 @@ function App() {
           </div>
         </main>
       )}
+
+      {tab === "settings" && <main className="content-view settings-view"><div className="page-heading"><div><span className="eyebrow">FILMTÁR</span><h1>Beállítások</h1></div></div><p className="muted">A lejátszó és az alkalmazás beállításai.</p><button className="secondary-button" onClick={()=>setTab("home")}><Home size={17}/> Vissza a főoldalra</button></main>}
 
       {tab === "live" && (
         <main className="content-view live-view">
@@ -691,6 +749,7 @@ function App() {
           <button className={tab === "home" ? "selected" : ""} onClick={() => setTab("home")}><Home size={21} /><span>Főoldal</span></button>
           <button className={tab === "search" ? "selected" : ""} onClick={() => { setTab("search"); setQuery(""); }}><Search size={21} /><span>Keresés</span></button>
           <button className={tab === "live" ? "selected" : ""} onClick={() => { setTab("live"); setQuery(""); }}><Tv size={21} /><span>Élő TV</span></button>
+          <button className={tab === "settings" ? "selected" : ""} onClick={() => setTab("settings")}><SettingsIcon size={21} /><span>Beállítások</span></button>
         </nav>
       )}
     </div>
