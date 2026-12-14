@@ -30,7 +30,8 @@ public class NativePlayerPlugin extends Plugin {
             intent.putExtra("subtitles", call.getArray("subtitles") == null ? "[]" : call.getArray("subtitles").toString());
             intent.putExtra("itemId", call.getString("itemId", ""));
             intent.putExtra("currentEpisodeId", call.getString("currentEpisodeId", ""));
-            getActivity().startActivity(intent);
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            getContext().startActivity(intent);
             call.resolve();
         } catch (Exception error) {
             call.reject("A natív FilmTár-lejátszó nem indítható: " + error.getMessage(), error);
