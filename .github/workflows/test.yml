@@ -3,10 +3,12 @@ name: Tests
 on:
   push:
     branches:
+      - main
       - test
       - merge/optimized-magyar-addon
   pull_request:
     branches:
+      - main
       - test
   workflow_dispatch:
 
