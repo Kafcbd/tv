@@ -42,6 +42,7 @@ public class PlayerActivity extends Activity {
     private JSONObject current = new JSONObject(), headers = new JSONObject();
     private String api = "https://tv-kafcbd.vercel.app", title = "FilmTár", imdb = "", type = "movie";
     private int sourceIndex = 0, resize = AspectRatioFrameLayout.RESIZE_MODE_FIT;
+    private String currentEpisodeId = "";
     private boolean locked = false, dragging = false;
     private float downX, downY, startBrightness;
     private int startVolume;
@@ -57,7 +58,7 @@ public class PlayerActivity extends Activity {
         api = i.getStringExtra("apiBase") == null ? api : i.getStringExtra("apiBase");
         imdb = i.getStringExtra("imdbId") == null ? "" : i.getStringExtra("imdbId");
         type = i.getStringExtra("mediaType") == null ? "movie" : i.getStringExtra("mediaType");
-        sourceIndex = i.getIntExtra("sourceIndex", 0);
+        sourceIndex = i.getIntExtra("sourceIndex", 0); currentEpisodeId = i.getStringExtra("currentEpisodeId") == null ? "" : i.getStringExtra("currentEpisodeId");
         sources = arr(i.getStringExtra("sources")); episodes = arr(i.getStringExtra("episodes"));
         channels = arr(i.getStringExtra("channels")); subtitles = arr(i.getStringExtra("subtitles"));
         buildUi();
@@ -183,7 +184,7 @@ public class PlayerActivity extends Activity {
                 URL url=new URL(api+"/stream/"+route+"/"+Uri.encode(id)+".json"); HttpURLConnection c=(HttpURLConnection)url.openConnection();
                 c.setConnectTimeout(15000); c.setReadTimeout(20000); c.setRequestProperty("Accept","application/json");
                 JSONObject result=new JSONObject(read(c.getInputStream())); JSONArray found=result.optJSONArray("streams"); if(found==null) found=new JSONArray();
-                JSONArray finalFound=found; ui.post(() -> { title=newTitle; type=route; sources=finalFound; sourceIndex=0;
+                JSONArray finalFound=found; ui.post(() -> { title=newTitle; type=route; sources=finalFound; sourceIndex=0; if(route.equals("series")) currentEpisodeId=id;
                     ((TextView)top.getChildAt(0)).setText(title); if(sources.length()>0) playSource(0); else status("Nincs elérhető forrás."); });
             } catch(Exception e) { ui.post(() -> status("Forráslekérés sikertelen: "+e.getMessage())); }
         });
