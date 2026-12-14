@@ -312,7 +312,7 @@ public class PlayerActivity extends Activity {
         try{Intent i=new Intent(Intent.ACTION_VIEW);i.setDataAndType(Uri.parse(current.optString("url")),"video/*");i.putExtra(Intent.EXTRA_TITLE,title);
             ArrayList<String> pairs=new ArrayList<>();Iterator<String> k=headers.keys();while(k.hasNext()){String key=k.next();pairs.add(key);pairs.add(headers.optString(key));}
             i.putExtra("headers",pairs.toArray(new String[0]));i.putExtra("http-headers",pairs.toArray(new String[0]));
-            if(subtitles.length()>0){JSONObject s=subtitles.optJSONObject(0);if(s!=null)i.putExtra("subs",new String[]{s.optString("url")});}
+            if(subtitleOriginals.length()>0){JSONObject s=subtitleOriginals.optJSONObject(0);if(s!=null)i.putExtra("subs",new String[]{s.optString("url")});}
             startActivity(Intent.createChooser(i,"Külső lejátszó"));
         }catch(Exception e){status("Külső lejátszó nem indítható.");}
     }
