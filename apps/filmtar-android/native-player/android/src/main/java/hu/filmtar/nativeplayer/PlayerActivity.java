@@ -58,7 +58,8 @@ public class PlayerActivity extends Activity {
     private int sourceIndex = 0, resize = AspectRatioFrameLayout.RESIZE_MODE_FIT;
     private float subtitleScale = 1.0f;
     private boolean subtitleBackground = true;
-    private String currentEpisodeId = "", itemId = "";\n    private long resumePositionMs = 0, lastProgressSaveMs = 0;
+    private String currentEpisodeId = "", itemId = "";
+    private long resumePositionMs = 0, lastProgressSaveMs = 0;
     private boolean locked = false, dragging = false;
     private long subtitleOffsetMs = 0;
     private int selectedSubtitleIndex = -1;
@@ -321,7 +322,8 @@ public class PlayerActivity extends Activity {
     }
 
     private void status(String message){if(message==null)return;if(clock!=null&&message.length()>0&&!message.equals(" ")){clock.setContentDescription(message);}}
-    private android.graphics.drawable.GradientDrawable drawerBackground(){android.graphics.drawable.GradientDrawable d=new android.graphics.drawable.GradientDrawable();d.setColor(0xF21A1B20);d.setCornerRadii(new float[]{dp(24),dp(24),dp(8),dp(8),dp(8),dp(8),dp(24),dp(24)});return d;}\n    private void hidePanel(){if(panel!=null){root.removeView(panel);panel=null;}}
+    private android.graphics.drawable.GradientDrawable drawerBackground(){android.graphics.drawable.GradientDrawable d=new android.graphics.drawable.GradientDrawable();d.setColor(0xF21A1B20);d.setCornerRadii(new float[]{dp(24),dp(24),dp(8),dp(8),dp(8),dp(8),dp(24),dp(24)});return d;}
+    private void hidePanel(){if(panel!=null){root.removeView(panel);panel=null;}}
     @Override public void onBackPressed(){if(panel!=null)hidePanel();else if(expanded)expanded=false;else finish();}
     @Override protected void onDestroy(){if(player!=null){player.release();player=null;}ui.removeCallbacks(hideControls);ui.removeCallbacks(ticker);io.shutdownNow();getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);super.onDestroy();}
     @Override protected void onDestroy(){ui.removeCallbacks(ticker);ui.removeCallbacks(hideControls);persistProgress();if(player!=null){player.release();player=null;}io.shutdownNow();super.onDestroy();}
