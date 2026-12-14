@@ -61,6 +61,7 @@ public class PlayerActivity extends Activity {
     private String currentEpisodeId = "";
     private boolean locked = false, dragging = false;
     private long subtitleOffsetMs = 0;
+    private int selectedSubtitleIndex = -1;
     private float downX, downY, startBrightness;
     private int startVolume;
     private GestureDetector gestures;
@@ -255,20 +256,10 @@ public class PlayerActivity extends Activity {
         if(next!=null) fetchStreams(type.equals("tv")?"tv":"series",next.optString("id"),next.optString("title",next.optString("name",title)));
     }
 
-    private void showTracks() {
-        hidePanel(); panel=new LinearLayout(this);panel.setOrientation(LinearLayout.VERTICAL);panel.setPadding(dp(18),dp(18),dp(18),dp(18));panel.setBackgroundColor(0xF21A1B20);
-        LinearLayout head=new LinearLayout(this);head.setGravity(Gravity.CENTER_VERTICAL);TextView titleView=text("Feliratok",22);titleView.setTypeface(null,1);head.addView(titleView,new LinearLayout.LayoutParams(0,-2,1));head.addView(button("Bezárás",v->hidePanel()));panel.addView(head);
-        LinearLayout columns=new LinearLayout(this);columns.setOrientation(LinearLayout.HORIZONTAL);ScrollView langs=new ScrollView(this);LinearLayout languageList=new LinearLayout(this);languageList.setOrientation(LinearLayout.VERTICAL);
-        languageList.addView(text("Nyelvek",14));languageList.addView(pill("Nincs",true));
-        HashMap<String,Integer> counts=new HashMap<>();for(int i=0;i<subtitles.length();i++){JSONObject s=subtitles.optJSONObject(i);if(s!=null){String l=s.optString("lang",s.optString("language","Egyéb"));counts.put(l,counts.containsKey(l)?counts.get(l)+1:1);}}
-        for(String l:counts.keySet())languageList.addView(pill(l+"   "+counts.get(l),false));
-        langs.addView(languageList);columns.addView(langs,new LinearLayout.LayoutParams(0,-1,1));
-        ScrollView files=new ScrollView(this);LinearLayout fileList=new LinearLayout(this);fileList.setOrientation(LinearLayout.VERTICAL);fileList.addView(text("Feliratok",14));
-        for(int i=0;i<subtitles.length();i++){JSONObject s=subtitles.optJSONObject(i);if(s==null)continue;final int ix=i;fileList.addView(button(s.optString("label",s.optString("lang","Felirat"))+"  ✓",v->{selectSubtitle(ix);}));}
-        fileList.addView(button("−0.5s",v->{subtitleOffsetMs-=500;cacheSubtitleFiles();}));fileList.addView(button("+0.5s",v->{subtitleOffsetMs+=500;cacheSubtitleFiles();}));fileList.addView(button("Magyar feliratok keresése",v->fetchSubtitles()));files.addView(fileList);columns.addView(files,new LinearLayout.LayoutParams(0,-1,1));panel.addView(columns,new LinearLayout.LayoutParams(-1,0,1));
-        FrameLayout.LayoutParams p=new FrameLayout.LayoutParams((int)(getResources().getDisplayMetrics().widthPixels*.58),-1,Gravity.RIGHT);p.setMargins(0,dp(8),dp(8),dp(8));root.addView(panel,p);
-    }
-    private void selectSubtitle(int index){try{JSONArray one=new JSONArray();one.put(subtitles.getJSONObject(index));subtitles=one;playSource(sourceIndex);hidePanel();}catch(Exception ignored){}}
+    private void showTracks(){hidePanel();panel=new LinearLayout(this);panel.setOrientation(LinearLayout.VERTICAL);panel.setPadding(dp(20),dp(18),dp(18),dp(18));panel.setBackground(drawerBackground());LinearLayout head=new LinearLayout(this);head.setGravity(Gravity.CENTER_VERTICAL);TextView heading=text("Feliratok",22);heading.setTypeface(null,1);head.addView(heading,new LinearLayout.LayoutParams(0,-2,1));head.addView(button("Bezárás",v->hidePanel()));panel.addView(head);LinearLayout cols=new LinearLayout(this);cols.setOrientation(LinearLayout.HORIZONTAL);LinearLayout langs=new LinearLayout(this);langs.setOrientation(LinearLayout.VERTICAL);langs.addView(text("Nyelvek",14));TextView none=pill("Nincs",selectedSubtitleIndex<0);langs.addView(none);none.setOnClickListener(v->{selectedSubtitleIndex=-1;try{player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT,true).clearOverridesOfType(C.TRACK_TYPE_TEXT).build());}catch(Exception ignored){}hidePanel();});TreeMap<String,Integer> counts=new TreeMap<>((a,b)->{boolean ah=a.equalsIgnoreCase("Magyar"),bh=b.equalsIgnoreCase("Magyar");if(ah!=bh)return ah?-1:1;return a.compareToIgnoreCase(b);});for(int i=0;i<subtitles.length();i++){JSONObject sub=subtitles.optJSONObject(i);if(sub==null)continue;String lang=sub.optString("lang",sub.optString("language","Egyéb"));String display=lang.equalsIgnoreCase("hu")||lang.equalsIgnoreCase("hun")||lang.toLowerCase(Locale.ROOT).contains("hungarian")?"Magyar":lang;counts.put(display,counts.getOrDefault(display,0)+1);}for(Map.Entry<String,Integer> e:counts.entrySet()){TextView chip=pill(e.getKey()+"  "+e.getValue(),false);langs.addView(chip);}ScrollView langScroll=new ScrollView(this);langScroll.addView(langs);cols.addView(langScroll,new LinearLayout.LayoutParams(0,-1,1));LinearLayout files=new LinearLayout(this);files.setOrientation(LinearLayout.VERTICAL);files.addView(text("Feliratfájlok",14));ScrollView fileScroll=new ScrollView(this);LinearLayout fileRows=new LinearLayout(this);fileRows.setOrientation(LinearLayout.VERTICAL);for(int i=0;i<subtitles.length();i++){JSONObject sub=subtitles.optJSONObject(i);if(sub==null)continue;final int index=i;String lang=sub.optString("lang",sub.optString("language","Felirat"));String label=sub.optString("label",lang+" felirat");TextView choice=pill(label,selectedSubtitleIndex==i);fileRows.addView(choice);choice.setOnClickListener(v->selectSubtitle(index));}for(Tracks.Group group:player==null?Collections.<Tracks.Group>emptyList():player.getCurrentTracks().getGroups()){if(group==null||group.getType()!=C.TRACK_TYPE_TEXT)continue;TrackGroup tg=group.getMediaTrackGroup();if(tg==null)continue;for(int i=0;i<group.length;i++){try{Format fmt=tg.getFormat(i);if(fmt==null)continue;String label="Beépített · "+(fmt.label==null?(fmt.language==null?"Felirat":fmt.language):fmt.label);TextView choice=pill(label,group.isTrackSelected(i));fileRows.addView(choice);final int ti=i;choice.setOnClickListener(v->{try{player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT,false).setOverrideForType(new TrackSelectionOverride(tg,Collections.singletonList(ti))).build());hidePanel();}catch(Exception ignored){status("A beépített felirat nem választható.");}});}catch(Exception ignored){}}}fileRows.addView(button("−0.5 s",v->{subtitleOffsetMs-=500;cacheSubtitleFiles();}));fileRows.addView(button("+0.5 s",v->{subtitleOffsetMs+=500;cacheSubtitleFiles();}));fileRows.addView(button("Magyar feliratok keresése",v->fetchSubtitles()));fileScroll.addView(fileRows);files.addView(fileScroll,new LinearLayout.LayoutParams(-1,0,1));cols.addView(files,new LinearLayout.LayoutParams(0,-1,2));panel.addView(cols,new LinearLayout.LayoutParams(-1,0,1));FrameLayout.LayoutParams p=new FrameLayout.LayoutParams((int)(getResources().getDisplayMetrics().widthPixels*.62),-1,Gravity.RIGHT);p.setMargins(0,dp(8),dp(8),dp(8));root.addView(panel,p);}
+    private void selectSubtitle(int index){try{if(index<0||index>=subtitles.length())return;selectedSubtitleIndex=index;rebuildCurrentMedia();hidePanel();}catch(Exception e){status("A felirat nem választható.");}}
+    private void rebuildCurrentMedia(){if(player==null||current==null)return;long position=Math.max(0,player.getCurrentPosition());boolean playing=player.getPlayWhenReady();try{String url=current.optString("url","");DefaultHttpDataSource.Factory http=new DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true).setDefaultRequestProperties(toHeaderMap(headers));DefaultDataSource.Factory data=new DefaultDataSource.Factory(this,http);MediaItem item=new MediaItem.Builder().setUri(Uri.parse(url)).setSubtitleConfigurations(subtitleConfigs()).build();boolean hls=type.equals("tv")||current.optBoolean("isLive",false)||url.toLowerCase(Locale.ROOT).contains("m3u8")||current.optString("type").contains("hls");player.setMediaSource(hls?new HlsMediaSource.Factory(data).createMediaSource(item):new ProgressiveMediaSource.Factory(data).createMediaSource(item));player.prepare();player.seekTo(position);player.setPlayWhenReady(playing);}catch(Exception e){status("A felirat alkalmazása nem sikerült.");}}
+    private Map<String,String> toHeaderMap(JSONObject json){Map<String,String> map=new HashMap<>();if(json!=null){Iterator<String> it=json.keys();while(it.hasNext()){String k=it.next();map.put(k,json.optString(k));}}return map;}
     private void showAudioTracks(){try{if(player==null){status("A lejátszó még nem áll készen.");return;}Tracks tracks=player.getCurrentTracks();ArrayList<String> labels=new ArrayList<>();ArrayList<TrackSelectionOverride> overrides=new ArrayList<>();int selected=0;for(Tracks.Group group:tracks.getGroups()){if(group==null||group.getType()!=C.TRACK_TYPE_AUDIO)continue;TrackGroup mediaGroup=group.getMediaTrackGroup();if(mediaGroup==null)continue;for(int i=0;i<group.length;i++){try{Format f=mediaGroup.getFormat(i);if(f==null)continue;String lang=f.language==null||f.language.trim().isEmpty()?"Ismeretlen nyelv":f.language;String name=f.label==null||f.label.trim().isEmpty()?lang:f.label;String detail=(f.sampleMimeType==null?"":f.sampleMimeType.replace("audio/","").toUpperCase(Locale.ROOT));labels.add(name+(detail.isEmpty()?"":" · "+detail));if(group.isTrackSelected(i))selected=labels.size()-1;}catch(RuntimeException ignored){}}overrides.add(new TrackSelectionOverride(mediaGroup,Collections.singletonList(0)));}if(labels.isEmpty()){new AlertDialog.Builder(this).setTitle("Hangsáv").setMessage("Alapértelmezett hangsáv").setPositiveButton("Rendben",null).show();return;}if(labels.size()==1){new AlertDialog.Builder(this).setTitle("Hangsáv").setMessage("Alapértelmezett hangsáv\n"+labels.get(0)).setPositiveButton("Rendben",null).show();return;}String[] choices=labels.toArray(new String[0]);new AlertDialog.Builder(this).setTitle("Hangsáv").setSingleChoiceItems(choices,selected,(dialog,which)->{try{int n=0;for(Tracks.Group group:player.getCurrentTracks().getGroups()){if(group==null||group.getType()!=C.TRACK_TYPE_AUDIO)continue;TrackGroup tg=group.getMediaTrackGroup();if(tg==null)continue;for(int i=0;i<group.length;i++){try{Format f=tg.getFormat(i);if(f!=null){if(n++==which){player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon().setOverrideForType(new TrackSelectionOverride(tg,Collections.singletonList(i))).build());dialog.dismiss();return;}}}catch(RuntimeException ignored){}}}}catch(Exception ignored){status("A hangsáv nem váltható.");}}).setNegativeButton("Bezárás",null).show();}catch(Exception e){status("A hangsávlista nem érhető el.");}}
     private void toggleMore(){if(extraActions!=null){bottom.removeView(extraActions);extraActions=null;expanded=false;return;}expanded=true;extraActions=new LinearLayout(this);extraActions.setGravity(Gravity.CENTER_VERTICAL);extraActions.addView(iconButton(R.drawable.ic_speed,v->speed(),40));extraActions.addView(iconButton(R.drawable.ic_aspect,v->cycleResize(),40));extraActions.addView(iconButton(R.drawable.ic_external,v->external(),40));extraActions.addView(iconButton(R.drawable.ic_info,v->{infoBlock.setVisibility(View.VISIBLE);revealControls();},40));bottom.addView(extraActions,1);}
 
@@ -287,7 +278,7 @@ public class PlayerActivity extends Activity {
         status("Felirat megjelenítés frissítve");
     }
 
-    private void cacheSubtitleFiles() {
+    private int languageRank(JSONObject s){String l=s.optString("lang",s.optString("language","")).toLowerCase(Locale.ROOT);return l.equals("hu")||l.equals("hun")||l.contains("hungarian")?0:l.equals("en")||l.equals("eng")?2:1;}\n\n    private void cacheSubtitleFiles() {
         if (subtitleOriginals.length() == 0) { status("Nincs külső felirat."); return; }
         JSONArray originals = subtitleOriginals;
         io.execute(() -> {
@@ -311,7 +302,7 @@ public class PlayerActivity extends Activity {
                     try(java.io.FileOutputStream stream=new java.io.FileOutputStream(output)){stream.write(subtitleText.getBytes(StandardCharsets.UTF_8));}
                     JSONObject copy=new JSONObject(entry.toString());copy.put("url",Uri.fromFile(output).toString());local.put(copy);
                 }
-                ui.post(()->{if(local.length()>0){subtitles=local;playSource(sourceIndex);status("Felirat-időzítés: "+(subtitleOffsetMs/1000.0)+" mp");}});
+                ui.post(()->{if(local.length()>0){subtitles=local;subtitleOriginals=originals;rebuildCurrentMedia();status("Felirat-időzítés: "+(subtitleOffsetMs/1000.0)+" mp");}});
             } catch(Exception error) { ui.post(()->status("A külső felirat gyorsítótárazása nem sikerült.")); }
         });
     }
@@ -329,29 +320,7 @@ public class PlayerActivity extends Activity {
         matcher.appendTail(output);return output.toString();
     }
 
-    private void fetchSubtitles() {
-        if(imdb.isEmpty())return;
-        io.execute(() -> {
-            try {
-                URL url=new URL("https://opensubtitles-v3.strem.io/subtitles/"+(type.equals("series")?"series":"movie")+"/"+Uri.encode(imdb)+".json");
-                HttpURLConnection c=(HttpURLConnection)url.openConnection(); c.setConnectTimeout(12000); c.setReadTimeout(15000);
-                JSONObject response=new JSONObject(read(c.getInputStream())); JSONArray found=response.optJSONArray("subtitles"); if(found==null)found=new JSONArray();
-                JSONArray preferred=new JSONArray(), english=new JSONArray();
-                for(int pass=0;pass<2;pass++){
-                    JSONArray input=pass==0?subtitles:found;
-                    for(int i=0;i<input.length();i++){
-                        JSONObject entry=input.optJSONObject(i); if(entry==null)continue;
-                        String subtitleUrl=entry.optString("url",entry.optString("uri","")); if(!subtitleUrl.startsWith("http"))continue;
-                        String lang=entry.optString("lang",entry.optString("language","")).toLowerCase(Locale.ROOT);
-                        if(lang.equals("hu")||lang.equals("hun")||lang.contains("hungarian"))preferred.put(entry);
-                        else if(lang.equals("en")||lang.equals("eng")||lang.contains("english"))english.put(entry);
-                    }
-                }
-                JSONArray result=preferred.length()>0?preferred:english;
-                if(result.length()>0)ui.post(()->{subtitleOriginals=result;subtitles=result;cacheSubtitleFiles();status(preferred.length()>0?"Magyar felirat betöltve":"Angol felirat betöltve");});
-            }catch(Exception e){ui.post(()->{if(subtitleOriginals.length()>0)cacheSubtitleFiles();else status("Külső felirat nem érhető el.");});}
-        });
-    }
+    private void fetchSubtitles(){if(imdb.isEmpty()){status("Ehhez a tartalomhoz nincs IMDb-azonosító.");return;}io.execute(()->{try{String path=type.equals("series")?"series":"movie";if(type.equals("series")){Matcher m=Pattern.compile("S(\\d+)\\s*E(\\d+)",Pattern.CASE_INSENSITIVE).matcher(seasonEpisode);if(m.find())path+="/"+Uri.encode(imdb+":"+m.group(1)+":"+m.group(2));else path+="/"+Uri.encode(imdb);}else path+="/"+Uri.encode(imdb);URL url=new URL("https://opensubtitles-v3.strem.io/subtitles/"+path+".json");HttpURLConnection c=(HttpURLConnection)url.openConnection();c.setConnectTimeout(12000);c.setReadTimeout(15000);c.setRequestProperty("User-Agent","FilmTar/1.0");c.setRequestProperty("Accept","application/json");JSONObject response=new JSONObject(read(c.getInputStream()));JSONArray found=response.optJSONArray("subtitles");if(found==null)found=new JSONArray();ArrayList<JSONObject> ordered=new ArrayList<>();for(int i=0;i<found.length();i++){JSONObject entry=found.optJSONObject(i);if(entry!=null&&entry.optString("url",entry.optString("uri","")).startsWith("http"))ordered.add(entry);}ordered.sort((a,b)->Integer.compare(languageRank(a),languageRank(b)));JSONArray result=new JSONArray();for(JSONObject entry:ordered)result.put(entry);ui.post(()->{if(result.length()>0){subtitleOriginals=result;subtitles=result;selectedSubtitleIndex=-1;showTracks();status("Feliratok betöltve: "+result.length());}else status("Nem található külső felirat.");});}catch(Exception e){ui.post(()->status("A feliratlekérés sikertelen."));}});}
 
     private String read(InputStream in)throws Exception{BufferedReader r=new BufferedReader(new InputStreamReader(in,StandardCharsets.UTF_8));StringBuilder b=new StringBuilder();String l;while((l=r.readLine())!=null)b.append(l).append("\n");r.close();return b.toString();}
     private void cycleResize(){resize=resize==AspectRatioFrameLayout.RESIZE_MODE_FIT?AspectRatioFrameLayout.RESIZE_MODE_FILL:resize==AspectRatioFrameLayout.RESIZE_MODE_FILL?AspectRatioFrameLayout.RESIZE_MODE_ZOOM:AspectRatioFrameLayout.RESIZE_MODE_FIT;view.setResizeMode(resize);status(resize==0?"Illesztés":resize==1?"Kitöltés":"Nagyítás");}
@@ -375,7 +344,7 @@ public class PlayerActivity extends Activity {
     }
 
     private void status(String message){if(message==null)return;if(clock!=null&&message.length()>0&&!message.equals(" ")){clock.setContentDescription(message);}}
-    private void hidePanel(){if(panel!=null){root.removeView(panel);panel=null;}}
+    private android.graphics.drawable.GradientDrawable drawerBackground(){android.graphics.drawable.GradientDrawable d=new android.graphics.drawable.GradientDrawable();d.setColor(0xF21A1B20);d.setCornerRadii(new float[]{dp(24),dp(24),dp(8),dp(8),dp(8),dp(8),dp(24),dp(24)});return d;}\n    private void hidePanel(){if(panel!=null){root.removeView(panel);panel=null;}}
     @Override public void onBackPressed(){if(panel!=null)hidePanel();else if(expanded)expanded=false;else finish();}
     @Override protected void onDestroy(){if(player!=null){player.release();player=null;}ui.removeCallbacks(hideControls);ui.removeCallbacks(ticker);io.shutdownNow();getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);super.onDestroy();}
 }
