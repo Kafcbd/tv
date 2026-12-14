@@ -59,7 +59,8 @@ const providerFor = (stream, isLive = false) => {
   if (/onlinestream|grade.?tv|iptv|közvetlen/.test(text)) return "onlinestream";
   return isLive ? "onlinestream" : (stream?.sourceName || stream?.source || "egyéb");
 };
-const audioLabel = stream => stream?.audio || stream?.audioLanguage || stream?.language || stream?.behaviorHints?.audioLanguage || "";\nconst audioBadgeLabel = (stream, live) => { const label = audioLabel(stream); if (!label) return live ? "Élő hang" : "Szinkron"; return /magyar|hungarian|^hu$/i.test(String(label)) ? "Szinkron" : label; };
+const audioLabel = stream => stream?.audio || stream?.audioLanguage || stream?.language || stream?.behaviorHints?.audioLanguage || "";
+const audioBadgeLabel = (stream, live) => { const label = audioLabel(stream); if (!label) return live ? "Élő hang" : "Szinkron"; return /magyar|hungarian|^hu$/i.test(String(label)) ? "Szinkron" : label; };
 const hasSubtitle = stream => Boolean(
   stream?.subtitles || stream?.subtitle || stream?.subtitleUrl ||
   stream?.behaviorHints?.subtitles?.length
