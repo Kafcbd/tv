@@ -13,6 +13,26 @@ const {
 
 const OKRU_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)';
 const { createSourcePageContext } = require('../matching/source-page');
+const { getSearchTitleVariants, normalizeSearchTitle } = require('../utils/search-terms');
+
+function getFilmezekItemYear(item) {
+  const direct = parseInt(item.MovieYear || item.year || '', 10);
+  if (!Number.isNaN(direct) && direct > 1800) return direct;
+  const coverYear = String(item.MovieCover || '').match(/(?:19|20)\d{2}/);
+  return coverYear ? parseInt(coverYear[0], 10) : null;
+}
+
+function scoreFilmezekItem(item, meta) {
+  const title = normalizeSearchTitle(item.MovieTitle || item.value || item.label || '');
+  const clean = title.replace(/\b(?:19|20)\d{2}\b/g, '').replace(/\s+/g, ' ').trim();
+  const targets = new Set(getSearchTitleVariants(meta).map(normalizeSearchTitle));
+  const imdb = Boolean(meta.imdbId && String(item.MovieCover || '').toLowerCase().includes(String(meta.imdbId).toLowerCase()));
+  const exact = targets.has(title) || targets.has(clean);
+  if (!imdb && !exact) return null;
+  const year = getFilmezekItemYear(item), targetYear = parseInt(meta.year || '', 10);
+  if (!meta.season && targetYear && year && Math.abs(year - targetYear) > 1) return null;
+  return (imdb ? 2000 : 1000) + (year && targetYear ? (year === targetYear ? 250 : 100) : 0);
+}
 
 /**
  * Extracts smooth, non-buffering HLS track playlists & direct MP4 streams from OK.ru embed URLs.
@@ -80,22 +100,10 @@ async function resolveVideaEmbed(embedUrl, resolverContext = null) {
 
 async function scrapeFilmezek(meta) {
   const streams = [];
-  const searchTerms = [];
-
   const hu = meta.hungarianTitle || meta.englishTitle;
   if (!hu) return streams;
-
-  // Filmezek autocomplete search handles titles very well
-  searchTerms.push(hu);
-  const strippedHu = hu.replace(/^(?:A|Az)\s+/i, '');
-  if (strippedHu !== hu) searchTerms.push(strippedHu);
-
-  if (meta.englishTitle && meta.englishTitle !== hu) {
-    searchTerms.push(meta.englishTitle);
-    const strippedEn = meta.englishTitle.replace(/^(?:The|A|An)\s+/i, '');
-    if (strippedEn !== meta.englishTitle) searchTerms.push(strippedEn);
-  }
-
+  const searchTerms = getSearchTitleVariants(meta);
+  const targetYear = meta.year ? parseInt(meta.year, 10) : null;
   const seenUrls = new Set();
 
   for (const term of searchTerms) {
@@ -110,30 +118,22 @@ async function scrapeFilmezek(meta) {
       const items = await res.json();
       if (!Array.isArray(items) || items.length === 0) continue;
 
-      // Filter matching item by IMDb ID or title + ±1 year similarity
       const isSeries = Boolean(meta.season);
-      const targetYear = meta.year ? parseInt(meta.year, 10) : null;
-      let matchingItems = items.filter(it => it.MovieCover && meta.imdbId && it.MovieCover.includes(meta.imdbId));
-      if (matchingItems.length === 0) {
-        matchingItems = items.filter(it => {
-          const title = it.MovieTitle || it.value || it.label || '';
-          const itemYear = parseInt(it.MovieYear || it.year || '', 10);
-          if (!isSeries && targetYear && !isNaN(itemYear) && Math.abs(itemYear - targetYear) > 1) {
-            return false;
-          }
-          if (isSeries && it.type === 'online-sorozatok') {
-            return isTitleMatch(hu, title, meta.year, true) && (!meta.season || title.includes(`${meta.season}.`));
-          }
-          if (!isSeries && it.type === 'online-filmek') {
-            return isTitleMatch(hu, title, meta.year, false) || isTitleMatch(meta.englishTitle, title, meta.year, false);
-          }
-          return false;
-        });
+      let matchingItems;
+      if (isSeries) {
+        matchingItems = items.filter(it => it.type === 'online-sorozatok' &&
+          isTitleMatch(hu, it.MovieTitle || it.value || it.label || '', meta.year, true) &&
+          (!meta.season || String(it.MovieTitle || '').includes(String(meta.season) + '.')));
+      } else {
+        matchingItems = items
+          .filter(it => it.type === 'online-filmek' || !it.type)
+          .map(item => ({ item, score: scoreFilmezekItem(item, meta) }))
+          .filter(entry => entry.score !== null)
+          .sort((a, b) => b.score - a.score)
+          .map(entry => entry.item);
       }
-
       if (matchingItems.length === 0) continue;
-
-      for (const matchingItem of matchingItems.slice(0, 3)) {
+      for (const matchingItem of matchingItems.slice(0, 5)) {
         const pageType = matchingItem.type || (meta.season ? 'online-sorozatok' : 'online-filmek');
         const itemUrl = `https://filmezek.com/${pageType}/${matchingItem.MovieSlug}/`;
 
@@ -148,13 +148,15 @@ async function scrapeFilmezek(meta) {
         // Check IMDb ID and release year on detail page HTML.
         const pageCheck = !isSeries ? checkPageMetadata(pageHtml, meta) : null;
         if (!isSeries && !pageCheck.match) continue;
+        const itemYear = !isSeries ? getFilmezekItemYear(matchingItem) : null;
+        const yearVerified = Boolean(targetYear && itemYear && Math.abs(itemYear - targetYear) <= 1) || Boolean(pageCheck?.verified && pageCheck?.match);
         const imdbMatched = Boolean(meta.imdbId && matchingItem.MovieCover && matchingItem.MovieCover.includes(meta.imdbId));
         const resultTitleMatched = imdbMatched || isTitleMatch(hu, matchingItem.MovieTitle || '', meta.year, isSeries) ||
           (meta.englishTitle && isTitleMatch(meta.englishTitle, matchingItem.MovieTitle || '', meta.year, isSeries));
         const episodeText = String(matchingItem.MovieTitle || '') + ' ' + pageHtml.slice(0, 12000);
         const episodeMatch = episodeText.match(/\bS(\d{1,2})\s*E(\d{1,3})\b/i) || episodeText.match(/\b(\d{1,2})\s*[xX]\s*(\d{1,3})\b/) || episodeText.match(/\b(\d{1,2})\.?\s*évad\s*(\d{1,3})\.?\s*rész\b/i);
         const episodeVerified = Boolean(isSeries && episodeMatch && Number(episodeMatch[1]) === Number(meta.season) && Number(episodeMatch[2]) === Number(meta.episode));
-        const sourceContext = createSourcePageContext({ sourceId: 'filmezek', url: itemUrl, title: matchingItem.MovieTitle || hu, meta, pageLoaded: true, titleMatched: Boolean(resultTitleMatched), season: meta.season, episode: meta.episode, seasonMatched: episodeVerified, episodeMatched: episodeVerified, yearMatched: Boolean(pageCheck?.match) });
+        const sourceContext = createSourcePageContext({ sourceId: 'filmezek', url: itemUrl, title: matchingItem.MovieTitle || hu, meta, pageLoaded: true, titleMatched: Boolean(resultTitleMatched), season: meta.season, episode: meta.episode, seasonMatched: episodeVerified, episodeMatched: episodeVerified, yearMatched: yearVerified });
 
         // Extract embed urls from data-url attributes and iframes
         const dataUrls = [...pageHtml.matchAll(/data-url=["']([^"']+)["']/g)].map(m => m[1]);
@@ -186,7 +188,7 @@ async function scrapeFilmezek(meta) {
               source: 'filmezek',
               sourcePage: { ...sourceContext.sourcePage },
               embed: { provider: 'videa', title: vs.videoTitle || '', url: '' },
-              yearVerified: Boolean(pageCheck?.match),
+              yearVerified,
               behaviorHints: { bingeGroup: `hu-filmezek-videa-${qualLabel}` }
             });
           }
@@ -196,7 +198,7 @@ async function scrapeFilmezek(meta) {
           for (const os of okStreams) {
             if (seenUrls.has(os.url)) continue;
             seenUrls.add(os.url);
-            os.yearVerified = Boolean(pageCheck?.match);
+            os.yearVerified = yearVerified;
             streams.push(os);
           }
         }
@@ -215,6 +217,8 @@ async function scrapeFilmezek(meta) {
 
 module.exports = {
   scrapeFilmezek,
+  scoreFilmezekItem,
+  getFilmezekItemYear,
   extractOkRuStreams,
   resolveVideaEmbed
 };

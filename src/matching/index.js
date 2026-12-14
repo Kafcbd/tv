@@ -23,7 +23,11 @@ function processCandidates(meta, streams, options = {}) {
   return streams.map((raw, index) => {
     const candidate = normalizeCandidate(meta, raw);
     const score = scoreCandidate(meta, candidate);
-    const embedScore = scoreMatch(meta, { title: normalizeEmbedTitleForComparison(candidate.embed && candidate.embed.title) });
+    const embedScore = scoreMatch(meta, {
+      title: normalizeEmbedTitleForComparison(candidate.embed && candidate.embed.title),
+      source: candidate.stream.source,
+      yearVerified: candidate.stream.yearVerified
+    });
     const verification = verifyCandidate(candidate, score.titleScore, embedScore.titleScore);
     return { raw, candidate, score, verification, index };
   }).filter(item => item.verification.accepted && item.score.score >= minScore)

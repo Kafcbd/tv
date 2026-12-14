@@ -6,7 +6,7 @@
   "scripts": {
     "start": "node --max-old-space-size=220 --max-semi-space-size=8 server.js",
     "dev": "node --watch server.js",
-    "test": "node scripts/verify.js && node scripts/matching-test.js && node scripts/catalog-test.js && node scripts/matching-architecture-test.js && node scripts/hoster-context-test.js && node scripts/aggregator-context-test.js && node scripts/aggregator-context-phase4-test.js && node scripts/aggregator-context-phase5-test.js && node scripts/netmozi-context-test.js && node scripts/filmi-scraper-test.js && node scripts/mozigo24-scraper-test.js && node scripts/sorozatcc-movie-series-test.js && node scripts/community-warning-test.js && node scripts/scraper-registry-test.js && node scripts/server-smoke-test.js && node scripts/filmtar-core-test.cjs && node scripts/embed-title-normalization-test.js"
+    "test": "node scripts/verify.js && node scripts/matching-test.js && node scripts/catalog-test.js && node scripts/matching-architecture-test.js && node scripts/hoster-context-test.js && node scripts/aggregator-context-test.js && node scripts/aggregator-context-phase4-test.js && node scripts/aggregator-context-phase5-test.js && node scripts/netmozi-context-test.js && node scripts/filmi-scraper-test.js && node scripts/matrix-search-regression-test.js && node scripts/mozigo24-scraper-test.js && node scripts/sorozatcc-movie-series-test.js && node scripts/community-warning-test.js && node scripts/scraper-registry-test.js && node scripts/server-smoke-test.js && node scripts/filmtar-core-test.cjs && node scripts/embed-title-normalization-test.js"
   },
   "dependencies": {
     "cors": "^2.8.5",

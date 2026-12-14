@@ -204,11 +204,26 @@ function scoreMatch(meta, stream) {
     }
   }
 
+  // Videa/Indavideo uploads often prepend channel labels or append release tags
+  // between the exact title and year. Their scrapers already verify title,
+  // runtime and the requested release year; retain that verified evidence.
+  const uploadSource = String(stream.source || '').toLowerCase();
+  const targetYear = normalizeYear(meta.year);
+  if (!meta.season && targetYear && stream.yearVerified === true &&
+      (uploadSource === 'videa' || uploadSource === 'indavideo')) {
+    const candidateWords = new Set(streamTitles.flatMap(title => normalizeText(title).split(' ')).filter(Boolean));
+    const hasExactYear = candidateWords.has(String(targetYear));
+    const hasTitle = metadataTitles.some(title => {
+      const words = normalizeText(title).split(' ').filter(Boolean);
+      return words.length > 0 && words.every(word => candidateWords.has(word));
+    });
+    if (hasExactYear && hasTitle) bestTitleScore = Math.max(bestTitleScore, 0.85);
+  }
+
   const titleScore = Math.round(bestTitleScore * 100);
 
   // Verification may improve an imperfect title match, but never exceed 100.
   // Exact title matches already have the maximum score.
-  const targetYear = normalizeYear(meta.year);
   const hasVerifiedMovieYear = Boolean(
     targetYear &&
     !meta.season &&

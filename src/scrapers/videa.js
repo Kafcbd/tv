@@ -4,6 +4,9 @@
  * Features strict duration, category, and title matching so only real, full movies/episodes are returned.
  */
 
+const { getSearchTitleVariants } = require('../utils/search-terms');
+const { createSourcePageContext } = require('../matching/source-page');
+
 const STATIC_SECRET = 'xHb0ZvME5q8CBcoQi6AngerDu3FGO9fkUlwPmLVY_RTzj2hJIS4NasXWKy1td7p';
 
 function rc4Decrypt(cipherBuf, keyStr) {
@@ -682,11 +685,12 @@ async function scrapeVidea(meta) {
     searchTerms.push(`${hu} S${sPad}E${ePad}`);
     searchTerms.push(`${hu} ${s}x${ePad}`);
   } else {
-    // Movies: Prioritize year-specific query first so remakes (e.g. 2016 vs 1960) surface first
-    if (meta.year) searchTerms.push(`${hu} ${meta.year}`);
-    searchTerms.push(`${hu} teljes film`);
-    searchTerms.push(`${hu} teljes film magyarul`);
-    searchTerms.push(hu);
+    // Try accented HU, ASCII HU and English forms; exact year queries come first.
+    for (const title of getSearchTitleVariants(meta)) {
+      if (meta.year) searchTerms.push(`${title} ${meta.year}`);
+      searchTerms.push(`${title} teljes film`);
+      searchTerms.push(title);
+    }
   }
 
   const SKIP_CATEGORIES = new Set([
@@ -698,7 +702,7 @@ async function scrapeVidea(meta) {
 
   // Parallel search-page fetching drops typical Videa latency from ~5s down to ~1.5s
   const searchHtmlList = await Promise.all(
-    searchTerms.slice(0, 4).map(async (term) => {
+    searchTerms.slice(0, 6).map(async (term) => {
       try {
         const searchUrl = `https://videa.hu/kereses/${encodeURIComponent(term)}`;
         const res = await fetch(searchUrl, {
@@ -748,9 +752,8 @@ async function scrapeVidea(meta) {
   const videoDataList = await Promise.all(
     candidateItems.map(async (item) => {
       const data = await extractVideaStreams(item.vid).catch(() => null);
-      if (data && !data.uploadYear && item.cardUploadYear) {
-        data.uploadYear = item.cardUploadYear;
-      }
+      if (data && !data.uploadYear && item.cardUploadYear) data.uploadYear = item.cardUploadYear;
+      if (data) data.vid = item.vid;
       return data;
     })
   );
@@ -790,6 +793,11 @@ async function scrapeVidea(meta) {
     const warnBadge = (!yearVerified && isMovie && targetYear) ? ' [⚠️ Év?]' : '';
     const warnNote = (!yearVerified && isMovie && targetYear) ? ' • ⚠️ Évszám nincs a címben' : '';
 
+    const sourceUrl = videoData.vid ? `https://videa.hu/player?v=${videoData.vid}` : '';
+    const sourceContext = isMovie && yearVerified && sourceUrl
+      ? createSourcePageContext({ meta, sourceId: 'videa', url: sourceUrl, title: videoData.videoTitle, pageLoaded: true, titleMatched: true, yearMatched: true })
+      : null;
+
     for (const vs of videoData.sources) {
       const qualLabel = vs.height >= 1080 ? '1080p FHD' : vs.height >= 720 ? '720p HD' : `${vs.height}p`;
       streams.push({
@@ -800,6 +808,7 @@ async function scrapeVidea(meta) {
         height: vs.height,
         source: 'videa',
         yearVerified,
+        ...(sourceContext ? { sourcePage: { ...sourceContext.sourcePage }, embed: { provider: 'videa', title: videoData.videoTitle, url: sourceUrl } } : {}),
         behaviorHints: {
           bingeGroup: `hu-videa-${qualLabel}`
         }

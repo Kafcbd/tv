@@ -10,6 +10,7 @@ const {
   extractUploadYearFromText,
   matchesEpisode
 } = require('./videa');
+const { getSearchTitleVariants } = require('../utils/search-terms');
 
 function normalize(str) {
   return (str || '')
@@ -141,9 +142,11 @@ async function scrapeIndavideo(meta) {
     searchTerms.push(`${hu} S${s}E${ePad}`);
     searchTerms.push(hu);
   } else {
-    searchTerms.push(hu);
-    searchTerms.push(`${hu} teljes film`);
-    if (meta.year) searchTerms.push(`${hu} ${meta.year}`);
+    for (const title of getSearchTitleVariants(meta)) {
+      if (meta.year) searchTerms.push(`${title} ${meta.year}`);
+      searchTerms.push(`${title} teljes film`);
+      searchTerms.push(title);
+    }
   }
 
   const seenVideoUrls = new Set();
@@ -151,7 +154,7 @@ async function scrapeIndavideo(meta) {
 
   // Parallelize search page requests instead of running sequentially
   const searchHtmls = await Promise.all(
-    searchTerms.slice(0, 3).map(async (term) => {
+    searchTerms.slice(0, 6).map(async (term) => {
       try {
         const searchUrl = `https://indavideo.hu/search?search=${encodeURIComponent(term)}&view=detailed&sort_mode=magic`;
         const res = await fetch(searchUrl, {
@@ -169,15 +172,15 @@ async function scrapeIndavideo(meta) {
 
   for (const html of searchHtmls) {
     if (!html) continue;
-    const videoLinks = [...html.matchAll(/href=["'](https?:\/\/(?:[a-z0-9-]+\.)?indavideo\.hu\/video\/[^"'#\s]+)["']/gi)].map(m => m[1]);
+    const videoLinks = [...html.matchAll(/<a\b[^>]*href=["']([^"']*\/video\/[^"'#\s]+)["']/gi)].map(m => { try { return new URL(m[1].replace(/&amp;/g, '&'), 'https://indavideo.hu').href; } catch { return ''; } }).filter(Boolean);
     for (const vUrl of videoLinks) {
       if (!seenVideoUrls.has(vUrl)) {
         seenVideoUrls.add(vUrl);
         urlsToProcess.push(vUrl);
-        if (urlsToProcess.length >= 6) break;
+        if (urlsToProcess.length >= 20) break;
       }
     }
-    if (urlsToProcess.length >= 6) break;
+    if (urlsToProcess.length >= 20) break;
   }
 
   await Promise.all(urlsToProcess.map(async (videoPageUrl) => {

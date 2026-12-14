@@ -1,6 +1,7 @@
 'use strict';
 const { createSourcePageContext } = require('../matching/source-page');
 const { resolveAnyEmbed } = require('../utils/hosters');
+const { getSearchTitleVariants } = require('../utils/search-terms');
 const BASE_URL = 'https://mozigo24.hu';
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131 Safari/537.36';
 function decode(value) { return String(value || '').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#0?39;|&apos;/g, "'").replace(/\\\//g, '/'); }
@@ -26,7 +27,7 @@ async function scrapeMozigo24(meta, deps = {}) {
     for (const item of (home.headers?.getSetCookie?.() || [])) { const pair = item.split(';')[0]; const i = pair.indexOf('='); if (i > 0) cookies.set(pair.slice(0, i), pair.slice(i + 1)); }
     if (!home.ok) return [];
     await home.text();
-    const terms = [...new Set([meta.hungarianTitle, meta.englishTitle, ...(meta.searchTitles || [])].filter(Boolean))];
+    const terms = getSearchTitleVariants(meta);
     for (const term of terms) {
       const searchUrl = `${BASE_URL}/api/v3/get-search-data?search=${encodeURIComponent(term)}`;
       const searchRes = await fetchImpl(searchUrl, { headers: headers(BASE_URL + '/'), signal: AbortSignal.timeout(10000) });

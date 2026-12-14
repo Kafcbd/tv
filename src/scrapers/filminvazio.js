@@ -2,6 +2,7 @@
 
 const { extractVideaStreams, extractVideaFCodeStreams, isTitleMatch, isValidRuntime, matchesEpisode, checkPageMetadata } = require('./videa');
 const { createSourcePageContext } = require('../matching/source-page');
+const { getSearchTitleVariants } = require('../utils/search-terms');
 const BASE = 'https://filminvazio.cc';
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131 Safari/537.36';
 
@@ -67,7 +68,7 @@ function extractPageTitle(html) {
 }
 
 function searchTerms(meta) {
-  const titles=[...new Set([meta.hungarianTitle,meta.englishTitle].filter(Boolean).map(x=>String(x).trim()).filter(Boolean))],out=[];
+  const titles=getSearchTitleVariants(meta),out=[];
   for(const t of titles){if(meta.type==='series')out.push(t+' '+meta.season+'x'+meta.episode,t+' '+meta.season+'. évad '+meta.episode+'. rész');else{if(meta.year)out.push(t+' '+meta.year);out.push(t);}}
   return [...new Set(out)];
 }

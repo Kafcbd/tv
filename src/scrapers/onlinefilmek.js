@@ -1,5 +1,6 @@
 const { resolveAnyEmbed } = require('../utils/hosters');
 const { createSourcePageContext } = require('../matching/source-page');
+const { getSearchTitleVariants, normalizeSearchTitle } = require('../utils/search-terms');
 /**
  * OnlineFilmekIngyen1.com Scraper
  * Uses DooPlay search, REST API (dooplayer/v2) and AJAX player options to resolve video sources (Videa, VOE, Filemoon, etc.).
@@ -15,6 +16,16 @@ function normalize(str) {
     .replace(/[^a-z0-9\s]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
+}
+
+function extractDbMoviesSourceHashes(html) {
+  const blocks = [...String(html || '').matchAll(/<a\b[^>]*class=["'][^"']*\besd-item\b[^"']*["'][^>]*>[\s\S]*?<\/a>/gi)];
+  const out = [], seen = new Set();
+  for (const block of blocks) {
+    const match = block[0].match(/\bdata-hash=["']([^"']+)["']/i);
+    if (match && !seen.has(match[1])) { seen.add(match[1]); out.push(match[1]); }
+  }
+  return out;
 }
 
 function findBestDooPlayItem(results, meta) {
@@ -34,13 +45,16 @@ function findBestDooPlayItem(results, meta) {
     if (isSeries && !isTvShow) continue;
     if (!isSeries && isTvShow) continue;
 
-    const titleMatches =
-      isTitleMatch(meta.hungarianTitle, item.title, meta.year, isSeries) ||
+    const normalizedItemTitle = normalizeSearchTitle(item.title);
+    const titleTargets = new Set(getSearchTitleVariants(meta).map(normalizeSearchTitle));
+    const titleWithoutYear = normalizedItemTitle.replace(/\b(?:19|20)\d{2}\b/g, '').replace(/\s+/g, ' ').trim();
+    const exactTitle = titleTargets.has(normalizedItemTitle) || titleTargets.has(titleWithoutYear);
+    const titleMatches = exactTitle || isTitleMatch(meta.hungarianTitle, item.title, meta.year, isSeries) ||
       (meta.englishTitle && isTitleMatch(meta.englishTitle, item.title, meta.year, isSeries));
     if (!titleMatches) continue;
 
     const itemYear = item.extra?.date ? parseInt(item.extra.date, 10) : item.date ? parseInt(item.date, 10) : null;
-    let score = 100;
+    let score = exactTitle ? 200 : 100;
 
     if (targetYear && itemYear) {
       const diff = Math.abs(targetYear - itemYear);
@@ -155,24 +169,40 @@ async function resolveDooPlayPlayer(post, nume, type, referer, resolverContext =
   return null;
 }
 
+async function resolveDbMoviesSourceHash(hash, referer) {
+  const url = 'https://www.onlinefilmekingyen1.com/wp-json/dbmovies/v1/sources/go/' + encodeURIComponent(hash);
+  try {
+    const response = await fetch(url, { headers: {
+      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131 Safari/537.36',
+      'Accept': 'application/json, text/html, */*', 'Referer': referer,
+      'Origin': 'https://www.onlinefilmekingyen1.com', 'X-Requested-With': 'XMLHttpRequest'
+    }, signal: AbortSignal.timeout(5000), redirect: 'follow' });
+    if (!response.ok) return null;
+    const body = await response.text();
+    try {
+      const data = JSON.parse(body);
+      const candidate = data.url || data.embed_url || data.embed || data.src;
+      if (typeof candidate === 'string' && /^https?:\/\//i.test(candidate)) return candidate;
+    } catch {}
+    const iframe = body.match(/<(?:iframe|source)\b[^>]*(?:src|data-src)=["']([^"']+)["']/i);
+    if (iframe) return iframe[1].replace(/&amp;/g, '&');
+    const direct = body.match(/https?:\/\/[^"'\s<>]+/i);
+    return direct ? direct[0].replace(/&amp;/g, '&') : null;
+  } catch { return null; }
+}
+
 async function scrapeOnlineFilmek(meta) {
   const streams = [];
-  const searchTerms = [];
-
   const hu = meta.hungarianTitle || meta.englishTitle;
   if (!hu) return streams;
-
-  searchTerms.push(hu);
-  const strippedHu = hu.replace(/^(?:A|Az)\s+/i, '');
-  if (strippedHu !== hu) searchTerms.push(strippedHu);
-
-  if (meta.englishTitle && meta.englishTitle !== hu) {
-    searchTerms.push(meta.englishTitle);
-    const strippedEn = meta.englishTitle.replace(/^(?:The|A|An)\s+/i, '');
-    if (strippedEn !== meta.englishTitle) searchTerms.push(strippedEn);
+  const searchTerms = [];
+  for (const title of getSearchTitleVariants(meta)) {
+    searchTerms.push(title);
+    if (meta.year) searchTerms.push(title + ' ' + meta.year);
   }
 
   const seenUrls = new Set();
+  const seenPages = new Set();
 
   for (const term of searchTerms) {
     try {
@@ -256,6 +286,8 @@ async function scrapeOnlineFilmek(meta) {
         }
       }
 
+      if (seenPages.has(targetUrl)) continue;
+      seenPages.add(targetUrl);
       const pageRes = await fetch(targetUrl, {
         headers: {
           'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
@@ -274,7 +306,22 @@ async function scrapeOnlineFilmek(meta) {
       const episodeRoute = meta.season && meta.episode && new RegExp('/episodes/[^/]+-' + meta.season + 'x' + meta.episode + '/?', 'i').test(targetUrl);
       const sourceContext = createSourcePageContext({ sourceId: 'onlinefilmek', url: targetUrl, title: sourceTitle, meta, pageLoaded: true, titleMatched: Boolean(titleMatched || searchMatched), season: meta.season, episode: meta.episode, seasonMatched: Boolean(episodeRoute), episodeMatched: Boolean(episodeRoute), yearMatched: Boolean(pageCheck?.match || (postYear && meta.year && Math.abs(postYear - Number(meta.year)) <= 1)) });
 
-      // Resolve player options in parallel instead of sequentially
+      // New DBMovies player: source cards expose opaque hashes rather than DooPlay data-post/data-nume attributes.
+      const sourceHashes = extractDbMoviesSourceHashes(pageHtml);
+      for (const hash of sourceHashes) {
+        const embedUrl = await resolveDbMoviesSourceHash(hash, targetUrl);
+        if (!embedUrl || seenUrls.has(embedUrl)) continue;
+        seenUrls.add(embedUrl);
+        const resolved = await resolveAnyEmbed(embedUrl, sourceContext);
+        for (const stream of resolved || []) {
+          const key = stream.url || embedUrl;
+          if (seenUrls.has(key)) continue;
+          seenUrls.add(key);
+          streams.push({ ...stream, source: stream.source || 'onlinefilmek', sourcePage: stream.sourcePage || { ...sourceContext.sourcePage }, embed: stream.embed || { provider: (() => { try { return new URL(embedUrl).hostname; } catch { return 'embed'; } })(), title: '', url: embedUrl } });
+        }
+      }
+
+      // Legacy DooPlay fallback for older pages.
       const optionMatches = [...pageHtml.matchAll(/data-type=['"]([^'"]+)['"]\s+data-post=['"]([^'"]+)['"]\s+data-nume=['"]([^'"]+)['"]/g)];
       const embedUrls = await Promise.all(
         optionMatches
@@ -314,5 +361,8 @@ async function scrapeOnlineFilmek(meta) {
 }
 
 module.exports = {
-  scrapeOnlineFilmek
+  scrapeOnlineFilmek,
+  findBestDooPlayItem,
+  extractDbMoviesSourceHashes,
+  resolveDbMoviesSourceHash
 };
