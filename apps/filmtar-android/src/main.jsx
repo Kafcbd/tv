@@ -173,6 +173,7 @@ function App() {
   const hlsRef = useRef(null);
   const playbackAttemptRef = useRef(0);
   const detailLoadRef = useRef(0);
+  const resumePositionRef = useRef(0);
 
   const native = Capacitor.isNativePlatform();
   const live = isLiveItem(item || meta);
@@ -189,6 +190,17 @@ function App() {
     if (sourceFilter === "all") return true;
     return providerFor(stream, live) === sourceFilter;
   }), [streams, sourceFilter]);
+
+  useEffect(() => {
+    if (!native || typeof NativePlayer.getLastPlayback !== "function") return;
+    NativePlayer.getLastPlayback().then(result => {
+      if (!result?.entry) return;
+      const saved = JSON.parse(result.entry);
+      if (!saved?.id || !saved?.name) return;
+      const resumeItem = { id: saved.id, name: saved.name, poster: saved.poster, background: saved.background, description: saved.description, type: saved.type, imdb_id: saved.imdb_id };
+      setContinueWatching(previous => [ { id: saved.id, item: resumeItem, positionMs: Number(saved.positionMs)||0, progress: Number(saved.progress)||0, remaining: Number(saved.remaining)||0 }, ...previous.filter(entry => entry.id !== saved.id) ].slice(0,12));
+    }).catch(() => {});
+  }, [native]);
 
   useEffect(() => {
     if (!native) return;
@@ -415,8 +427,10 @@ function App() {
             channels: liveChannels,
             subtitles: streamSubtitles,
             itemId: item?.id || "",
-            currentEpisodeId: episode?.id || ""
+            currentEpisodeId: episode?.id || "",
+            resumePositionMs: resumePositionRef.current
           });
+          resumePositionRef.current = 0;
           if (!cancelled) setPlayerError("");
         } catch (failure) {
           if (!cancelled) await failover("Natív ExoPlayer-hiba: " + failure.message);
@@ -543,7 +557,7 @@ function App() {
             </div>
             <div className="hero-dots">{heroItems.map((entry,index)=><button key={entry.id || index} aria-label={"Kiemelt "+(index+1)} className={index===heroIndex?"active":""} onClick={()=>setHeroIndex(index)} />)}</div>
           </section>
-          {continueWatching.length > 0 && <section className="continue-shelf"><div className="shelf-heading"><h2>Nézés folytatása</h2></div><div className="continue-rail">{continueWatching.map(entry=><button className="continue-card" key={entry.id} onClick={()=>openItem(entry.item)}><img src={imageFor(entry.item)} onError={event=>{event.currentTarget.src=FALLBACK_POSTER;}}/><span className="continue-left">{entry.remaining} perc van hátra</span><span className="continue-progress"><i style={{width:entry.progress+"%"}} /></span><strong>{clean(entry.item?.name)}</strong></button>)}</div></section>}
+          {continueWatching.length > 0 && <section className="continue-shelf"><div className="shelf-heading"><h2>Nézés folytatása</h2></div><div className="continue-rail">{continueWatching.map(entry=><button className="continue-card" key={entry.id} onClick={()=>{resumePositionRef.current=entry.positionMs||0;openItem(entry.item);}}><img src={imageFor(entry.item)} onError={event=>{event.currentTarget.src=FALLBACK_POSTER;}}/><span className="continue-left">{entry.remaining} perc van hátra</span><span className="continue-progress"><i style={{width:entry.progress+"%"}} /></span><strong>{clean(entry.item?.name)}</strong></button>)}</div></section>}
           <div className="provider-rail" aria-label="Streaming szolgáltatók">
             <img alt="Netflix" src="https://cdn.simpleicons.org/netflix/E50914" />
             <img alt="HBO Max" src="https://cdn.simpleicons.org/hbo/FFFFFF" />
