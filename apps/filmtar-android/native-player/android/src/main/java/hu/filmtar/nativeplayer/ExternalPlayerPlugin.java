@@ -47,6 +47,11 @@ public class ExternalPlayerPlugin extends Plugin {
         // Keep compatible aliases for external players which inspect these extras.
         intent.putExtra("http-headers", headerArray);
         intent.putExtra("http-header-fields", headerLines.toString());
+        String subtitleUrl = call.getString("subtitleUrl");
+        if (subtitleUrl != null && subtitleUrl.startsWith("http")) {
+            intent.putExtra("subs", new String[]{subtitleUrl});
+            intent.putExtra("subtitle", subtitleUrl);
+        }
         try {
             Intent chooser = Intent.createChooser(intent, "Megnyitás külső lejátszóval");
             chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
