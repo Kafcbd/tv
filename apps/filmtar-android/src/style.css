@@ -87,7 +87,7 @@ button:disabled{opacity:.55;cursor:wait}
 .hero-dots button.active{width:24px;background:#e50914}
 .provider-rail{display:flex;align-items:center;gap:5vw;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;padding:26px 4vw 34px;margin:0 0 14px;background:#090a0e}
 .provider-rail::-webkit-scrollbar{display:none}
-.provider-rail img{height:clamp(38px,6vw,76px);width:58vw;max-width:440px;min-width:58vw;object-fit:contain;flex:0 0 58vw;scroll-snap-align:start}
+.provider-rail img{height:clamp(38px,6vw,76px);width:58vw;min-width:58vw;object-fit:contain;flex:0 0 58vw;scroll-snap-align:start}
 .continue-shelf{padding:0 clamp(16px,3vw,44px) 28px}
 .continue-rail{display:flex;gap:13px;overflow-x:auto;padding:2px 1px 9px;scrollbar-width:thin}
 .continue-card{position:relative;flex:0 0 clamp(220px,32vw,340px);border:0;padding:0;background:none;color:#fff;text-align:left}
