@@ -52,7 +52,7 @@ jobs:
 
       - name: Run native playback contract checks
         working-directory: apps/filmtar-android
-        run: npm run test:playback
+        run: npm test
 
       - name: Build web application
         working-directory: apps/filmtar-android

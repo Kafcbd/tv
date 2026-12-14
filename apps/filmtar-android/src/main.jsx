@@ -8,7 +8,7 @@ import { ExternalPlayer } from "@filmtar/native-player";
 import {
   AlertTriangle, ArrowLeft, CalendarDays, Check, ChevronDown, ChevronRight,
   Clapperboard, Clock3, ExternalLink, Film, Home, Info, ListVideo, Play,
-  Search, Subtitles, Tv, Volume2, X
+  Search, Settings as SettingsIcon, Subtitles, Tv, Volume2, X
 } from "lucide-react";
 import "./style.css";
 
@@ -27,6 +27,96 @@ const MEDIAKLIKK_IDS = [
   "mediaklikk-live-dunaworld"
 ];
 const FALLBACK_POSTER = "https://images.metahub.space/poster/medium/tt0133093/img";
+
+function readContinueWatching() {
+  try {
+    const raw = window.localStorage.getItem("filmtar-continue-watching");
+    const parsed = raw ? JSON.parse(raw) : [];
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(entry =>
+      entry && typeof entry === "object" &&
+      typeof entry.id === "string" && entry.id.length > 0 &&
+      entry.item && typeof entry.item === "object"
+    ).slice(0, 12);
+  } catch {
+    return [];
+  }
+}
+
+function parsePlaybackEntry(entry) {
+  try {
+    const value = typeof entry === "string" ? JSON.parse(entry) : entry;
+    if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+    if (typeof value.id !== "string" || !value.id || typeof value.name !== "string" || !value.name) return null;
+    return value;
+  } catch {
+    return null;
+  }
+}
+
+async function safeNativeCall(method, ...args) {
+  try {
+    if (typeof method !== "function") return null;
+    return await method(...args);
+  } catch (error) {
+    console.warn("FilmTár natív hívás sikertelen:", error);
+    return null;
+  }
+}
+
+class AppErrorBoundary extends React.Component {
+  constructor(props) {
+    super(props);
+    this.state = { error: null, info: null };
+  }
+  static getDerivedStateFromError(error) {
+    return { error };
+  }
+  componentDidCatch(error, info) {
+    this.setState({ info });
+    console.error("FilmTár renderelési hiba:", error, info);
+  }
+  clearAndReload = () => {
+    try {
+      window.localStorage.clear();
+      window.sessionStorage.clear();
+    } catch (error) {
+      console.warn("A helyi adatok törlése nem sikerült:", error);
+    }
+    try { window.location.reload(); } catch (error) { console.error(error); }
+  };
+  copyError = async () => {
+    const message = [this.state.error?.stack || this.state.error?.message || String(this.state.error), this.state.info?.componentStack || ""].join("\\n\\n");
+    try {
+      if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(message);
+      else {
+        const field = document.createElement("textarea");
+        field.value = message;
+        document.body.appendChild(field);
+        field.select();
+        document.execCommand("copy");
+        field.remove();
+      }
+    } catch (error) {
+      console.error("A hiba másolása nem sikerült:", error);
+    }
+  };
+  render() {
+    if (!this.state.error) return this.props.children;
+    const message = this.state.error?.stack || this.state.error?.message || String(this.state.error);
+    return (
+      <main role="alert" style={{ minHeight: "100vh", boxSizing: "border-box", padding: "32px 22px", background: "#090a0e", color: "#fff", fontFamily: "system-ui,sans-serif" }}>
+        <h1 style={{ color: "#e50914" }}>A FilmTár hibába ütközött</h1>
+        <p>Az alkalmazás nem tudott elindulni. A hiba részletei:</p>
+        <pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", padding: 14, borderRadius: 8, background: "#191a20", color: "#ffd1d1", fontSize: 12 }}>{message}</pre>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
+          <button onClick={this.clearAndReload} style={{ padding: "12px 16px", border: 0, borderRadius: 8, background: "#e50914", color: "#fff", fontWeight: 700 }}>Helyi adatok törlése és újratöltés</button>
+          <button onClick={this.copyError} style={{ padding: "12px 16px", border: "1px solid #777", borderRadius: 8, background: "#222", color: "#fff" }}>Hiba másolása</button>
+        </div>
+      </main>
+    );
+  }
+}
 
 const clean = value => String(value || "").replace(/<[^>]*>/g, "").trim();
 const isLiveItem = item => Boolean(item && (
@@ -147,7 +237,7 @@ function Badge({ children, tone = "neutral" }) {
 function App() {
   const [tab, setTab] = useState("home");
   const [heroIndex, setHeroIndex] = useState(0);
-  const [continueWatching, setContinueWatching] = useState(() => { try { return JSON.parse(localStorage.getItem("filmtar-continue-watching") || "[]"); } catch { return []; } });
+  const [continueWatching, setContinueWatching] = useState(readContinueWatching);
   const [online, setOnline] = useState(false);
   const [catalogs, setCatalogs] = useState({});
   const [liveChannels, setLiveChannels] = useState([]);
@@ -175,7 +265,7 @@ function App() {
   const detailLoadRef = useRef(0);
   const resumePositionRef = useRef(0);
 
-  const native = Capacitor.isNativePlatform();
+  const native = (() => { try { return Boolean(Capacitor.isNativePlatform?.()); } catch { return false; } })();
   const live = isLiveItem(item || meta);
   const filteredLive = useMemo(() => liveChannels.filter(channel => {
     const matchesCategory = liveCategory === "all" || channel.category === liveCategory;
@@ -193,10 +283,9 @@ function App() {
 
   useEffect(() => {
     if (!native || typeof NativePlayer.getLastPlayback !== "function") return;
-    NativePlayer.getLastPlayback().then(result => {
-      if (!result?.entry) return;
-      const saved = JSON.parse(result.entry);
-      if (!saved?.id || !saved?.name) return;
+    Promise.resolve().then(() => safeNativeCall(NativePlayer.getLastPlayback.bind(NativePlayer))).then(result => {
+      const saved = parsePlaybackEntry(result?.entry);
+      if (!saved) return;
       const resumeItem = { id: saved.id, name: saved.name, poster: saved.poster, background: saved.background, description: saved.description, type: saved.type, imdb_id: saved.imdb_id };
       setContinueWatching(previous => [ { id: saved.id, item: resumeItem, positionMs: Number(saved.positionMs)||0, progress: Number(saved.progress)||0, remaining: Number(saved.remaining)||0 }, ...previous.filter(entry => entry.id !== saved.id) ].slice(0,12));
     }).catch(() => {});
@@ -204,19 +293,18 @@ function App() {
 
   useEffect(() => {
     if (!native) return;
-    StatusBar.setOverlaysWebView({ overlay: false }).catch(() => {});
-    StatusBar.setStyle({ style: StatusBarStyle.Dark }).catch(() => {});
-    StatusBar.setBackgroundColor({ color: "#090a0e" }).catch(() => {});
+    void safeNativeCall(StatusBar.setOverlaysWebView?.bind(StatusBar), { overlay: false });
+    void safeNativeCall(StatusBar.setStyle?.bind(StatusBar), { style: StatusBarStyle.Dark });
+    void safeNativeCall(StatusBar.setBackgroundColor?.bind(StatusBar), { color: "#090a0e" });
   }, [native]);
 
   useEffect(() => {
     if (!native) return undefined;
     const refreshProgress = () => {
       if (typeof NativePlayer.getLastPlayback !== "function") return;
-      NativePlayer.getLastPlayback().then(result => {
-        if (!result?.entry) return;
-        const saved=JSON.parse(result.entry);
-        if (!saved?.id || !saved?.name) return;
+      Promise.resolve().then(() => safeNativeCall(NativePlayer.getLastPlayback.bind(NativePlayer))).then(result => {
+        const saved=parsePlaybackEntry(result?.entry);
+        if (!saved) return;
         const resumeItem={id:saved.id,name:saved.name,poster:saved.poster,background:saved.background,description:saved.description,type:saved.type,imdb_id:saved.imdb_id};
         setContinueWatching(previous=>[{id:saved.id,item:resumeItem,positionMs:Number(saved.positionMs)||0,progress:Number(saved.progress)||0,remaining:Number(saved.remaining)||0},...previous.filter(entry=>entry.id!==saved.id)].slice(0,12));
       }).catch(()=>{});
@@ -756,4 +844,6 @@ function App() {
   );
 }
 
-createRoot(document.getElementById("root")).render(<React.StrictMode><App /></React.StrictMode>);
+const rootElement = document.getElementById("root");
+if (!rootElement) throw new Error('Hiányzik az alkalmazás gyökéreleme (#root).');
+createRoot(rootElement).render(<AppErrorBoundary><React.StrictMode><App /></React.StrictMode></AppErrorBoundary>);
