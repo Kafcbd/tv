@@ -1,6 +1,5 @@
 package hu.filmtar.nativeplayer;
 
-import android.app.Activity;
 import android.content.Intent;
 import android.net.Uri;
 import com.getcapacitor.JSObject;
@@ -49,12 +48,9 @@ public class ExternalPlayerPlugin extends Plugin {
         intent.putExtra("http-headers", headerArray);
         intent.putExtra("http-header-fields", headerLines.toString());
         try {
-            Activity activity = getActivity();
-            if (activity == null) {
-                call.reject("Az Android Activity nem érhető el.");
-                return;
-            }
-            activity.startActivity(Intent.createChooser(intent, "Megnyitás külső lejátszóval"));
+            Intent chooser = Intent.createChooser(intent, "Megnyitás külső lejátszóval");
+            chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            getContext().startActivity(chooser);
             JSObject result = new JSObject();
             result.put("opened", true);
             result.put("headerCount", pairs.size() / 2);
