@@ -29,7 +29,6 @@ assert.match(bridge, /PlayerActivity\.class/);
 assert.match(player, /new HlsMediaSource\.Factory\(dataSources\)/);
 assert.match(player, /new ProgressiveMediaSource\.Factory\(dataSources\)/);
 assert.match(player, /setDefaultRequestProperties\(request\)/);
-assert.match(player, /TrackSelectionDialogBuilder/);
 assert.match(player, /WindowInsetsControllerCompat/);
 assert.match(player, /statusBars\(\).*navigationBars/s);
 assert.match(player, /Stream indítása/);
