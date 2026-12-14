@@ -7,6 +7,7 @@
 
 // Official MTVA Live TV Channels with high-definition static branding posters and logos
 const { createBoundedMap } = require('../cache');
+const { createSourcePageContext } = require('../matching/source-page');
 const HOST_URL = process.env.HOST_URL || 'http://127.0.0.1:7000';
 
 const LIVE_CHANNELS = [
@@ -1082,10 +1083,27 @@ async function scrapeMediaKlikk(meta) {
         const m3u8Match = plHtml.match(/"file":\s*"([^"]+\.m3u8[^"]*)"/i);
         if (m3u8Match) {
           const streamUrl = m3u8Match[1].replace(/\\\//g, '/');
-          const epLabel = meta.title ? `${meta.title}\n` : '';
+          const sourceMeta = meta.sourceMeta || meta;
+          const sourceTitle = String(meta.rawTitle || sourceMeta.hungarianTitle || sourceMeta.englishTitle || meta.title || '').trim();
+          const sourcePageContext = createSourcePageContext({
+            sourceId: 'mediaklikk',
+            url: meta.permalink || '',
+            title: sourceTitle,
+            episodeTitle: meta.episodeTitle || meta.title || sourceMeta.episodeTitle || '',
+            meta: sourceMeta,
+            pageLoaded: true,
+            titleMatched: true,
+            season: meta.season ?? sourceMeta.season,
+            episode: meta.episode ?? sourceMeta.episode,
+            seasonMatched: meta.seasonMatched === true || sourceMeta.type !== 'series' || Number(meta.season ?? sourceMeta.season) === 1,
+            episodeMatched: meta.episodeMatched === true || sourceMeta.type !== 'series' || Number(meta.episode ?? sourceMeta.episode) > 0,
+            yearMatched: !sourceMeta.year || sourceTitle.includes(String(sourceMeta.year))
+          });
+          const epLabel = sourceTitle ? `${sourceTitle}\\n` : '';
           return [{
             name: '🔴 MédiaKlikk (MTVA) 1080p FHD',
             title: `${epLabel}🇭🇺 MédiaKlikk HLS Közvetlen Lejátszás • MTVA Archívum`,
+            sourcePage: sourcePageContext.sourcePage,
             url: streamUrl,
             playerUrl: meta.permalink || `https://mediaklikk.hu/`,
             quality: '1080p',
@@ -1123,7 +1141,13 @@ async function scrapeMediaKlikk(meta) {
           return await scrapeMediaKlikk({
             token: matchedEp.token,
             title: matchedEp.name,
+            rawTitle: matchedEp.rawTitle || matchedEp.name,
             permalink: matchedEp.permalink,
+            sourceMeta: meta,
+            season: matchedEp.season || seasonNum,
+            episode: matchedEp.episode || epNum,
+            seasonMatched: Number(matchedEp.season || seasonNum) === Number(seasonNum),
+            episodeMatched: Number(matchedEp.episode || epNum) === Number(epNum),
             clientIp: meta.clientIp
           });
         }
@@ -1242,6 +1266,7 @@ async function scrapeMediaKlikk(meta) {
         if (!token) continue;
 
         let isMatch = false;
+        let parsed = { season: null, episode: null };
 
         if (isSeries) {
           // Check that the MédiaKlikk item title actually relates to the queried series title
@@ -1250,7 +1275,7 @@ async function scrapeMediaKlikk(meta) {
                                normTarget.split(/\s+/).some(w => w.length > 3 && normItemTitle.includes(w));
           if (!titleMatches) continue;
 
-          const parsed = parseSeasonEpisode(rawTitle);
+          parsed = parseSeasonEpisode(rawTitle);
 
           // 1. Direct Season & Episode match
           if (season !== null && episode !== null && parsed.season !== null && parsed.episode !== null) {
@@ -1303,8 +1328,21 @@ async function scrapeMediaKlikk(meta) {
                 if (!streams.some(s => s.url === streamUrl)) {
                   streams.push({
                     name: '🔴 MédiaKlikk (MTVA) 1080p FHD',
-                    title: `${rawTitle}\n🇭🇺 MédiaKlikk HLS Közvetlen Lejátszás • MTVA Archívum`,
-                    url: streamUrl,
+                    title: `${rawTitle}\\n🇭🇺 MédiaKlikk HLS Közvetlen Lejátszás • MTVA Archívum`,
+                    sourcePage: createSourcePageContext({
+                      sourceId: 'mediaklikk',
+                      url: permalink,
+                      title: rawTitle,
+                      episodeTitle: meta.episodeTitle || '',
+                      meta,
+                      pageLoaded: true,
+                      titleMatched: true,
+                      season,
+                      episode,
+                      seasonMatched: !isSeries || parsed.season === season || (parsed.season == null && season === 1),
+                      episodeMatched: !isSeries || parsed.episode === episode || (parsed.episode == null && Boolean(epTitle && normItemTitle.includes(epTitle))),
+                      yearMatched: !meta.year || rawTitle.includes(String(meta.year))
+                    }).sourcePage,
                     playerUrl: permalink,
                     quality: '1080p',
                     height: 1080,

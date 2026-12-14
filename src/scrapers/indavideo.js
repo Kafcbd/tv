@@ -21,15 +21,29 @@ function normalize(str) {
     .trim();
 }
 
+function withIndavideoResolverContext(data, resolverContext, embHash) {
+  if (!data || !resolverContext) return data;
+  return {
+    ...data,
+    streams: (data.streams || []).map(stream => ({
+      ...stream,
+      ...(resolverContext.sourcePage ? { sourcePage: { ...resolverContext.sourcePage } } : {}),
+      ...(!resolverContext.legacyCall ? { embed: { provider: 'indavideo', title: stream.title || data.videoTitle || '', url: String(embHash) } } : {})
+    })),
+    resolverContext: { ...resolverContext, sourcePage: resolverContext.sourcePage ? { ...resolverContext.sourcePage } : null }
+  };
+}
+
 const INDA_EXTRACT_CACHE = new Map();
 const INDA_CACHE_TTL_MS = 15 * 60 * 1000;
 const MAX_INDA_CACHE = 80;
 
-async function extractIndavideoStreams(embHash) {
+async function extractIndavideoStreams(embHash, resolverContext = null) {
   if (!embHash) return null;
+  const withContext = data => withIndavideoResolverContext(data, resolverContext, embHash);
   const cached = INDA_EXTRACT_CACHE.get(embHash);
   if (cached && Date.now() - cached.ts < INDA_CACHE_TTL_MS) {
-    return cached.data;
+    return withContext(cached.data);
   }
   try {
     const rnd = Math.floor(Math.random() * 2147483647);
@@ -102,7 +116,7 @@ async function extractIndavideoStreams(embHash) {
       if (oldest !== undefined) INDA_EXTRACT_CACHE.delete(oldest);
     }
     INDA_EXTRACT_CACHE.set(embHash, { ts: Date.now(), data: result });
-    return result;
+    return withContext(result);
   } catch (err) {
     return null;
   }
@@ -230,5 +244,6 @@ async function scrapeIndavideo(meta) {
 
 module.exports = {
   scrapeIndavideo,
-  extractIndavideoStreams
+  extractIndavideoStreams,
+  withIndavideoResolverContext
 };

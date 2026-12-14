@@ -362,7 +362,7 @@ async function resolveExtraNetMoziHoster(url, sourceLabel = 'NetMozi', customTit
   if (/vidara\.to/.test(lower)) {
     return await extractVidara(url, sourceLabel, customTitle);
   }
-  if (/bysesayeveum\.|byselapuix\.|bysetayico\.|byse\.|filemoon\.|moonmov\./.test(lower)) {
+  if (/bysesayeveum\.|byselapuix\.|bysetayico\.|bysejikuar\.com|byse\.|filemoon\.|moonmov\./.test(lower)) {
     return await extractByse(url, sourceLabel, customTitle);
   }
 

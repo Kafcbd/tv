@@ -364,6 +364,14 @@ async function searchCatalog(type, query, catalogId = null, extra = {}) {
   ));
 
   const runUncachedCatalog = async () => {
+    if (extra?.genre) {
+      return fetchCatalogItems(catalogId, type, { genre: extra.genre, skip: skipNum, hostUrl: extra.hostUrl });
+    }
+    if (catalogId === 'hu-unified-search') {
+      if (!trimmedQuery) return [];
+      return (await executeMultiSourceSearch('all', trimmedQuery)).slice(skipNum, skipNum + 20);
+    }
+
     if (isDynamicShelf) {
       const shelfResults = await fetchCatalogItems(catalogId, type, { search: trimmedQuery, skip: skipNum });
       if (!trimmedQuery) return shelfResults;
@@ -453,7 +461,7 @@ async function searchCatalog(type, query, catalogId = null, extra = {}) {
   };
 
   if (trimmedQuery) {
-    const cacheKey = `${type || 'all'}:${catalogId || 'all'}:${trimmedQuery.toLowerCase()}:${skipNum}`;
+    const cacheKey = `${type || 'all'}:${catalogId || 'all'}:${trimmedQuery.toLowerCase()}:${skipNum}:genre=${String(extra?.genre || '').toLowerCase()}`;
     return CATALOG_SEARCH_CACHE.getOrLoad(
       cacheKey,
       runUncachedCatalog,
@@ -532,9 +540,10 @@ async function searchCinemeta(cleanQuery, type) {
     }
   }
 
-  await Promise.all(queriesToSearch.slice(0, 3).map(async (q) => {
+  const searchTypes = type === 'all' ? ['movie', 'series'] : [type || 'movie'];
+  await Promise.all(queriesToSearch.slice(0, 3).flatMap(q => searchTypes.map(async (searchType) => {
     try {
-      const cinemetaUrl = `https://v3-cinemeta.strem.io/catalog/${type}/top/search=${encodeURIComponent(q)}.json`;
+      const cinemetaUrl = `https://v3-cinemeta.strem.io/catalog/${searchType}/top/search=${encodeURIComponent(q)}.json`;
       const res = await fetch(cinemetaUrl, {
         headers: {
           'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
@@ -546,8 +555,8 @@ async function searchCinemeta(cleanQuery, type) {
         const data = await res.json();
         for (const item of data.metas || []) {
           if (!seen.has(item.id)) {
-            const itemType = item.type || type;
-            if (type && itemType !== type) continue;
+            const itemType = item.type || searchType;
+            if (type && type !== 'all' && itemType !== type) continue;
 
             if (q !== cleanQuery) {
               const nameLower = (item.name || '').toLowerCase();
@@ -572,7 +581,7 @@ async function searchCinemeta(cleanQuery, type) {
         }
       }
     } catch (e) {}
-  }));
+  })));
 
   return results;
 }
@@ -611,12 +620,15 @@ async function searchJobbMintAtv(cleanQuery, type) {
         let year = '';
         let desc = `Magyar cím: ${item.title}`;
         let englishName = '';
-        let realType = type;
+        // The unified catalog searches both media types. Cinemeta metadata lookup
+        // must still use a concrete type; "all" is not a valid /meta/:type route.
+        const preferredType = type === 'all' ? 'movie' : (type || 'movie');
+        let realType = preferredType;
 
         try {
-          let cRes = await fetch(`https://v3-cinemeta.strem.io/meta/${type}/${imdbId}.json`, { signal: AbortSignal.timeout(1500) });
+          let cRes = await fetch(`https://v3-cinemeta.strem.io/meta/${preferredType}/${imdbId}.json`, { signal: AbortSignal.timeout(1500) });
           if (!cRes.ok) {
-            const altType = type === 'series' ? 'movie' : 'series';
+            const altType = preferredType === 'series' ? 'movie' : 'series';
             cRes = await fetch(`https://v3-cinemeta.strem.io/meta/${altType}/${imdbId}.json`, { signal: AbortSignal.timeout(1500) });
           }
           if (cRes.ok) {
@@ -632,7 +644,8 @@ async function searchJobbMintAtv(cleanQuery, type) {
           }
         } catch (e) {}
 
-        if (type && realType && realType !== type) return null;
+        // In unified mode keep whichever concrete type Cinemeta resolved.
+        if (type && type !== 'all' && realType && realType !== type) return null;
 
         const displayName = englishName && englishName.toLowerCase() !== item.title.toLowerCase()
           ? `${item.title} (${englishName})`
@@ -1389,6 +1402,7 @@ async function fetchMetaUncached(type, id, baseHost) {
 
 module.exports = {
   searchCatalog,
+  searchJobbMintAtv,
   getMeta,
   HUNGARIAN_CLASSIC_SERIES_IDS
 };

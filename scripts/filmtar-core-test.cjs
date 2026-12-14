@@ -1,0 +1,23 @@
+'use strict';
+const assert=require('node:assert/strict');
+const core=require('../packages/filmtar-core');
+(async()=>{
+  assert.equal(core.getSourceRegistry().length,18);
+  assert.equal(core.chooseSources('movie').length,18);
+  assert.equal(core.chooseSources('series').length,16);
+  assert.ok(!core.chooseSources('series').includes('filmi'));
+  assert.ok(!core.chooseSources('series').includes('mozigo24'));
+  assert.equal(core.chooseSources('movie',{preferredSources:['mozigo24']})[0],'mozigo24');
+  assert.equal(core.chooseSources('movie',{enabledSources:['videa','dmdamedia']}).length,2);
+  assert.equal(core.rankFallbackSources('series',{triedSources:['videa','jobbmintatv']}).includes('videa'),false);
+  assert.equal(core.rankFallbackSources('movie',{sourceStats:{dmdamedia:{successRate:1},videa:{successRate:0}}})[0],'dmdamedia');
+  assert.equal(core.shouldWarnCommunityUpload({matchDetails:{titleSource:'sourcePage',warnings:[]}}),false);
+  assert.equal(core.shouldWarnCommunityUpload({matchDetails:{titleSource:'embed',warnings:[]}}),true);
+  const esm=await import('../packages/filmtar-core/src/index.js');
+  assert.equal(esm.chooseSources('movie').length,18);
+  assert.equal(esm.rankStreams,core.rankStreams);
+  assert.equal(esm.normalizeEmbedTitleForComparison,core.normalizeEmbedTitleForComparison);
+  const formatted=core.formatStreamTitle({stream:{title:'embed\n720p'},sourcePage:{title:'Oldal cím'}},{warnings:['⚠️ eltérés']});
+  assert.equal(formatted,'Oldal cím\n720p\n⚠️ eltérés');
+  console.log('FilmTár core tests passed: CJS + ESM, matching, title formatting, chooser and fallback ranking.');
+})().catch(error=>{console.error(error);process.exitCode=1;});

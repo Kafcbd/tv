@@ -1,7 +1,9 @@
 const { getMediaMeta } = require('./utils/meta');
+const { rankStreams } = require('./matching');
 const { searchCatalog, getMeta, HUNGARIAN_CLASSIC_SERIES_IDS } = require('./catalog');
-const { CATALOG_DEFINITIONS, getEnabledManifestCatalogs } = require('./catalogs');
+const { CATALOG_DEFINITIONS, getEnabledManifestCatalogs, normalizeStreamingCatalogIds } = require('./catalogs');
 const { scrapeVidea } = require('./scrapers/videa');
+const { scrapeFilminvazio } = require('./scrapers/filminvazio');
 const { scrapeIndavideo } = require('./scrapers/indavideo');
 const { scrapeJobbMintATV } = require('./scrapers/jobbmintatv');
 const { scrapeFilmvilag } = require('./scrapers/filmvilag');
@@ -11,16 +13,21 @@ const { scrapeFilmezek } = require('./scrapers/filmezek');
 const { scrapeOnlineFilmek } = require('./scrapers/onlinefilmek');
 const { scrapeHDMozi } = require('./scrapers/hdmozi');
 const { scrapeMediaKlikk, getLiveChannelStreams, LIVE_CHANNELS } = require('./scrapers/mediaklikk');
+const { scrapeNetMozi } = require('./scrapers/netmozi');
 const { getOnlineStreamStreams, getOnlineStreamMeta } = require('./scrapers/onlinestream');
 const { getSubtitles } = require('./subtitles');
 const { getChannelEpg, formatEpgStreamBanner } = require('./epg');
-const { scrapeNetMozi } = require('./scrapers/netmozi');
 const { scrapeVideakid } = require('./scrapers/videakid');
 const { scrapeSorozatokNet } = require('./scrapers/sorozatok_net');
 const { scrapeOnianime } = require('./scrapers/onianime');
+const { scrapeSorozatCC } = require('./scrapers/sorozat_cc');
+const { scrapeFilmi } = require('./scrapers/filmi');
+const { scrapeMozigo24 } = require('./scrapers/mozigo24');
+const { shouldWarnCommunityUpload } = require('./matching/community-warning');
 
 const FAST_SCRAPER_IDS = new Set([
   'videa',
+  'filminvazio',
   'indavideo',
   'jobbmintatv',
   'filmvilag2',
@@ -33,11 +40,15 @@ const FAST_SCRAPER_IDS = new Set([
   'videakid',
   'sorozatoknet',
   'onlinestream',
-  'onianime'
+  'onianime',
+  'sorozatcc',
+  'filmi',
+  'mozigo24'
 ]);
 
 const ALL_SCRAPERS = [
   { id: 'videa', name: 'Videa', fn: scrapeVidea, fast: true },
+  { id: 'filminvazio', name: 'Filminvázió', fn: scrapeFilminvazio, fast: true },
   { id: 'indavideo', name: 'Indavideo', fn: scrapeIndavideo, fast: true },
   { id: 'jobbmintatv', name: 'JobbMintATV', fn: scrapeJobbMintATV, fast: true },
   { id: 'hdmozi', name: 'HDMozi', fn: scrapeHDMozi, fast: true },
@@ -51,13 +62,20 @@ const ALL_SCRAPERS = [
   { id: 'videakid', name: 'Videakid', fn: scrapeVideakid, fast: true },
   { id: 'sorozatoknet', name: 'Sorozatok.net', fn: scrapeSorozatokNet, fast: true },
   { id: 'onianime', name: 'OniAnime', fn: scrapeOnianime, fast: true },
+  { id: 'sorozatcc', name: 'Sorozat.cc', fn: scrapeSorozatCC, fast: true, types: ['movie', 'series'] },
+  { id: 'filmi', name: 'Filmi.hu', fn: scrapeFilmi, fast: true, types: ['movie'] },
+  { id: 'mozigo24', name: 'MoziGo24', fn: scrapeMozigo24, fast: true, types: ['movie'] },
   { id: 'onlinestream', name: 'OnlineStream IPTV', fn: async () => [], fast: true },
   { id: 'onlinestream_local', name: 'OnlineStream Helyi TV-k', fn: async () => [], fast: true }
 ];
 
 const DEFAULT_CONFIG = {
   sources: ALL_SCRAPERS.map(s => s.id),
-  catalogs: CATALOG_DEFINITIONS.filter(c => c.defaultEnabled).map(c => c.id),
+  catalogs: normalizeStreamingCatalogIds([...new Set([
+    ...CATALOG_DEFINITIONS.filter(c => c.defaultEnabled).map(c => c.id),
+    'hu-popular-movies',
+    'hu-popular-series'
+  ])]),
   qualities: ['1080p', '720p', '480p', '360p'],
   subtitles: true,
   maxResults: 25
@@ -89,8 +107,7 @@ function isVercelRuntime() {
 function isRemoteCloudRuntime() {
   return Boolean(
     isVercelRuntime() ||
-    isRenderRuntime() ||
-    process.env.NETMOZI_REMOTE === '1'
+    isRenderRuntime()
   );
 }
 
@@ -208,6 +225,35 @@ function getVodCacheKey(type, id, activeScrapers, config) {
   return `${type}|${id}|${srcKey}|${qualKey}|${stageKey}|${hostScope}`;
 }
 
+function hasEphemeralDMDAMediaStream(streams) {
+  if (!Array.isArray(streams)) return false;
+  return streams.some(stream => {
+    if (!stream?.url) return false;
+    if (stream.source === 'sorozatcc' && String(stream.url).includes('/proxy/sorozatcc?')) return true;
+    if (stream.source === 'sorozatcc-videa') {
+      try {
+        const url = new URL(stream.url);
+        if ((url.hostname === 'videa.hu' || url.hostname.endsWith('.videa.hu')) &&
+            url.pathname.startsWith('/static/') &&
+            url.searchParams.has('md5') && url.searchParams.has('expires')) return true;
+      } catch {}
+    }
+    if (stream.source !== 'dmdamedia') return false;
+    try {
+      const url = new URL(stream.url);
+      // Byse links are proxied for playback, but the nested upstream URL is still signed/ephemeral.
+      const upstreamUrl = url.pathname === '/proxy/byse'
+        ? new URL(url.searchParams.get('url') || '')
+        : url;
+      const signedByseCdn = /(?:^|\.)r66nv9ed\.com$/i.test(upstreamUrl.hostname) &&
+        ['t', 's', 'e'].every(key => upstreamUrl.searchParams.has(key));
+      return signedByseCdn;
+    } catch {
+      return false;
+    }
+  });
+}
+
 function setVodCacheEntry(key, value) {
   if (VOD_STREAM_CACHE.size >= MAX_VOD_CACHE) {
     const oldestKey = VOD_STREAM_CACHE.keys().next().value;
@@ -266,7 +312,7 @@ function parseConfig(configStr, query = {}) {
     if (!isNaN(t)) config.timeoutMs = t <= 60 ? t * 1000 : t;
   }
 
-  if (!configStr) return config;
+  if (!configStr) { config.catalogs = normalizeStreamingCatalogIds(config.catalogs); return config; }
   config.configSlug = String(configStr);
 
   // 1. Base64 / Base64url JSON
@@ -289,6 +335,7 @@ function parseConfig(configStr, query = {}) {
         const t = parseInt(parsed.timeout, 10);
         if (!isNaN(t)) config.timeoutMs = t <= 60 ? t * 1000 : t;
       }
+      config.catalogs = normalizeStreamingCatalogIds(config.catalogs);
       return config;
     }
   } catch (e) {}
@@ -316,12 +363,13 @@ function parseConfig(configStr, query = {}) {
     }
   }
 
+  config.catalogs = normalizeStreamingCatalogIds(config.catalogs);
   return config;
 }
 
 function getManifest(config = {}) {
-  let name = 'Magyar Streaming Pro (HU)';
-  let desc = 'Magyar szinkronos filmek, sorozatok, mesék és élő TV csatornák 1080p & 720p minőségben (MédiaKlikk 490+ műsor + Élő TV, Videa, Indavideo, HDMozi, Filmvilág2, JobbMintATV, NetMozi, Filmezek, OnlineFilmek, DMDAMedia, MeseFilm, Videakid, Sorozatok.net).';
+  let name = 'FilmTár HU';
+  let desc = 'Magyar szinkronos filmek, sorozatok, mesék és élő TV csatornák 1080p & 720p minőségben (MédiaKlikk 490+ műsor + Élő TV, Videa, Filminvázió, Indavideo, HDMozi, Filmvilág2, JobbMintATV, Filmezek, OnlineFilmek, DMDAMedia, MeseFilm, Videakid, Sorozatok.net, OniAnime).';
 
   const badges = [];
   if (config.sources && Array.isArray(config.sources) && config.sources.length > 0 && config.sources.length < ALL_SCRAPERS.length) {
@@ -334,7 +382,7 @@ function getManifest(config = {}) {
     badges.push('felirat KI');
   }
   if (badges.length > 0) {
-    name = `Magyar Streaming Pro [${badges.join(' • ')}]`;
+    name = `FilmTár HU [${badges.join(' • ')}]`;
   }
 
   const hostUrl = config.hostUrl || process.env.HOST_URL || 'http://127.0.0.1:7000';
@@ -351,25 +399,23 @@ function getManifest(config = {}) {
     'onlinestream-live-',
     'mediaklikk-live-',
     'mediaklikk:',
-    'netmozi:',
     'title:'
   ];
 
+  // Keep stream as the protocol's simple string resource. Nuvio's addon
+  // compatibility path reliably recognizes this form and applies the
+  // manifest-level types/idPrefixes below (movie, series, and IMDb tt IDs).
   const resources = [
-    {
-      name: 'stream',
-      types: ['movie', 'series', 'tv', 'channel'],
-      idPrefixes: supportedIdPrefixes
-    },
+    'stream',
     {
       name: 'meta',
       types: ['movie', 'series', 'tv', 'channel'],
       idPrefixes: [
         'tt',
+        'title:',
         'onlinestream-live-',
         'mediaklikk-live-',
         'mediaklikk:',
-        'netmozi:',
         'tmdb:',
         'title:',
         'anilist:',
@@ -393,11 +439,11 @@ function getManifest(config = {}) {
   });
 
   const cdnBase = getCdnPublicBaseUrl();
-  const logoUrl = rewriteStaticAssetUrl(`${hostUrl}/logo.png?v=2.7.0`, cdnBase);
+  const logoUrl = rewriteStaticAssetUrl(`${hostUrl}/logo.png?v=2.7.3`, cdnBase);
 
   return {
     id: 'org.nuvio.magyar.http',
-    version: '2.7.0',
+    version: '2.7.3',
     name,
     description: desc,
     logo: logoUrl,
@@ -406,7 +452,15 @@ function getManifest(config = {}) {
     resources,
     types: ['movie', 'series', 'tv', 'channel'],
     idPrefixes: supportedIdPrefixes,
-    catalogs: getEnabledManifestCatalogs(config.catalogs),
+    // Keep OniAnime shelves visible for existing saved addon configurations too.
+    catalogs: getEnabledManifestCatalogs([
+      ...new Set([...(config.catalogs || DEFAULT_CONFIG.catalogs),
+        'hu-onianime-continue',
+        'hu-onianime-history',
+        'hu-onianime-favourites',
+        'hu-onianime-popular'
+      ])
+    ]),
     behaviorHints: {
       configurable: true,
       configurationRequired: false
@@ -467,13 +521,14 @@ async function getStreams(type, rawId, config = {}) {
   let timeoutMs = config.timeoutMs || 6500;
 
   if (isRemoteCloudRuntime()) {
-    candidateScrapers = candidateScrapers.filter(s => s.id !== 'hdmozi' && s.id !== 'dmdamedia');
-    timeoutMs = Math.min(timeoutMs, isVercelRuntime() ? 5200 : 6500);
+    candidateScrapers = candidateScrapers.filter(s => s.id !== 'hdmozi');
+    // Leave enough outer time for the 10s Filmvilág2/Sorozatok.net scraper window.
+    timeoutMs = Math.max(timeoutMs, isVercelRuntime() ? 11000 : 6500);
   }
 
   if (config.stage === 'fast') {
     candidateScrapers = candidateScrapers.filter(s => FAST_SCRAPER_IDS.has(s.id));
-    timeoutMs = Math.min(timeoutMs, 4500);
+    timeoutMs = Math.max(timeoutMs, 11000);
   }
 
   const activeScrapers = candidateScrapers.filter(s => {
@@ -488,14 +543,18 @@ async function getStreams(type, rawId, config = {}) {
   const vodCacheKey = getVodCacheKey(type, id, activeScrapers, config);
   const cachedEntry = VOD_STREAM_CACHE.get(vodCacheKey);
   if (cachedEntry) {
-    const ttl = (cachedEntry.data?.streams?.length || 0) > 0 ? VOD_CACHE_TTL_MS : VOD_EMPTY_CACHE_TTL_MS;
-    if (Date.now() - cachedEntry.ts < ttl) {
-      return {
-        streams: prependVercelNoticeIfNeeded(cachedEntry.data.streams, config),
-        metaInfo: cachedEntry.data.metaInfo
-      };
+    if (hasEphemeralDMDAMediaStream(cachedEntry.data?.streams)) {
+      VOD_STREAM_CACHE.delete(vodCacheKey);
+    } else {
+      const ttl = (cachedEntry.data?.streams?.length || 0) > 0 ? VOD_CACHE_TTL_MS : VOD_EMPTY_CACHE_TTL_MS;
+      if (Date.now() - cachedEntry.ts < ttl) {
+        return {
+          streams: prependVercelNoticeIfNeeded(cachedEntry.data.streams, config),
+          metaInfo: cachedEntry.data.metaInfo
+        };
+      }
+      VOD_STREAM_CACHE.delete(vodCacheKey);
     }
-    VOD_STREAM_CACHE.delete(vodCacheKey);
   }
 
   if (INFLIGHT_VOD_SCRAPES.has(vodCacheKey)) {
@@ -515,17 +574,34 @@ async function getStreams(type, rawId, config = {}) {
     meta.clientIp = config.clientIp || null;
     meta.hostUrl = config.hostUrl || null;
 
+    const dmdamediaScraper = activeScrapers.find(s => s.id === 'dmdamedia');
     const fastScrapers = activeScrapers.filter(s => s.fast);
-    const otherScrapers = activeScrapers.filter(s => !s.fast);
+    const otherScrapers = activeScrapers.filter(s => !s.fast && s.id !== 'dmdamedia');
     const allStreams = [];
     const fastTimeoutMs = Math.min(timeoutMs, isVercelRuntime() ? 5200 : 6000);
+    const extendedFastScrapers = new Set(['filmvilag2', 'sorozatoknet', 'sorozatcc', 'jobbmintatv']);
 
-    const fastPromises = fastScrapers.map(scraper =>
-      Promise.race([
+    // DMDAMedia must not depend on other providers returning zero results.
+    // Run it alongside the fast providers so its source can appear even when
+    // other providers already found playable streams.
+    const dmdamediaPromise = dmdamediaScraper && config.stage !== 'fast'
+      ? Promise.race([
+          dmdamediaScraper.fn(meta),
+          new Promise(resolve => setTimeout(() => resolve([]), Math.max(timeoutMs, 24000)))
+        ]).catch(() => [])
+      : Promise.resolve([]);
+
+    const fastPromises = fastScrapers.map(scraper => {
+      const scraperTimeoutMs = scraper.id === 'sorozatcc'
+        // Keep the multi-stage Livewire + embed resolver inside the Vercel
+        // function budget while allowing substantially more time than fast providers.
+        ? Math.max(fastTimeoutMs, isVercelRuntime() ? 15000 : 15000)
+        : (extendedFastScrapers.has(scraper.id) ? Math.max(fastTimeoutMs, 10000) : fastTimeoutMs);
+      return Promise.race([
         scraper.fn(meta),
-        new Promise(resolve => setTimeout(() => resolve([]), fastTimeoutMs))
-      ]).catch(() => [])
-    );
+        new Promise(resolve => setTimeout(() => resolve([]), scraperTimeoutMs))
+      ]).catch(() => []);
+    });
 
     const fastResults = await Promise.allSettled(fastPromises);
     fastResults.forEach(res => {
@@ -533,6 +609,9 @@ async function getStreams(type, rawId, config = {}) {
         allStreams.push(...res.value);
       }
     });
+
+    const dmdamediaResult = await dmdamediaPromise;
+    if (Array.isArray(dmdamediaResult)) allStreams.push(...dmdamediaResult);
 
     const hasGoodStreams =
       allStreams.some(s => s.height >= 720 && s.yearVerified !== false) ||
@@ -552,7 +631,8 @@ async function getStreams(type, rawId, config = {}) {
       });
     }
 
-    const seenUrls = new Set();
+    // Keep distinct providers and resolutions even when they reuse the same URL.
+    const seenStreamKeys = new Set();
     const uniqueStreams = [];
     const activeQualities = config.qualities || config.resolutions;
     const hasQualityFilter = Array.isArray(activeQualities) && activeQualities.length > 0 && activeQualities.length < 4;
@@ -569,8 +649,16 @@ async function getStreams(type, rawId, config = {}) {
       'vidoza.', 'speedfiles.', 'supervideo.'
     ];
 
+    const USER_UPLOAD_SOURCES = new Set(['videa', 'indavideo', 'videakid', 'onlinefilmek', 'filmvilag2', 'dmdamedia']);
     for (const s of allStreams) {
-      if (!s || !s.url || seenUrls.has(s.url)) continue;
+      if (!s || !s.url) continue;
+      const streamKey = [
+        String(s.source || '').toLowerCase(),
+        String(s.url).trim().replace(/\s+/g, '%20'),
+        Number(s.height) || 0,
+        String(s.quality || '').toLowerCase()
+      ].join('|');
+      if (seenStreamKeys.has(streamKey)) continue;
       const urlLower = String(s.url).toLowerCase();
       let parsedHost = '';
       let parsedPath = '';
@@ -580,7 +668,7 @@ async function getStreams(type, rawId, config = {}) {
         parsedPath = parsed.pathname.toLowerCase();
       } catch {}
 
-      const isInternalProxy = parsedPath.startsWith('/proxy/hls');
+      const isInternalProxy = parsedPath.startsWith('/proxy/hls') || parsedPath.startsWith('/proxy/byse') || parsedPath.startsWith('/proxy/sorozatcc');
       const isDirectMediaFile = parsedPath.endsWith('.m3u8') || parsedPath.endsWith('.mp4');
 
       if (
@@ -592,8 +680,6 @@ async function getStreams(type, rawId, config = {}) {
       ) {
         continue;
       }
-      seenUrls.add(s.url);
-
       if (qualSet) {
         const h = s.height || 0;
         const qStr = String(s.quality || '').toLowerCase();
@@ -606,7 +692,9 @@ async function getStreams(type, rawId, config = {}) {
         if (!matches) continue;
       }
 
-      const USER_UPLOAD_SOURCES = new Set(['videa', 'indavideo', 'videakid', 'onlinefilmek', 'filmvilag2', 'dmdamedia']);
+      // Only accepted streams reserve their source/URL/resolution key.
+      seenStreamKeys.add(streamKey);
+
       const cleanName = String(s.name || '').replace(/\s*\[⚠️\s*Év\?\]/g, '').trim();
       const cleanTitle = String(s.title || '').replace(/\s*•\s*⚠️\s*Évszám nincs a címben/g, '').trim();
 
@@ -614,10 +702,9 @@ async function getStreams(type, rawId, config = {}) {
         s.name = `${cleanName} ⚠️ [Lehet nem jó a videó!]`;
         s.title = `${cleanTitle}\n⚠️ FIGYELEM: Lehet, hogy nem a jó videó (nem ellenőrzött évszám/feltöltés)!`;
       } else if (USER_UPLOAD_SOURCES.has(s.source)) {
+        // Apply generic community warnings only after central source-page verification.
         s.name = cleanName;
-        if (!cleanTitle.includes('FIGYELEM') && !cleanTitle.includes('lehet, hogy nem a jó videó')) {
-          s.title = `${cleanTitle}\n⚠️ Közösségi feltöltés – lehet, hogy nem a jó videó`;
-        }
+        s.title = cleanTitle;
       }
       delete s.description;
       s.url = String(s.url).trim().replace(/\s+/g, '%20');
@@ -627,11 +714,30 @@ async function getStreams(type, rawId, config = {}) {
       uniqueStreams.push(s);
     }
 
-    uniqueStreams.sort((a, b) => {
-      const isPreferredA = (id.startsWith('netmozi:') && (a.source === 'netmozi' || (a.name && a.name.includes('NetMozi')))) ||
-                           (id.startsWith('mediaklikk:') && a.source === 'mediaklikk');
-      const isPreferredB = (id.startsWith('netmozi:') && (b.source === 'netmozi' || (b.name && b.name.includes('NetMozi')))) ||
-                           (id.startsWith('mediaklikk:') && b.source === 'mediaklikk');
+    // Balanced relevance filtering and scoring: discard weak title matches,
+    // then use match score before the existing source/quality tie-breakers.
+    const rankedStreams = rankStreams(meta, uniqueStreams, {
+      minScore: 65,
+      showScore: true
+    });
+
+    // A verified sourcePage with no explicit mismatch is trusted.
+    for (const stream of rankedStreams) {
+      if (!USER_UPLOAD_SOURCES.has(stream.source) || stream.yearVerified === false) continue;
+      if (!shouldWarnCommunityUpload(stream)) continue;
+      const specificWarnings = stream.matchDetails?.warnings;
+      if (Array.isArray(specificWarnings) && specificWarnings.length > 0) continue;
+      const title = String(stream.title || '');
+      if (!/⚠️|FIGYELEM|Közösségi feltöltés/i.test(title)) {
+        stream.title = title + '\n⚠️ Közösségi feltöltés – lehet, hogy nem a jó videó';
+      }
+    }
+
+    rankedStreams.sort((a, b) => {
+      const scoreDiff = (b.matchScore || 0) - (a.matchScore || 0);
+      if (scoreDiff !== 0) return scoreDiff;
+      const isPreferredA = id.startsWith('mediaklikk:') && a.source === 'mediaklikk';
+      const isPreferredB = id.startsWith('mediaklikk:') && b.source === 'mediaklikk';
       if (isPreferredA && !isPreferredB) return -1;
       if (isPreferredB && !isPreferredA) return 1;
 
@@ -649,14 +755,19 @@ async function getStreams(type, rawId, config = {}) {
     });
 
     const cleanResult = {
-      streams: uniqueStreams,
+      streams: rankedStreams,
       metaInfo: {
         hungarianTitle: meta.hungarianTitle,
         englishTitle: meta.englishTitle,
         year: meta.year
       }
     };
-    setVodCacheEntry(vodCacheKey, cleanResult);
+    // Do not cache short-lived signed Sorozat.cc and DMDAMedia Byse URLs.
+    if (hasEphemeralDMDAMediaStream(uniqueStreams)) {
+      VOD_STREAM_CACHE.delete(vodCacheKey);
+    } else {
+      setVodCacheEntry(vodCacheKey, cleanResult);
+    }
     return cleanResult;
   })();
 

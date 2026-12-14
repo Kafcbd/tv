@@ -1,8 +1,7 @@
 const { cfRequest } = require('../utils/http');
-const { decodeHunter, extractVoeDirectStreams } = require('../utils/crypto_decoders');
-const { extractVideaStreams } = require('./videa');
-const { extractIndavideoStreams } = require('./indavideo');
-const { extractOkRuStreams } = require('./filmezek');
+const { decodeHunter } = require('../utils/crypto_decoders');
+const { resolveAnyEmbed } = require('../utils/hosters');
+const { createSourcePageContext } = require('../matching/source-page');
 
 function normalizeTitle(str) {
   if (!str) return '';
@@ -25,7 +24,7 @@ async function getSorozatokIndex() {
   if (searchIndexCache && Date.now() - searchIndexTime < 6 * 3600 * 1000) {
     return searchIndexCache;
   }
-  const res = await cfRequest('https://sorozatok.net/api/search.json', { timeoutMs: 7000 });
+  const res = await cfRequest('https://sorozatok.net/api/search.json', { timeoutMs: 9000 });
   if (res?.status === 200 && res.text) {
     try {
       const parsed = JSON.parse(res.text);
@@ -44,79 +43,21 @@ async function getSorozatokIndex() {
  * Supports Videa, Videakid, Indavideo, OK.ru (both Vercel & Self-Host)
  * and VOE direct HLS/MP4 (Self-Host only, since VOE tokens are IP-bound).
  */
-async function resolveHosterStream(rawUrl, epLabel) {
-  const streams = [];
-  if (!rawUrl || typeof rawUrl !== 'string') return streams;
+async function resolveHosterStream(rawUrl, resolverContext) {
+  if (!rawUrl || typeof rawUrl !== 'string') return [];
   const url = rawUrl.startsWith('//') ? 'https:' + rawUrl : rawUrl;
-  const lower = url.toLowerCase();
-
-  try {
-    // 1. Videa / Videakid (Direct non-IP-bound MP4)
-    if (lower.includes('videa.hu') || lower.includes('videakid.hu')) {
-      const vMatch = url.match(/[?&]v=([a-zA-Z0-9]{16})/) || url.match(/-([a-zA-Z0-9]{16})(?:$|[/?#])/);
-      if (vMatch) {
-        const vd = await extractVideaStreams(vMatch[1]);
-        if (vd && vd.sources) {
-          for (const vs of vd.sources) {
-            const qualLabel = vs.height >= 1080 ? '1080p FHD' : vs.height >= 720 ? '720p HD' : `${vs.height}p`;
-            streams.push({
-              name: `[HU] Sorozatok.net ${qualLabel}`,
-              title: `${epLabel}\n🇭🇺 Sorozatok.net (Videa) • ${qualLabel}`,
-              url: vs.url,
-              quality: vs.height >= 1080 ? '1080p' : vs.height >= 720 ? '720p' : '480p',
-              height: vs.height,
-              source: 'sorozatoknet',
-              behaviorHints: { bingeGroup: `hu-sorozatoknet-${qualLabel}` }
-            });
-          }
-        }
-      }
-      return streams;
-    }
-
-    // 2. Indavideo (Direct non-IP-bound MP4)
-    if (lower.includes('indavideo.hu')) {
-      const iMatch = url.match(/(?:video\/|v\/)([a-zA-Z0-9]+)/);
-      if (iMatch) {
-        const iData = await extractIndavideoStreams(iMatch[1]);
-        for (const is of (iData?.streams || [])) {
-          const qualLabel = is.height >= 1080 ? '1080p FHD' : is.height >= 720 ? '720p HD' : `${is.height}p`;
-          streams.push({
-            name: `[HU] Sorozatok.net ${qualLabel}`,
-            title: `${epLabel}\n🇭🇺 Sorozatok.net (Indavideo) • ${qualLabel}`,
-            url: is.url,
-            quality: is.height >= 1080 ? '1080p' : is.height >= 720 ? '720p' : '480p',
-            height: is.height,
-            source: 'sorozatoknet',
-            behaviorHints: { bingeGroup: `hu-sorozatoknet-${qualLabel}` }
-          });
-        }
-      }
-      return streams;
-    }
-
-    // 3. OK.ru (Direct HLS/MP4)
-    if (lower.includes('ok.ru')) {
-      const okStreams = await extractOkRuStreams(url, 'Sorozatok.net');
-      for (const os of okStreams) {
-        os.source = 'sorozatoknet';
-        streams.push(os);
-      }
-      return streams;
-    }
-
-    // 4. VOE (Self-Host Direct HLS/MP4 extraction)
-    if (lower.includes('voe.sx') || lower.includes('voe.')) {
-      const voeStreams = await extractVoeDirectStreams(url, 'Sorozatok.net', epLabel, 'sorozatoknet');
-      streams.push(...voeStreams);
-      return streams;
-    }
-  } catch {}
-  return streams;
+  const context = resolverContext && typeof resolverContext === 'object'
+    ? resolverContext
+    : { sourceId: 'sorozatoknet', sourcePage: { title: String(resolverContext || ''), verified: false }, requestedMeta: {} };
+  return resolveAnyEmbed(url, context);
 }
 
 async function scrapeSorozatokNet(meta) {
-  const rawTitles = meta.searchTitles || meta.titles || [meta.hungarianTitle, meta.englishTitle];
+  const rawTitles = [
+    ...(meta.searchTitles || meta.titles || []),
+    meta.hungarianTitle,
+    meta.englishTitle
+  ];
   const titles = [...new Set(rawTitles.filter(Boolean))];
   const { type, season, episode } = meta;
   if (type !== 'series' || !season || !episode) return [];
@@ -148,24 +89,32 @@ async function scrapeSorozatokNet(meta) {
     }
   }
 
-  const slug = matchedSeries?.url || normalizeTitle(meta.hungarianTitle || meta.englishTitle).replace(/\s+/g, '-');
-  if (!slug) return [];
+  const slugCandidates = [
+    matchedSeries?.url,
+    ...titles.map(title => normalizeTitle(title).replace(/\s+/g, '-'))
+  ].filter(Boolean);
+  const uniqueSlugs = [...new Set(slugCandidates)];
+  if (!uniqueSlugs.length) return [];
 
-  const seriesUrl = `https://sorozatok.net/${slug}-online`;
   let seriesHtml = null;
-  const cachedPage = seriesPageCache.get(seriesUrl);
-  if (cachedPage && Date.now() - cachedPage.ts < PAGE_CACHE_TTL_MS) {
-    seriesHtml = cachedPage.html;
-  } else {
-    const seriesRes = await cfRequest(seriesUrl, { timeoutMs: 5500 });
-    seriesHtml = seriesRes?.text || null;
-    if (seriesHtml) {
-      if (seriesPageCache.size >= MAX_PAGE_CACHE) {
-        const oldest = seriesPageCache.keys().next().value;
-        if (oldest !== undefined) seriesPageCache.delete(oldest);
+  let loadedSeriesUrl = null;
+  for (const slug of uniqueSlugs) {
+    const seriesUrl = `https://sorozatok.net/${slug}-online`;
+    const cachedPage = seriesPageCache.get(seriesUrl);
+    if (cachedPage && Date.now() - cachedPage.ts < PAGE_CACHE_TTL_MS) {
+      seriesHtml = cachedPage.html;
+    } else {
+      const seriesRes = await cfRequest(seriesUrl, { timeoutMs: 5500 });
+      seriesHtml = seriesRes?.text || null;
+      if (seriesHtml) {
+        if (seriesPageCache.size >= MAX_PAGE_CACHE) {
+          const oldest = seriesPageCache.keys().next().value;
+          if (oldest !== undefined) seriesPageCache.delete(oldest);
+        }
+        seriesPageCache.set(seriesUrl, { ts: Date.now(), html: seriesHtml });
       }
-      seriesPageCache.set(seriesUrl, { ts: Date.now(), html: seriesHtml });
     }
+    if (seriesHtml) { loadedSeriesUrl = seriesUrl; break; }
   }
   if (!seriesHtml) return [];
 
@@ -197,6 +146,16 @@ async function scrapeSorozatokNet(meta) {
   if (!targetEpHref) return [];
 
   const epUrl = new URL(targetEpHref, 'https://sorozatok.net').href;
+  const episodeNumbers = [...targetEpTitle.matchAll(/\d+/g)].map(n => Number(n[0]));
+  const seasonMatched = episodeNumbers.length >= 2 && episodeNumbers[episodeNumbers.length - 2] === Number(season);
+  const episodeMatched = episodeNumbers.length >= 2 && episodeNumbers[episodeNumbers.length - 1] === Number(episode);
+  const seriesTitleEvidence = matchedSeries?.cat_name || matchedSeries?.cat_eng || '';
+  const titleMatched = Boolean(matchedSeries && targetEpTitle && seriesTitleEvidence);
+  const sourceContext = createSourcePageContext({
+    sourceId: 'sorozatoknet', url: loadedSeriesUrl || epUrl, title: targetEpTitle, meta,
+    pageLoaded: Boolean(seriesHtml), titleMatched,
+    season, episode, seasonMatched, episodeMatched
+  });
   const urlId = (epUrl.match(/watch.*v=([a-zA-Z0-9_-]+)/) || [])[1];
   if (!urlId) return [];
 
@@ -233,7 +192,7 @@ async function scrapeSorozatokNet(meta) {
       if (!loc || seen.has(loc)) return;
       seen.add(loc);
 
-      const resolved = await resolveHosterStream(loc, targetEpTitle || `${(matchedSeries?.cat_name || meta.hungarianTitle || meta.englishTitle)} S${season}E${episode}`);
+      const resolved = await resolveHosterStream(loc, sourceContext);
       streams.push(...resolved);
     })
   );

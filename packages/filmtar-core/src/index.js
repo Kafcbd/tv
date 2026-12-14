@@ -1,0 +1,16 @@
+import core from './index.cjs';
+export const rankStreams=core.rankStreams;
+export const processCandidates=core.processCandidates;
+export const scoreCandidate=core.scoreCandidate;
+export const normalizeEmbedTitleForComparison=core.normalizeEmbedTitleForComparison;
+export const chooseSources=core.chooseSources;
+export const rankFallbackSources=core.rankFallbackSources;
+export const getSourceRegistry=core.getSourceRegistry;
+export const normalizeMediaType=core.normalizeMediaType;
+export const normalizeText=core.normalizeText;
+export const normalizeYear=core.normalizeYear;
+export const shouldWarnCommunityUpload=core.shouldWarnCommunityUpload;
+export const createSourcePageContext=core.createSourcePageContext;
+export const formatStreamTitle=core.formatStreamTitle;
+export const SOURCE_REGISTRY=core.SOURCE_REGISTRY;
+export default core;

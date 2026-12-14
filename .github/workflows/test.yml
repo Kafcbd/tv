@@ -1,0 +1,46 @@
+name: Tests
+
+on:
+  push:
+    branches:
+      - main
+      - test
+      - merge/optimized-magyar-addon
+  pull_request:
+    branches:
+      - main
+      - test
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Install dependencies
+        run: npm install
+      - name: Run legacy matching regressions
+        run: node scripts/matching-test.js
+        continue-on-error: true
+      - name: Run hoster context regressions
+        run: node scripts/hoster-context-test.js
+        continue-on-error: true
+      - name: Run catalog regressions
+        run: node scripts/catalog-test.js
+        continue-on-error: true
+      - name: Run central matching architecture regressions
+        run: node scripts/matching-architecture-test.js
+        continue-on-error: true
+      - name: Run first aggregator context regressions
+        run: node scripts/aggregator-context-test.js
+      - name: Run second aggregator context regressions
+        run: node scripts/aggregator-context-phase4-test.js
+      - name: Run final aggregator context regressions
+        run: node scripts/aggregator-context-phase5-test.js
+      - name: Run complete project test suite
+        run: npm test

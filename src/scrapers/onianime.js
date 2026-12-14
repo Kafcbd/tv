@@ -9,6 +9,9 @@
  * Streams are direct MP4 URLs from Indavideo (server=karks) and Videa (server=truecel).
  */
 
+const { isTitleMatch } = require('./videa');
+const { createSourcePageContext } = require('../matching/source-page');
+
 const BASE = 'https://onianime.hu';
 const UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
@@ -105,26 +108,72 @@ async function login(force = false) {
 }
 
 async function apiGet(path, cookie, retried = false) {
-  const res = await fetch(`${BASE}${path}`, {
-    headers: {
-      Accept: 'application/json',
-      'User-Agent': UA,
-      ...(cookie ? { Cookie: cookie } : {})
-    },
-    signal: AbortSignal.timeout(12000)
-  });
-
-  if (res.status === 401 && !retried) {
-    const fresh = await login(true);
-    if (!fresh) return null;
-    return apiGet(path, fresh, true);
-  }
-
-  if (!res.ok) return null;
   try {
+    const res = await fetch(`${BASE}${path}`, {
+      headers: {
+        Accept: 'application/json',
+        'Accept-Language': 'hu-HU,hu;q=0.9,en;q=0.8',
+        'User-Agent': UA,
+        Referer: `${BASE}/`,
+        Origin: BASE,
+        ...(cookie ? { Cookie: cookie } : {})
+      },
+      signal: AbortSignal.timeout(15000)
+    });
+
+    if (res.status === 401 && !retried) {
+      const fresh = await login(true);
+      if (!fresh) return null;
+      return apiGet(path, fresh, true);
+    }
+    if (!res.ok) return null;
     return await res.json();
-  } catch {
+  } catch (error) {
+    console.warn(`[OniAnime] API request failed (${path}):`, error?.message || error);
     return null;
+  }
+}
+
+// Accept the public API's top-level array and common wrapped list responses.
+function extractAnimeList(payload, depth = 0) {
+  if (Array.isArray(payload)) return payload.filter(item => item && typeof item === 'object');
+  if (!payload || typeof payload !== 'object' || depth > 3) return [];
+  for (const key of ['animes', 'items', 'results', 'data', 'catalog']) {
+    if (payload[key] != null) {
+      const list = extractAnimeList(payload[key], depth + 1);
+      if (list.length) return list;
+    }
+  }
+  return [];
+}
+
+async function getCatalogDiagnostics() {
+  try {
+    const res = await fetch(`${BASE}/api/catalog`, {
+      headers: {
+        Accept: 'application/json',
+        'Accept-Language': 'hu-HU,hu;q=0.9,en;q=0.8',
+        'User-Agent': UA,
+        Referer: `${BASE}/`,
+        Origin: BASE
+      },
+      signal: AbortSignal.timeout(15000)
+    });
+    const contentType = res.headers.get('content-type') || '';
+    const body = await res.text();
+    let payload = null;
+    try { payload = JSON.parse(body); } catch {}
+    return {
+      ok: res.ok,
+      status: res.status,
+      contentType,
+      bodyLength: body.length,
+      topLevelKeys: payload && !Array.isArray(payload) && typeof payload === 'object' ? Object.keys(payload).slice(0, 12) : [],
+      animeCount: extractAnimeList(payload).length,
+      bodyPreview: payload ? undefined : body.slice(0, 180)
+    };
+  } catch (error) {
+    return { ok: false, error: String(error?.message || error) };
   }
 }
 
@@ -132,14 +181,16 @@ async function getCatalog() {
   if (catalogCache.data && Date.now() - catalogCache.ts < CATALOG_TTL_MS) {
     return catalogCache.data;
   }
-  // Catalog is public (no login required) — base list is a short "featured" set
+  // Public featured catalog; no account credentials are needed.
   const data = await apiGet('/api/catalog', null);
-  const animes = data?.animes || (Array.isArray(data) ? data : null);
-  if (animes && animes.length) {
+  const animes = extractAnimeList(data);
+  if (animes.length) {
     catalogCache.data = animes;
     catalogCache.ts = Date.now();
+  } else {
+    console.warn('[OniAnime] Public catalog returned no anime entries.');
   }
-  return animes || [];
+  return animes;
 }
 
 /** Server-side catalog search — full library is not in the base /api/catalog list */
@@ -147,7 +198,7 @@ async function searchCatalogApi(query) {
   const q = String(query || '').trim();
   if (!q || q.length < 2) return [];
   const data = await apiGet(`/api/catalog?search=${encodeURIComponent(q)}`, null);
-  return data?.animes || (Array.isArray(data) ? data : []) || [];
+  return extractAnimeList(data);
 }
 
 function scoreAnimeMatch(anime, titles, year, anilistId) {
@@ -164,41 +215,25 @@ function scoreAnimeMatch(anime, titles, year, anilistId) {
     .filter(Boolean)
     .join(' ')
     .split(/[,;/|]/)
-    .map((s) => normalize(s))
-    .filter((s) => s.length >= 2);
-
-  const blob = normalize(
-    [anime.eng_name, anime.name, anime.synonyms].filter(Boolean).join(' ')
-  );
+    .map((s) => String(s).trim())
+    .filter((s) => normalize(s).length >= 2);
 
   let best = 0;
-  for (const t of titles) {
-    const nt = normalize(t);
-    if (!nt || nt.length < 2) continue;
-    if (candidates.some((c) => c === nt)) {
-      best = Math.max(best, 200);
-      continue;
-    }
-    if (blob.includes(nt) || candidates.some((c) => c.includes(nt) || nt.includes(c))) {
-      best = Math.max(best, 120);
-    }
-    // token overlap for multi-word titles
-    const tw = nt.split(' ').filter((w) => w.length >= 3);
-    if (tw.length) {
-      const hits = tw.filter((w) => blob.includes(w)).length;
-      const ratio = hits / tw.length;
-      if (ratio >= 0.8) best = Math.max(best, Math.round(80 + ratio * 40));
-    }
+  for (const title of titles) {
+    if (!title) continue;
+    const matched = candidates.some(candidate =>
+      isTitleMatch(title, candidate, year, true)
+    );
+    if (matched) best = Math.max(best, 200);
   }
 
   if (year && anime.created_at) {
     const y = parseInt(String(anime.created_at).slice(0, 4), 10);
-    if (!isNaN(y) && Math.abs(y - year) <= 1) best += 15;
+    if (!Number.isNaN(y) && Math.abs(y - year) <= 1) best += 15;
   }
 
   return best;
 }
-
 async function findAnime(meta) {
   const titles = [
     meta.englishTitle,
@@ -333,6 +368,7 @@ async function scrapeOnianime(meta) {
 
   const slug = anime.slug;
   const titleLabel = anime.eng_name || anime.name || slug;
+  const catalogUrl = String(anime.url || anime.permalink || `${BASE}/anime/${encodeURIComponent(slug)}`);
 
   // Prefer sub, then dub; both servers
   const tasks = [];
@@ -376,11 +412,36 @@ async function scrapeOnianime(meta) {
         height >= 1080 ? '1080p FHD' : height >= 720 ? '720p HD' : `${height}p`;
       const typeLabel = type === 'dub' ? 'Dub' : 'Felirat';
 
+      const episodeTitle = String(
+        data?.episodeTitle || data?.episode?.title || data?.part?.title || ''
+      ).trim();
+      const embedTitle = String(
+        src?.embed?.title || src?.embedTitle || src?.videoTitle || data?.embedTitle || data?.videoTitle || ''
+      ).trim();
+      const seasonValue = data?.seasonNumber ?? data?.season_number ?? data?.season?.number ?? data?.season ?? anime.seasonNumber ?? anime.season_number ?? anime.season?.number ?? anime.season;
+      // OniAnime's parts API is episode-indexed; when it exposes no season field, only S1 is safely inferable.
+      const seasonMatched = !meta.season || (seasonValue != null ? Number(seasonValue) === Number(meta.season) : Number(meta.season) === 1);
+      const sourceContext = createSourcePageContext({
+        sourceId: 'onianime',
+        url: catalogUrl,
+        title: episodeTitle ? `${titleLabel} — ${episodeTitle}` : titleLabel,
+        episodeTitle,
+        meta,
+        pageLoaded: true,
+        titleMatched: true,
+        season: meta.season,
+        episode,
+        seasonMatched,
+        episodeMatched: true
+      });
+
       streams.push({
         name: `[HU] OniAnime ${qualLabel}`,
         title:
-          `${titleLabel} — E${episode} (${typeLabel})\n` +
+          `${titleLabel}${episodeTitle ? ' — ' + episodeTitle : ' — E' + episode} (${typeLabel})\\n` +
           `🇯🇵 OniAnime • ${server.label} • ${qualLabel}`,
+        sourcePage: sourceContext.sourcePage,
+        embed: { provider: server.label.toLowerCase(), title: embedTitle },
         url,
         quality,
         height,
@@ -534,6 +595,7 @@ module.exports = {
   login,
   findAnime,
   getCatalog,
+  getCatalogDiagnostics,
   fetchParts,
   animeToMeta,
   fetchContinueCatalog,

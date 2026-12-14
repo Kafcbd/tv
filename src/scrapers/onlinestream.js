@@ -6803,6 +6803,15 @@ async function resolveServerStream(serverConfig, channelHeight = 1080) {
           } catch {}
         }
 
+        // Do not expose an unverified GradeTV master wrapper as a playable stream.
+        // Only keep it when the single video playlist (faixa=video) was verified above.
+        if (
+          masterUrl.includes('m3m8.gradetv.net') &&
+          !cleanMasterUrl.includes('faixa=video')
+        ) {
+          return null;
+        }
+
         let quality = '1080p FHD';
         let height = channelHeight || 1080;
 

@@ -3,8 +3,11 @@ const cors = require('cors');
 const path = require('path');
 const fs = require('fs');
 const crypto = require('node:crypto');
+const net = require('node:net');
+const dns = require('node:dns').promises;
 const pkg = require('./package.json');
 const { createBoundedCache } = require('./src/cache');
+const { rankStreams } = require('./src/matching');
 const {
   getManifest,
   handleStreamRequest,
@@ -17,11 +20,16 @@ const {
   rewriteMetaMediaUrls
 } = require('./src/addon');
 const { getOnlineStreamMeta } = require('./src/scrapers/onlinestream');
+const { getLastSorozatCcDebug, scrapeSorozatCCEmbeds } = require('./src/scrapers/sorozat_cc');
+const { extractVideaStreams, extractVideaFCodeStreams } = require('./src/scrapers/videa');
+const { cfRequest } = require('./src/utils/http');
 const { generateTvPosterSvg, generateTvBackgroundSvg, generateTvLogoSvg } = require('./src/tv_graphics');
 const { searchCatalog, getMeta, HUNGARIAN_CLASSIC_SERIES_IDS } = require('./src/catalog');
 const { getWeeklyRotationSeed } = require('./src/catalogs');
-const { getMediaMeta, getSeriesEpisodes } = require('./src/utils/meta');
+const { enrichLiveCatalogMetas } = require('./src/live_catalog_epg');
+const { getMediaMeta, generateSearchQueries, getSeriesEpisodes } = require('./src/utils/meta');
 const { getLiveHlsStream, getRewrittenMasterPlaylist } = require('./src/scrapers/mediaklikk');
+const { extractByseStreams } = require('./src/scrapers/dmdamedia');
 const {
   recordRequestMetric,
   isAuthorizedStatsRequest,
@@ -314,7 +322,7 @@ app.get('/manifest.json', (req, res) => {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Headers', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-  res.setHeader('Cache-Control', 'public, max-age=21600, s-maxage=43200, stale-while-revalidate=86400');
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
   const config = parseConfig(null, req.query);
   config.hostUrl = getHostUrl(req);
   res.json(getManifest(config));
@@ -325,7 +333,7 @@ app.get('/:config/manifest.json', (req, res) => {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Headers', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-  res.setHeader('Cache-Control', 'public, max-age=21600, s-maxage=43200, stale-while-revalidate=86400');
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
   const config = parseConfig(req.params.config, req.query);
   config.hostUrl = getHostUrl(req);
   res.json(getManifest(config));
@@ -385,9 +393,10 @@ function sanitizeMetaPreview(item, defaultType = 'movie') {
 
 // Pre-serialized HTTP catalog response cache (24h browse / weekly rotation key + 304 ETag hits)
 const CATALOG_BROWSE_CACHE_MS = 24 * 60 * 60 * 1000;
+const CATALOG_STREAM_CACHE_MS = 6 * 60 * 60 * 1000;
 const CATALOG_SEARCH_CACHE_MS = 30 * 60 * 1000;
 const CATALOG_EMPTY_CACHE_MS = 2 * 60 * 1000;
-const CATALOG_RESPONSE_CACHE = createBoundedCache({ maxEntries: 80, ttlMs: CATALOG_BROWSE_CACHE_MS });
+const CATALOG_RESPONSE_CACHE = createBoundedCache({ maxEntries: 180, ttlMs: CATALOG_BROWSE_CACHE_MS });
 
 // 3. Catalog Routes (Enables searching and browsing Hungarian movies/series in Nuvio & Stremio)
 async function handleCatalog(req, res) {
@@ -399,15 +408,13 @@ async function handleCatalog(req, res) {
   const extraStr = (req.params.extra || '').replace(/\.json$/, '');
 
   let searchQuery = req.query.search || '';
+  let genreQuery = req.query.genre || '';
   let skip = parseInt(req.query.skip || '0', 10) || 0;
 
   if (extraStr) {
     const params = new URLSearchParams(extraStr);
-    if (params.has('search')) {
-      searchQuery = params.get('search');
-    } else if (extraStr.startsWith('search=')) {
-      searchQuery = decodeURIComponent(extraStr.slice('search='.length).split('&')[0]);
-    }
+    if (params.has('search')) searchQuery = params.get('search');
+    if (params.has('genre')) genreQuery = params.get('genre');
     if (params.has('skip')) {
       skip = parseInt(params.get('skip'), 10) || 0;
     } else if (extraStr.includes('skip=')) {
@@ -419,30 +426,40 @@ async function handleCatalog(req, res) {
   const cdnBase = getCdnPublicBaseUrl();
   const hostUrl = getHostUrl(req);
   const normSearch = String(searchQuery || '').trim().toLowerCase();
+  const normGenre = String(genreQuery || '').trim().toLowerCase();
+  const isStreamingCatalog = cleanId.startsWith('hu-stream-');
+  const isLiveCatalog = cleanId.startsWith('hu-live-');
   const cacheHostKey = cdnBase ? `cdn:${cdnBase}` : `host:${hostUrl}`;
   const weekSeed = getWeeklyRotationSeed();
-  const respCacheKey = `${type}:${cleanId}:${skip}:${normSearch}:w${weekSeed}:${cacheHostKey}`;
+  const respCacheKey = `${type}:${cleanId}:${skip}:${normSearch}:genre=${normGenre}:w${weekSeed}:${cacheHostKey}`;
 
   try {
     const entry = await CATALOG_RESPONSE_CACHE.getOrLoad(
       respCacheKey,
       async () => {
-        const rawMetas = await searchCatalog(type, searchQuery, cleanId, { skip, search: searchQuery, hostUrl });
-        const metas = (rawMetas || [])
+        const rawMetas = await searchCatalog(type, searchQuery, cleanId, { skip, search: searchQuery, genre: genreQuery, hostUrl });
+        let metas = (rawMetas || [])
           .map(m => sanitizeMetaPreview(m, type))
-          .filter(Boolean)
-          .map(m => rewriteMetaMediaUrls(m, cdnBase));
+          .filter(Boolean);
+        if (isLiveCatalog) {
+          metas = await enrichLiveCatalogMetas(metas);
+        }
+        metas = metas.map(m => rewriteMetaMediaUrls(m, cdnBase));
         const json = JSON.stringify({ metas });
         const etag = `W/"${crypto.createHash('sha1').update(json).digest('hex').slice(0, 16)}"`;
-        const cacheControl = metas.length === 0
-          ? 'public, max-age=120, s-maxage=300'
-          : (normSearch
-              ? 'public, max-age=1800, s-maxage=7200, stale-while-revalidate=86400'
-              : 'public, max-age=86400, s-maxage=86400, stale-while-revalidate=604800');
+        const cacheControl = isLiveCatalog
+          ? 'public, max-age=180, s-maxage=180, stale-while-revalidate=60'
+          : (metas.length === 0
+              ? 'public, max-age=120, s-maxage=300'
+              : (isStreamingCatalog
+                  ? 'public, max-age=21600, s-maxage=21600, stale-while-revalidate=604800'
+                  : (normSearch
+                      ? 'public, max-age=1800, s-maxage=7200, stale-while-revalidate=86400'
+                      : 'public, max-age=86400, s-maxage=86400, stale-while-revalidate=604800')));
         return { json, etag, cacheControl, count: metas.length };
       },
       {
-        ttlMs: (val) => (val?.count > 0 ? (normSearch ? CATALOG_SEARCH_CACHE_MS : CATALOG_BROWSE_CACHE_MS) : CATALOG_EMPTY_CACHE_MS),
+        ttlMs: (val) => (isLiveCatalog ? 180 * 1000 : (val?.count > 0 ? (isStreamingCatalog ? CATALOG_STREAM_CACHE_MS : (normSearch ? CATALOG_SEARCH_CACHE_MS : CATALOG_BROWSE_CACHE_MS)) : CATALOG_EMPTY_CACHE_MS)),
         shouldCache: (val) => Boolean(val && typeof val.json === 'string')
       }
     );
@@ -614,6 +631,19 @@ async function handleStream(req, res) {
     });
 
     const isLive = type === 'tv' || type === 'channel' || cleanId.startsWith('onlinestream-live-') || cleanId.startsWith('mediaklikk-live-');
+    const hasEphemeralDMDAMediaStream = cleanStreams.some(stream => {
+      if (stream?.source !== 'dmdamedia' || !stream.url) return false;
+      try {
+        const url = new URL(stream.url);
+        const upstreamUrl = url.pathname === '/proxy/byse'
+          ? new URL(url.searchParams.get('url') || '')
+          : url;
+        return /(?:^|\.)r66nv9ed\.com$/i.test(upstreamUrl.hostname) &&
+          ['t', 's', 'e'].every(key => upstreamUrl.searchParams.has(key));
+      } catch {
+        return false;
+      }
+    });
     res.locals.statStreamType = isLive ? 'stream_live' : 'stream_vod';
     if (isLive) {
       const tvMeta = getOnlineStreamMeta(cleanId, config.hostUrl);
@@ -625,8 +655,10 @@ async function handleStream(req, res) {
       res.locals.statLabel = `${mTitle}${mYear}`;
     }
 
-    if (config.previewMigration) {
-      res.setHeader('Cache-Control', 'no-store');
+    const hasSignedSorozatCcStreams = cleanStreams.some(stream => stream.source === 'sorozatcc');
+    if (config.previewMigration || hasSignedSorozatCcStreams || hasEphemeralDMDAMediaStream) {
+      // Signed Sorozat.cc and DMDAMedia Byse URLs must never be retained by browser or CDN caches.
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
     } else if (cleanStreams.length === 0) {
       res.setHeader('Cache-Control', 'public, max-age=30, s-maxage=120, stale-while-revalidate=300');
     } else if (cleanId.startsWith('mediaklikk-live-')) {
@@ -661,7 +693,304 @@ app.get(configuredStreamRoutes, handleStream);
 
 // 7. Live TV HLS Master Playlist Rewriter (Orders 1080p Full HD first so Nuvio starts in 1080p)
 
-// 7b. Zero-Proxy Redirect Endpoint (legacy /proxy/hls URLs redirect directly with 0 server transfer)
+// 7b. Sorozat.cc HLS proxy: keep rotating StreamRuby CDN DNS resolution server-side.
+const { Readable } = require('node:stream');
+const STREAMRUBY_PROXY_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131 Safari/537.36';
+const SOROZAT_CC_PUBLIC_HOST_CACHE = new Map();
+
+function isAllowedSorozatCcHost(hostname, kind = 'streamruby') {
+  const host = String(hostname || '').toLowerCase().replace(/\.$/, '');
+  if (kind === 'voe') {
+    return host === 'cloudwindow-route.com' || host.endsWith('.cloudwindow-route.com');
+  }
+  if (kind === 'dood') {
+    return host === 'cloudatacdn.com' || host.endsWith('.cloudatacdn.com');
+  }
+  return host === 'streamruby.com' || host.endsWith('.streamruby.com') ||
+    host === 'streamruby.net' || host.endsWith('.streamruby.net');
+}
+
+function isValidSorozatCcTarget(target, kind) {
+  try {
+    const url = target instanceof URL ? target : new URL(String(target || ''));
+    if (url.protocol !== 'https:' || url.username || url.password ||
+        (url.port && url.port !== '443') || net.isIP(url.hostname) ||
+        /(?:^|\/)\.\.(?:\/|$)/.test(url.pathname) ||
+        !isAllowedSorozatCcHost(url.hostname, kind)) return false;
+    if (kind === 'voe') return url.pathname.startsWith('/engine/hls2/') && ['t', 's', 'e', 'i'].every(key => url.searchParams.has(key));
+    if (kind === 'dood') {
+      return /[A-Za-z0-9]{10}$/.test(url.pathname) &&
+        /^[A-Za-z0-9_-]{8,100}$/.test(url.searchParams.get('token') || '') &&
+        /^\d{13}$/.test(url.searchParams.get('expiry') || '');
+    }
+    return kind === 'streamruby';
+  } catch { return false; }
+}
+
+async function isPublicSorozatCcHost(hostname) {
+  const host = String(hostname || '').toLowerCase();
+  const cached = SOROZAT_CC_PUBLIC_HOST_CACHE.get(host);
+  if (cached && cached.until > Date.now()) return cached.ok;
+  let ok = false;
+  try {
+    const rows = await dns.lookup(host, { all: true, verbatim: true });
+    ok = rows.length > 0 && rows.every(({ address }) => {
+      if (net.isIP(address) === 4) {
+        const [a,b] = address.split('.').map(Number);
+        return !(a === 0 || a === 10 || a === 127 || a >= 224 ||
+          (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) ||
+          (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127));
+      }
+      const ip = address.toLowerCase();
+      return net.isIP(address) === 6 && ip !== '::' && ip !== '::1' &&
+        !/^f[cd]/.test(ip) && !/^fe[89ab]/.test(ip) && !ip.startsWith('ff') &&
+        !ip.startsWith('2001:db8:');
+    });
+  } catch {}
+  SOROZAT_CC_PUBLIC_HOST_CACHE.set(host, { ok, until: Date.now() + 300000 });
+  return ok;
+}
+
+function makeSorozatCcProxyUrl(base, target, headers, kind = 'streamruby') {
+  const params = new URLSearchParams({ url: target, kind });
+  if (headers && Object.keys(headers).length) {
+    params.set('headers', Buffer.from(JSON.stringify(headers)).toString('base64url'));
+  }
+  return `${base}/proxy/sorozatcc?${params.toString()}`;
+}
+app.all('/proxy/sorozatcc', async (req, res) => {
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Headers', 'Range, Accept, Content-Type');
+  res.setHeader('Access-Control-Expose-Headers', 'Content-Length, Content-Range, Accept-Ranges');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS');
+  res.setHeader('Cache-Control', 'no-store');
+  if (req.method === 'OPTIONS') return res.status(204).end();
+  if (!['GET', 'HEAD'].includes(req.method)) return res.status(405).end('Method Not Allowed');
+
+  let target;
+  let requestHeaders = {};
+  const kind = String(req.query.kind || 'streamruby').toLowerCase();
+  if (!['streamruby', 'voe', 'dood'].includes(kind)) return res.status(400).end('Invalid source kind');
+  try {
+    target = new URL(String(req.query.url || ''));
+    if (!isValidSorozatCcTarget(target, kind)) return res.status(403).end('Forbidden upstream URL');
+    const encoded = kind === 'streamruby' ? String(req.query.headers || '') : '';
+    if (encoded.length > 8192) return res.status(400).end('Invalid headers');
+    if (encoded) {
+      requestHeaders = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8'));
+      if (!requestHeaders || typeof requestHeaders !== 'object' || Array.isArray(requestHeaders)) throw new Error('invalid headers');
+    }
+  } catch {
+    return res.status(400).end('Invalid proxy URL');
+  }
+
+  const headers = {
+    'User-Agent': kind === 'dood' ? STREAMRUBY_PROXY_UA : String(requestHeaders['User-Agent'] || STREAMRUBY_PROXY_UA),
+    'Accept': req.get('accept') || '*/*'
+  };
+  if (kind === 'dood') headers.Referer = 'https://playmogo.com/';
+  else if (kind === 'streamruby') {
+    if (requestHeaders.Referer) headers.Referer = String(requestHeaders.Referer);
+    if (requestHeaders.Origin) headers.Origin = String(requestHeaders.Origin);
+    if (requestHeaders.Cookie) headers.Cookie = String(requestHeaders.Cookie).slice(0, 4096);
+  }
+  if (req.get('range')) headers.Range = req.get('range');
+
+  try {
+    let currentUrl = target;
+    let upstream = null;
+    for (let redirect = 0; redirect <= 5; redirect++) {
+      if (!isValidSorozatCcTarget(currentUrl, kind) ||
+          !(await isPublicSorozatCcHost(currentUrl.hostname))) {
+        return res.status(403).end('Blocked upstream URL or non-public host');
+      }
+      const upstreamController = new AbortController();
+      const headerTimeout = setTimeout(() => upstreamController.abort(), 15000);
+      try {
+        upstream = await fetch(currentUrl.href, {
+          method: req.method,
+          headers,
+          redirect: 'manual',
+          signal: upstreamController.signal
+        });
+      } finally {
+        clearTimeout(headerTimeout);
+      }
+      if (![301, 302, 303, 307, 308].includes(upstream.status)) break;
+      const location = upstream.headers.get('location');
+      await upstream.body?.cancel().catch(() => {});
+      if (!location || redirect === 5) return res.status(502).end('Invalid upstream redirect');
+      try { currentUrl = new URL(location, currentUrl); }
+      catch { return res.status(502).end('Invalid upstream redirect URL'); }
+    }
+    if (!upstream) return res.status(502).end('Missing upstream response');
+    const finalUrl = currentUrl;
+
+    // Safe, opt-in diagnostics: expose status and a short body preview without URLs or request headers.
+    res.setHeader('X-Sorozat-Proxy', 'hit');
+    res.setHeader('X-Sorozat-Upstream-Status', String(upstream.status));
+    res.setHeader('X-Sorozat-Upstream-Host', finalUrl.hostname);
+
+    if (String(req.query.debug || '') === 'chain') {
+      const report = [];
+      const describe = (label, response, url) => {
+        let host = 'unknown';
+        try { host = new URL(response.url || url).hostname; } catch {}
+        report.push(
+          label + '_status=' + response.status,
+          label + '_host=' + host,
+          label + '_content_type=' + (response.headers.get('content-type') || '')
+        );
+      };
+      const getFirstChild = (textBody, baseUrl) => {
+        for (const line of String(textBody || '').split(/\\r?\\n/)) {
+          const value = line.trim();
+          if (!value || value.startsWith('#')) {
+            const match = value.match(/URI="([^"]+)"/);
+            if (match) {
+              try {
+                const candidate = new URL(match[1], baseUrl);
+                if (candidate.protocol === 'https:' && isValidSorozatCcTarget(candidate, kind)) return candidate.href;
+              } catch {}
+            }
+            continue;
+          }
+          try {
+            const candidate = new URL(value, baseUrl);
+            if (candidate.protocol === 'https:' && isValidSorozatCcTarget(candidate, kind)) return candidate.href;
+          } catch {}
+        }
+        return null;
+      };
+      try {
+        const safeHeaderHost = (value) => {
+          try {
+            const parsed = new URL(String(value || ''));
+            return parsed.hostname + parsed.pathname;
+          } catch { return ''; }
+        };
+        report.push(
+          'request_referer=' + safeHeaderHost(headers.Referer),
+          'request_origin=' + safeHeaderHost(headers.Origin),
+          'request_user_agent=' + (headers['User-Agent'] ? 'present' : 'missing'),
+          'request_cookie=' + (headers.Cookie ? 'present_length_' + headers.Cookie.length : 'missing'),
+          'request_accept=' + String(headers.Accept || '').slice(0, 100)
+        );
+        describe('master', upstream, target.href);
+        report.push(
+          'master_status_text=' + String(upstream.statusText || ''),
+          'master_server=' + String(upstream.headers.get('server') || ''),
+          'master_via=' + String(upstream.headers.get('via') || ''),
+          'master_cf_ray=' + String(upstream.headers.get('cf-ray') || ''),
+          'master_redirected=' + String(upstream.redirected)
+        );
+        const rootType = upstream.headers.get('content-type') || '';
+        const rootIsPlaylist = upstream.ok && (/mpegurl|vnd\\.apple\\.mpegurl/i.test(rootType) || /\\.m3u8(?:$|[?#])/i.test(finalUrl.href));
+        if (rootIsPlaylist) {
+          const rootBody = await upstream.text();
+          report.push('master_body=' + rootBody.slice(0, 120).replace(/[\r\n]+/g, ' '));
+          let childUrl = getFirstChild(rootBody, finalUrl);
+          for (let depth = 1; depth <= 2 && childUrl; depth++) {
+            const childHeaders = { ...headers };
+            if (depth === 2) childHeaders.Range = 'bytes=0-0';
+            const child = await fetch(childUrl, {
+              method: 'GET',
+              headers: childHeaders,
+              redirect: 'manual',
+              signal: AbortSignal.timeout(15000)
+            });
+            const childFinal = new URL(child.url || childUrl);
+            if (!isValidSorozatCcTarget(childFinal, kind) || !(await isPublicSorozatCcHost(childFinal.hostname))) {
+              report.push('child' + depth + '_blocked_host=true');
+              break;
+            }
+            describe('child' + depth, child, childUrl);
+            const childType = child.headers.get('content-type') || '';
+            const childIsPlaylist = child.ok && (/mpegurl|vnd\\.apple\\.mpegurl/i.test(childType) || /\\.m3u8(?:$|[?#])/i.test(childFinal.href));
+            if (childIsPlaylist && depth === 1) {
+              const childBody = await child.text();
+              report.push('variant_body=' + childBody.slice(0, 120).replace(/[\\r\\n]+/g, ' '));
+              childUrl = getFirstChild(childBody, childFinal);
+            } else {
+              if (child.body) await child.body.cancel().catch(() => {});
+              break;
+            }
+          }
+        } else if (req.method === 'GET') {
+          const body = await upstream.text();
+          report.push('body_preview=' + body.slice(0, 160).replace(/[\\r\\n]+/g, ' '));
+        }
+      } catch (diagnosticError) {
+        report.push('diagnostic_error=' + String(diagnosticError.message || diagnosticError).slice(0, 160));
+      }
+      console.log('[SorozatCC HLS chain diagnostic]', JSON.stringify(report));
+      res.status(200).type('text/plain').send(['proxy=hit', ...report].join('\\n'));
+      return;
+    }
+
+    if (String(req.query.debug || '') === '1') {
+      const preview = req.method === 'GET' ? (await upstream.text()).slice(0, 240).replace(/[\\r\\n]+/g, ' ') : '';
+      res.status(200).type('text/plain').send([
+        'proxy=hit',
+        'upstream_status=' + upstream.status,
+        'upstream_ok=' + upstream.ok,
+        'upstream_host=' + finalUrl.hostname,
+        'content_type=' + (upstream.headers.get('content-type') || ''),
+        'body_preview=' + preview
+      ].join('\\n'));
+      return;
+    }
+
+    const contentType = upstream.headers.get('content-type') || '';
+    const isPlaylist = req.method === 'GET' &&
+      (/mpegurl|vnd\.apple\.mpegurl/i.test(contentType) || /\.m3u8(?:$|[?#])/i.test(finalUrl.href));
+    if (isPlaylist && upstream.ok) {
+      const playlist = await upstream.text();
+      const base = getHostUrl(req).replace(/\/+$/, '');
+      const rewrite = (value) => {
+        const raw = String(value || '').trim();
+        if (!raw || raw.startsWith('data:')) return value;
+        try {
+          const absolute = new URL(raw, finalUrl).href;
+          const parsed = new URL(absolute);
+          if (kind === 'voe' && isAllowedSorozatCcHost(parsed.hostname, 'voe')) {
+            for (const [key, val] of finalUrl.searchParams.entries()) {
+              if (!parsed.searchParams.has(key)) parsed.searchParams.set(key, val);
+            }
+          }
+          if (!isValidSorozatCcTarget(parsed, kind)) return value;
+          return makeSorozatCcProxyUrl(base, parsed.href, requestHeaders, kind);
+        } catch { return value; }
+      };
+      const rewritten = playlist.split(/\r?\n/).map(line => {
+        const trimmed = line.trim();
+        if (!trimmed) return line;
+        if (trimmed.startsWith('#')) {
+          return line.replace(/URI="([^"]+)"/g, (_match, uri) => `URI="${rewrite(uri)}"`);
+        }
+        return rewrite(trimmed);
+      }).join('\n');
+      res.status(upstream.status);
+      res.setHeader('Content-Type', 'application/vnd.apple.mpegurl');
+      return res.end(rewritten);
+    }
+
+    res.status(upstream.status);
+    for (const name of ['content-type', 'content-length', 'content-range', 'accept-ranges', 'cache-control', 'last-modified', 'etag']) {
+      const value = upstream.headers.get(name);
+      if (value) res.setHeader(name, value);
+    }
+    if (req.method === 'HEAD' || !upstream.body) return res.end();
+    const bodyStream = Readable.fromWeb(upstream.body);
+    res.on('close', () => { if (!res.writableEnded) bodyStream.destroy(); });
+    return bodyStream.on('error', () => res.destroy()).pipe(res);
+  } catch (error) {
+    if (!res.headersSent) res.status(502).end('Sorozat.cc upstream request failed');
+    else res.destroy();
+  }
+});
+
+// 7b2. Zero-Proxy Redirect Endpoint (legacy /proxy/hls URLs redirect directly with 0 server transfer)
 app.all(['/proxy/hls.m3u8', '/proxy/hls'], (req, res) => {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS');
@@ -677,6 +1006,181 @@ app.all(['/proxy/hls.m3u8', '/proxy/hls'], (req, res) => {
   }
 
   return res.redirect(302, targetUrl);
+});
+
+// 7b1. Byse HLS proxy with automatic signed-URL renewal.
+// Android requests only this addon; the addon supplies Byse browser headers,
+// rewrites every playlist URI, and refreshes expired CDN signatures on demand.
+const BYSE_CDN_APPROVAL_CACHE = new Map();
+const BYSE_PUBLIC_HOST_CACHE = new Map();
+
+app.all('/proxy/byse', async (req, res) => {
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', '*');
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
+  if (req.method === 'OPTIONS') return res.status(200).end();
+  if (req.method !== 'GET' && req.method !== 'HEAD') return res.status(405).send('Method Not Allowed');
+
+  const videoCode = String(req.query.code || '');
+  const requestedHeight = Number(req.query.quality) || 720;
+  if (!/^[a-z0-9_-]{4,80}$/i.test(videoCode)) return res.status(400).send('Invalid Byse video code');
+
+  const parseEmbed = value => {
+    try {
+      const u = new URL(String(value || ''));
+      const m = u.pathname.match(/^\/e\/([a-z0-9_-]{4,80})\/?$/i);
+      return u.protocol === 'https:' && /^byse[a-z0-9]*\.(?:com|to)$/i.test(u.hostname) &&
+        m && m[1].toLowerCase() === videoCode.toLowerCase() ? u : null;
+    } catch { return null; }
+  };
+  const parseHls = value => {
+    try {
+      const u = new URL(String(value || ''));
+      if (u.protocol !== 'https:' || u.username || u.password || (u.port && u.port !== '443') ||
+          net.isIP(u.hostname) || !/^\/hls2\//i.test(u.pathname) || /(?:^|\/)\.\.(?:\/|$)/.test(u.pathname)) return null;
+      return u;
+    } catch { return null; }
+  };
+  const publicHost = async host => {
+    const cached = BYSE_PUBLIC_HOST_CACHE.get(host);
+    if (cached && cached.until > Date.now()) return cached.ok;
+    let ok = false;
+    try {
+      const rows = await dns.lookup(host, { all: true, verbatim: true });
+      ok = rows.length > 0 && rows.every(({ address }) => {
+        if (net.isIP(address) === 4) {
+          const [a,b] = address.split('.').map(Number);
+          return !(a === 0 || a === 10 || a === 127 || a >= 224 ||
+            (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) ||
+            (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127));
+        }
+        const ip = address.toLowerCase();
+        return net.isIP(address) === 6 && ip !== '::' && ip !== '::1' &&
+          !/^f[cd]/.test(ip) && !/^fe[89ab]/.test(ip) && !ip.startsWith('ff');
+      });
+    } catch {}
+    BYSE_PUBLIC_HOST_CACHE.set(host, { ok, until: Date.now() + 300000 });
+    return ok;
+  };
+  const embed = parseEmbed(req.query.ref);
+  if (!embed) return res.status(403).send('Invalid Byse embed URL');
+
+  let approval = BYSE_CDN_APPROVAL_CACHE.get(videoCode.toLowerCase());
+  if (!approval || approval.until <= Date.now()) {
+    try {
+      const data = await extractByseStreams(embed.href);
+      const hosts = [...new Set((data?.sources || []).map(x => {
+        const u = parseHls(x.url);
+        return u ? u.hostname.toLowerCase() : null;
+      }).filter(Boolean))];
+      approval = { hosts, until: Date.now() + 300000 };
+    } catch { approval = { hosts: [], until: Date.now() + 30000 }; }
+    BYSE_CDN_APPROVAL_CACHE.set(videoCode.toLowerCase(), approval);
+    if (BYSE_CDN_APPROVAL_CACHE.size > 100) {
+      const first = BYSE_CDN_APPROVAL_CACHE.keys().next().value;
+      if (first) BYSE_CDN_APPROVAL_CACHE.delete(first);
+    }
+  }
+
+  let target = parseHls(req.query.url);
+  let baseUrl = parseHls(req.query.base || req.query.url);
+  if (!target || !baseUrl || target.hostname.toLowerCase() !== baseUrl.hostname.toLowerCase() ||
+      !approval.hosts.includes(target.hostname.toLowerCase()) ||
+      !approval.hosts.includes(baseUrl.hostname.toLowerCase()) || !(await publicHost(target.hostname))) {
+    return res.status(403).send('Invalid or unapproved Byse CDN URL');
+  }
+
+  const sourceHeaders = (() => {
+    try {
+      const obj = JSON.parse(Buffer.from(String(req.query.headers || ''), 'base64url').toString('utf8'));
+      return Object.fromEntries(Object.entries(obj || {}).filter(([k,v]) =>
+        /^(referer|origin|user-agent)$/i.test(k) && typeof v === 'string' && v.length <= 2048
+      ).map(([k,v]) => [k.toLowerCase(), v]));
+    } catch { return {}; }
+  })();
+  const referer = (() => {
+    try {
+      const u = new URL(sourceHeaders.referer || embed.href);
+      const m = u.pathname.match(/^\/e\/([a-z0-9_-]{4,80})\/?$/i);
+      return u.protocol === 'https:' && /^byse[a-z0-9]*\.(?:com|to)$/i.test(u.hostname) &&
+        m && m[1].toLowerCase() === videoCode.toLowerCase() ? u.href : embed.href;
+    } catch { return embed.href; }
+  })();
+  const origin = (() => {
+    try {
+      const u = new URL(sourceHeaders.origin || new URL(referer).origin);
+      return u.origin === new URL(referer).origin ? u.origin : new URL(referer).origin;
+    } catch { return embed.origin; }
+  })();
+  const userAgent = sourceHeaders['user-agent'] ||
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0.0.0 Safari/537.36';
+  const fetchUpstream = url => {
+    const headers = { 'User-Agent': userAgent, Accept: '*/*', Referer: referer, Origin: origin };
+    if (req.headers.range) headers.Range = req.headers.range;
+    return fetch(url.href, { method: req.method, headers, redirect: 'follow', signal: AbortSignal.timeout(25000) });
+  };
+
+  try {
+    let upstream = await fetchUpstream(target);
+    if ([401,403,404,410].includes(upstream.status)) {
+      try {
+        const fresh = await extractByseStreams(embed.href);
+        const source = fresh?.sources?.find(x => Number(x.height) === requestedHeight) || fresh?.sources?.[0];
+        const freshBase = parseHls(source?.url);
+        const freshHosts = (fresh?.sources || []).map(x => parseHls(x.url)?.hostname.toLowerCase()).filter(Boolean);
+        if (freshBase && freshHosts.includes(freshBase.hostname.toLowerCase()) && await publicHost(freshBase.hostname)) {
+          approval = { hosts: [...new Set(freshHosts)], until: Date.now() + 300000 };
+          BYSE_CDN_APPROVAL_CACHE.set(videoCode.toLowerCase(), approval);
+          const oldDir = baseUrl.pathname.slice(0, baseUrl.pathname.lastIndexOf('/') + 1);
+          const relative = target.pathname.startsWith(oldDir) ? target.pathname.slice(oldDir.length) : '';
+          const retryUrl = relative ? new URL(relative, freshBase) : new URL(freshBase.href);
+          if (relative) retryUrl.search = freshBase.search;
+          const retry = await fetchUpstream(retryUrl);
+          if (retry.ok) { upstream = retry; target = retryUrl; baseUrl = freshBase; }
+        }
+      } catch (e) { console.warn('[Byse HLS Proxy] signature refresh failed:', e?.message || String(e)); }
+    }
+
+    res.status(upstream.status);
+    for (const key of ['content-type','content-range','accept-ranges','last-modified']) {
+      const value = upstream.headers.get(key);
+      if (value) res.setHeader(key, value);
+    }
+    const ct = String(upstream.headers.get('content-type') || '').toLowerCase();
+    const playlist = /mpegurl|\.m3u8/i.test(ct) || /\.m3u8(?:$|[?#])/i.test(upstream.url || target.href);
+    if (playlist && upstream.ok && req.method !== 'HEAD') {
+      const body = await upstream.text();
+      const hostUrl = getHostUrl(req).replace(/\/+$/, '');
+      const rewrite = raw => {
+        try {
+          const u = new URL(raw, upstream.url || target.href);
+          if (u.protocol !== 'https:') return raw;
+          const params = new URLSearchParams({
+            code: videoCode, quality: String(requestedHeight), base: baseUrl.href, url: u.href,
+            ref: embed.href,
+            headers: Buffer.from(JSON.stringify({ referer, origin, 'user-agent': userAgent })).toString('base64url')
+          });
+          return hostUrl + '/proxy/byse?' + params.toString();
+        } catch { return raw; }
+      };
+      const rewritten = body.split(/\r?\n/).map(line => {
+        const t = line.trim();
+        if (!t) return line;
+        return t.startsWith('#') ? line.replace(/URI="([^"]+)"/g, (_m, uri) => 'URI="' + rewrite(uri) + '"') : rewrite(t);
+      }).join('\n');
+      res.setHeader('Content-Type','application/vnd.apple.mpegurl; charset=utf-8');
+      res.setHeader('Content-Length',Buffer.byteLength(rewritten));
+      return res.send(rewritten);
+    }
+    if (req.method === 'HEAD' || !upstream.body) return res.end();
+    const { Readable } = require('node:stream');
+    return Readable.fromWeb(upstream.body).pipe(res);
+  } catch (e) {
+    console.warn('[Byse HLS Proxy] upstream request failed:', e?.message || String(e));
+    if (!res.headersSent) return res.status(502).send('Byse upstream request failed');
+    return res.destroy(e);
+  }
 });
 
 // 7b2. XSPF Playlist Endpoint for VLC Media Player and Kodi
@@ -1000,6 +1504,138 @@ app.get('/api/search', async (req, res) => {
   }
 });
 
+
+ // Nuvio local-plugin bridge: Vercel resolves the Hungarian episode and returns
+ // only StreamRuby embed-page URLs. The Nuvio device fetches each embed page and
+ // extracts its signed HLS URL locally, keeping CDN URL generation on-device.
+ app.get('/api/nuvio/sorozatcc', async (req, res) => {
+   res.setHeader('Access-Control-Allow-Origin', '*');
+   res.setHeader('Cache-Control', 'no-store');
+   const rawId = String(req.query.id || '').trim();
+   const type = String(req.query.type || '').toLowerCase() === 'series' ||
+     String(req.query.type || '').toLowerCase() === 'tv' ? 'series' : 'movie';
+   const season = Math.max(1, parseInt(req.query.season, 10) || 1);
+   const episode = Math.max(1, parseInt(req.query.episode, 10) || 1);
+   if (!rawId || rawId.length > 100 || !/^(?:tt\d+|tmdb:\d+|tvdb:\d+)$/.test(rawId)) {
+     return res.status(400).json({ error: 'Invalid media id', embeds: [] });
+   }
+   try {
+     const mediaId = type === 'series' ? `${rawId}:${season}:${episode}` : rawId;
+     const meta = await getMediaMeta(type, mediaId);
+     if (!meta) return res.status(404).json({ error: 'Metadata not found', embeds: [] });
+     meta.type = type;
+     meta.season = type === 'series' ? season : null;
+     meta.episode = type === 'series' ? episode : null;
+     const embeds = await scrapeSorozatCCEmbeds(meta);
+     return res.json({
+       embeds,
+       media: {
+         title: meta.hungarianTitle || meta.englishTitle || '',
+         season: meta.season || null,
+         episode: meta.episode || null
+       }
+     });
+   } catch (error) {
+     console.warn('[Nuvio SorozatCC embed lookup]', error.message);
+     return res.status(500).json({ error: 'Sorozat.cc lookup failed', embeds: [] });
+   }
+ });
+
+
+
+// Nuvio Filminvázió plugin bridge: resolve metadata and return server-side Videa streams.
+// A blocked or unavailable Filminvázió response returns no streams without affecting other providers.
+app.get('/api/nuvio/filminvazio/meta', async (req, res) => {
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Cache-Control', 'no-store');
+  const rawId = String(req.query.id || '').trim();
+  const type = ['series', 'tv'].includes(String(req.query.type || '').toLowerCase()) ? 'series' : 'movie';
+  const season = Math.max(1, parseInt(req.query.season, 10) || 1);
+  const episode = Math.max(1, parseInt(req.query.episode, 10) || 1);
+  if (!/^(?:tt\d+|tmdb:\d+|tvdb:\d+)$/.test(rawId)) {
+    return res.status(400).json({ error: 'Invalid media id', media: null });
+  }
+  try {
+    const mediaId = type === 'series' ? rawId + ':' + season + ':' + episode : rawId;
+    const meta = await getMediaMeta(type, mediaId);
+    if (!meta) return res.status(404).json({ error: 'Metadata not found', media: null });
+    return res.json({ media: {
+      type,
+      hungarianTitle: meta.hungarianTitle || '',
+      englishTitle: meta.englishTitle || '',
+      title: meta.hungarianTitle || meta.englishTitle || '',
+      year: meta.year || null,
+      season: type === 'series' ? season : null,
+      episode: type === 'series' ? episode : null,
+      episodeTitle: meta.episodeTitle || ''
+    }});
+  } catch (error) {
+    console.warn('[Nuvio Filminvázió metadata]', error.message);
+    return res.status(500).json({ error: 'Metadata lookup failed', media: null });
+  }
+});
+
+
+// Nuvio Filminvázió full server-side resolver. The device only requests the final streams.
+app.get('/api/nuvio/filminvazio/streams', async (req, res) => {
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Cache-Control', 'no-store');
+  const rawId = String(req.query.id || '').trim();
+  const type = ['series', 'tv'].includes(String(req.query.type || '').toLowerCase()) ? 'series' : 'movie';
+  const season = Math.max(1, parseInt(req.query.season, 10) || 1);
+  const episode = Math.max(1, parseInt(req.query.episode, 10) || 1);
+  if (!/^(?:tt\d+|tmdb:\d+|tvdb:\d+)$/.test(rawId)) {
+    return res.status(400).json({ streams: [], error: 'Invalid media id' });
+  }
+  try {
+    const mediaId = type === 'series' ? rawId + ':' + season + ':' + episode : rawId;
+    const meta = await getMediaMeta(type, mediaId);
+    if (!meta) return res.status(404).json({ streams: [], error: 'Metadata not found' });
+    const { scrapeFilminvazio } = require('./src/scrapers/filminvazio');
+    const requestMeta = { ...meta, type, season: type === 'series' ? season : null, episode: type === 'series' ? episode : null };
+    const rawStreams = await scrapeFilminvazio(requestMeta);
+    const streams = rankStreams(requestMeta, Array.isArray(rawStreams) ? rawStreams : []);
+    return res.json({ streams });
+  } catch (error) {
+    console.warn('[Nuvio Filminvázió streams]', error.message);
+    return res.status(500).json({ streams: [], error: 'Filminvazio lookup failed' });
+  }
+});
+
+app.get('/api/nuvio/videa', async (req, res) => {
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Cache-Control', 'no-store');
+  const code = String(req.query.code || '').trim();
+  const fcode = String(req.query.fcode || '').trim();
+  if ((!/^[A-Za-z0-9]{16}$/.test(code)) && (!/^[A-Za-z0-9._-]{1,128}$/.test(fcode))) {
+    return res.status(400).json({ error: 'Invalid Videa code', streams: [] });
+  }
+  try {
+    const data = code
+      ? await extractVideaStreams(code)
+      : await extractVideaFCodeStreams(fcode);
+    const sources = Array.isArray(data?.sources) ? data.sources : [];
+    const streams = sources.map(source => {
+      const quality = source.height >= 1080 ? '1080p' : source.height >= 720 ? '720p' : source.height >= 480 ? '480p' : '360p';
+      const minutes = source.duration ? Math.round(source.duration / 60) : 0;
+      return {
+        name: '[HU] Filminvázió → Videa ' + quality,
+        title: (data.videoTitle || 'Videa') + '\n🇭🇺 Filminvázió • Videa • ' + quality + (minutes ? ' • ' + minutes + ' perc' : ''),
+        url: source.url,
+        quality,
+        height: source.height,
+        source: 'videa',
+        yearVerified: true,
+        behaviorHints: { bingeGroup: 'hu-filminvazio-videa-' + quality }
+      };
+    });
+    return res.json({ streams, media: { title: data?.videoTitle || '' } });
+  } catch (error) {
+    console.warn('[Nuvio Filminvázió Videa resolve]', error.message);
+    return res.status(502).json({ error: 'Videa resolution failed', streams: [] });
+  }
+});
+
 // 10. Diagnostic & Live Test API for the web landing page
 app.get('/api/test', async (req, res) => {
   res.setHeader('Access-Control-Allow-Origin', '*');
@@ -1115,6 +1751,7 @@ app.get('/api/test', async (req, res) => {
       isSeries && seriesBaseId ? getSeriesEpisodes(seriesBaseId) : Promise.resolve(null)
     ]);
     const durationMs = Date.now() - startMs;
+    const diagnosticMeta = await getMediaMeta(type, id);
     const seriesEpisodes = seriesMeta ? {
       id: seriesBaseId,
       name: seriesMeta.name,
@@ -1123,11 +1760,139 @@ app.get('/api/test', async (req, res) => {
       currentEpisode: targetEpisode
     } : null;
 
+    const sorozatCcHlsProbe = [];
+    if (String(req.query.probe || '') === 'hls') {
+      const candidate = (result.streams || []).find(stream =>
+        stream.source === 'sorozatcc' && /streamruby\.com/i.test(stream.name || '')
+      );
+      if (candidate?.url) {
+        const requestHeaders = candidate.behaviorHints?.proxyHeaders?.request || {};
+        const urlInfo = (() => {
+          try {
+            const parsed = new URL(candidate.url);
+            return { host: parsed.hostname, path: parsed.pathname, queryKeys: [...parsed.searchParams.keys()] };
+          } catch { return { host: '', path: '', queryKeys: [] }; }
+        })();
+        const summarize = (response, bodyText = '') => ({
+          status: response.status,
+          contentType: response.headers?.get?.('content-type') || response.headers?.['content-type'] || '',
+          server: response.headers?.get?.('server') || response.headers?.server || '',
+          diagnosticHeaders: (() => {
+            const source = response.headers;
+            const names = ['www-authenticate', 'x-request-id', 'x-cache', 'x-served-by', 'via', 'cf-ray', 'retry-after'];
+            return Object.fromEntries(names.map(name => {
+              const value = source?.get?.(name) || source?.[name] || '';
+              return [name, String(value).slice(0, 180)];
+            }).filter(([, value]) => value));
+          })(),
+          bodyPreview: String(bodyText).replace(/https?:[/][/][^\s"'<>]+/gi, '[url]').replace(/([?&](?:token|auth|sig|signature|key|expires?|t|s)=)[^&"'\s]+/gi, '$1[redacted]').replace(/\s+/g, ' ').slice(0, 360),
+          finalHost: (() => { try { return new URL(response.url || candidate.url).hostname; } catch { return ''; } })(),
+        });
+        const headers = { ...requestHeaders, Accept: '*/*' };
+        const fetchStartedAt = Date.now();
+        try {
+          const response = await fetch(candidate.url, {
+            method: 'GET',
+            headers,
+            redirect: 'follow',
+            signal: AbortSignal.timeout(10000)
+          });
+          const body = await response.text();
+          sorozatCcHlsProbe.push({
+            client: 'native_fetch_same_invocation',
+            elapsedMs: Date.now() - fetchStartedAt,
+            ...summarize(response, body)
+          });
+        } catch (error) {
+          sorozatCcHlsProbe.push({
+            client: 'native_fetch_same_invocation',
+            elapsedMs: Date.now() - fetchStartedAt,
+            error: String(error.message || error).slice(0, 160)
+          });
+        }
+        const rootRefererStartedAt = Date.now();
+        try {
+          const rootRefererResponse = await fetch(candidate.url, {
+            method: 'GET',
+            headers: { ...headers, Referer: 'https://streamruby.com/' },
+            redirect: 'follow',
+            signal: AbortSignal.timeout(10000)
+          });
+          await rootRefererResponse.body?.cancel().catch(() => {});
+          sorozatCcHlsProbe.push({
+            client: 'native_fetch_root_referer_same_invocation',
+            elapsedMs: Date.now() - rootRefererStartedAt,
+            ...summarize(rootRefererResponse)
+          });
+        } catch (error) {
+          sorozatCcHlsProbe.push({
+            client: 'native_fetch_root_referer_same_invocation',
+            elapsedMs: Date.now() - rootRefererStartedAt,
+            error: String(error.message || error).slice(0, 160)
+          });
+        }
+        const tlsStartedAt = Date.now();
+        try {
+          const response = await cfRequest(candidate.url, {
+            timeoutMs: 10000,
+            headers
+          });
+          sorozatCcHlsProbe.push(response
+            ? {
+                client: 'custom_tls_same_invocation',
+                elapsedMs: Date.now() - tlsStartedAt,
+                status: response.status,
+                contentType: response.headers?.['content-type'] || '',
+                server: response.headers?.server || '',
+                diagnosticHeaders: Object.fromEntries(['www-authenticate', 'x-request-id', 'x-cache', 'x-served-by', 'via', 'cf-ray', 'retry-after'].map(name => [name, String(response.headers?.[name] || '').slice(0, 180)]).filter(([, value]) => value)),
+                bodyPreview: String(response.text || '').replace(/https?:[/][/][^\s"'<>]+/gi, '[url]').replace(/([?&](?:token|auth|sig|signature|key|expires?|t|s)=)[^&"'\s]+/gi, '$1[redacted]').replace(/\s+/g, ' ').slice(0, 360),
+                finalHost: (() => { try { return new URL(response.finalUrl || candidate.url).hostname; } catch { return ''; } })(),
+              }
+            : {
+                client: 'custom_tls_same_invocation',
+                elapsedMs: Date.now() - tlsStartedAt,
+                error: 'request_failed_or_timeout'
+              });
+        } catch (error) {
+          sorozatCcHlsProbe.push({
+            client: 'custom_tls_same_invocation',
+            elapsedMs: Date.now() - tlsStartedAt,
+            error: String(error.message || error).slice(0, 160)
+          });
+        }
+        sorozatCcHlsProbe.unshift({
+          source: candidate.name,
+          hlsHost: urlInfo.host,
+          hlsPath: urlInfo.path,
+          hlsQueryKeys: urlInfo.queryKeys,
+          headers: {
+            referer: Boolean(requestHeaders.Referer),
+            origin: Boolean(requestHeaders.Origin),
+            userAgent: Boolean(requestHeaders['User-Agent']),
+            cookie: Boolean(requestHeaders.Cookie)
+          }
+        });
+      } else {
+        sorozatCcHlsProbe.push({ error: 'No StreamRuby stream was resolved' });
+      }
+    }
+
     res.json({
       ...result,
+      sorozatCcHlsProbe: sorozatCcHlsProbe.length ? sorozatCcHlsProbe : undefined,
+      sorozatCcDebug: getLastSorozatCcDebug(),
       queryId: id,
       matchedItem,
       seriesEpisodes,
+      diagnosticMeta: diagnosticMeta ? {
+        hungarianTitle: diagnosticMeta.hungarianTitle || '',
+        englishTitle: diagnosticMeta.englishTitle || '',
+        year: diagnosticMeta.year || '',
+        season: diagnosticMeta.season || null,
+        episode: diagnosticMeta.episode || null,
+        episodeTitle: diagnosticMeta.episodeTitle || '',
+        searchQueries: generateSearchQueries(diagnosticMeta)
+      } : null,
       durationMs
     });
   } catch (err) {
@@ -1135,10 +1900,76 @@ app.get('/api/test', async (req, res) => {
   }
 });
 
+// Videa first-page search probe.
+app.get('/api/videa-search-diagnostic', async (req, res) => {
+  const term = String(req.query.q || 'RenivideoA siló 1. évad 1. rész');
+  try {
+    const url = 'https://videa.hu/kereses/' + encodeURIComponent(term);
+    const r = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0', 'Accept-Language': 'hu-HU,hu;q=0.9' }, signal: AbortSignal.timeout(7000) });
+    const html = await r.text();
+    const ids = [...html.matchAll(/data-item-id=["']([^"']+)["']/gi)].map(m => m[1]);
+    const cards = html.split('<h2 class="title">').slice(1);
+    const titles = cards.map(card => card.split('</h2>')[0].split('>').slice(1).join('>').split('<')[0].trim()).filter(Boolean);
+    const hrefs = cards.map(card => (card.match(/href="([^"]+)"/) || [])[1] || '').filter(Boolean);
+    const cacheId = (html.match(/data-cache-id=["']([^"']*)["']/i) || [])[1] || term;
+    const sort = (html.match(/data-sort=["']([^"']*)["']/i) || [])[1] || '0';
+    res.setHeader('Cache-Control', 'no-store');
+    return res.json({ status:r.status, url, cacheId, sort, itemCount:ids.length, lastItemId:ids[ids.length-1] || '', ids, titles, hrefs });
+  } catch (e) { return res.status(500).json({error:e.message}); }
+});
+
+// Videa video/profile page inspection.
+app.get('/api/videa-page-diagnostic', async (req, res) => {
+  const path = String(req.query.p || req.query.urlPath || req.query.path || '/videok/film-animacio/renivideoa-csaszarne-2.-evad-1.-d78MO3mcZRZ2nz3K');
+  if (!(path.startsWith('/videok/') || path.startsWith('/tagok/'))) return res.status(400).json({error:'Invalid path', path});
+  try {
+    const url = 'https://videa.hu' + path;
+    const r = await fetch(url, {headers:{'User-Agent':'Mozilla/5.0'},signal:AbortSignal.timeout(7000)});
+    const html = await r.text();
+    const titlePart = (html.split('<title')[1] || '').split('</title>')[0] || '';
+    const title = titlePart.slice(titlePart.indexOf('>') + 1);
+    const allLinks = [...html.matchAll(/href=["']([^"']+)["']/gi)].map(m=>m[1]);
+    const links = allLinks.filter(x=>/tagok|feltolt|channel|profil/i.test(x)).slice(0,40);
+    const videoLinks = [...new Set(allLinks.filter(x=>/\/videok\//i.test(x)))].slice(0,100);
+    const siloMatches = [...html.matchAll(/.{0,100}(?:siló|silo).{0,160}/gi)].map(m=>m[0].replace(/<[^>]+>/g,' ').replace(/\\s+/g,' ').trim()).slice(0,30);
+    const og = [...html.matchAll(/<meta[^>]+(?:property|name)=["'](og:[^"']+|author)["'][^>]+content=["']([^"']+)["']/gi)].map(m=>({key:m[1],value:m[2]}));
+    return res.json({status:r.status,url:r.url,title:title.replace(/<[^>]+>/g,'').trim(),links,videoLinks,siloMatches:siloMatches,og,htmlLength:html.length,preview:html.slice(0,1500)});
+  } catch(e) { return res.status(500).json({error:e.message}); }
+});
+
+// Videa lazy-search request probe (kept separate to fit serverless duration).
+app.get('/api/videa-lazy-diagnostic', async (req, res) => {
+  const term = String(req.query.q || 'RenivideoA siló 1. évad 1. rész');
+  const cacheId = String(req.query.cacheId || term);
+  const lastItemId = String(req.query.lastItemId || '');
+  const itemCount = Number(req.query.itemCount || 12);
+  const sort = String(req.query.sort || '0');
+  const url = 'https://videa.hu/lazy/kereses/' + encodeURIComponent(term)
+    + '?cacheId=' + encodeURIComponent(cacheId)
+    + '&lastItemId=' + encodeURIComponent(lastItemId)
+    + '&itemCount=' + itemCount
+    + '&sort=' + encodeURIComponent(sort);
+  try {
+    const r = await fetch(url, { headers: {
+      'User-Agent': 'Mozilla/5.0',
+      'X-Requested-With': 'XMLHttpRequest',
+      'Referer': 'https://videa.hu/kereses/' + encodeURIComponent(term),
+      'Accept': 'text/html, */*; q=0.01'
+    }, signal: AbortSignal.timeout(8000) });
+    const body = await r.text();
+    const ids = [...body.matchAll(/data-item-id=["']([^"']+)["']/gi)].map(m => m[1]);
+    const cards = body.split('<h2 class="title">').slice(1);
+    const titles = cards.map(card => card.split('</h2>')[0].split('>').slice(1).join('>').split('<')[0].trim()).filter(Boolean);
+    const hrefs = cards.map(card => (card.match(/href="([^"]+)"/) || [])[1] || '').filter(Boolean);
+    return res.json({ status:r.status, url, length:body.length, ids, titles, hrefs, preview:body.slice(0,1200) });
+  } catch (e) { return res.status(500).json({error:e.message}); }
+});
+
 // 11. Provider Diagnostic / Tester Endpoint
 app.get('/api/provider-test', async (req, res) => {
   const providerId = (req.query.provider || '').toLowerCase().trim();
   const rawTitle = (req.query.title || 'Macskafogó').trim();
+  const rawId = (req.query.id || '').trim();
   const type = req.query.type || 'movie';
   const season = req.query.season ? parseInt(req.query.season, 10) : null;
   const episode = req.query.episode ? parseInt(req.query.episode, 10) : null;
@@ -1155,16 +1986,20 @@ app.get('/api/provider-test', async (req, res) => {
 
   const t0 = Date.now();
   try {
-    const meta = {
-      hungarianTitle: rawTitle,
-      englishTitle: rawTitle,
-      searchTitles: [rawTitle],
-      type,
-      season,
-      episode,
-      hostUrl: getHostUrl(req),
-      clientIp
-    };
+    const meta = rawId
+      ? await getMediaMeta(type, rawId)
+      : {
+          hungarianTitle: rawTitle,
+          englishTitle: rawTitle,
+          searchTitles: [rawTitle],
+          type,
+          season,
+          episode
+        };
+    if (!meta) throw new Error('A metaadat nem oldható fel.');
+    meta.hostUrl = getHostUrl(req);
+    meta.clientIp = clientIp;
+    meta.diagnostics = req.query.debug === '1' ? [] : null;
 
     const streams = await Promise.race([
       scraper.fn(meta),
@@ -1176,10 +2011,20 @@ app.get('/api/provider-test', async (req, res) => {
       ok: true,
       provider: scraper.id,
       name: scraper.name,
-      title: rawTitle,
+      title: rawId ? (meta.hungarianTitle || rawTitle) : rawTitle,
+      diagnosticMeta: rawId ? {
+        hungarianTitle: meta.hungarianTitle || '',
+        englishTitle: meta.englishTitle || '',
+        year: meta.year || '',
+        season: meta.season || null,
+        episode: meta.episode || null,
+        episodeTitle: meta.episodeTitle || '',
+        searchQueries: generateSearchQueries(meta)
+      } : null,
       count: (streams || []).length,
       durationMs,
-      streams: streams || []
+      streams: streams || [],
+      ...(Array.isArray(meta.diagnostics) ? { diagnostics: meta.diagnostics } : {})
     });
   } catch (err) {
     const durationMs = Date.now() - t0;

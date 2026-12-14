@@ -135,7 +135,7 @@ async function extractStreamData(videoId, playerId, token) {
 }
 
 // 🎯 Main RPM stream extractor
-async function extractRpmStream(videoId) {
+async function extractRpmStream(videoId, resolverContext = null) {
   try {
     const videoInfo = await getVideoInfo(videoId);
     if (!videoInfo || !videoInfo.playerId) {
@@ -253,7 +253,19 @@ async function extractRpmStream(videoId) {
       }
     }
 
-    return result;
+    if (!resolverContext) return result;
+    const sourcePage = resolverContext.sourcePage ? { ...resolverContext.sourcePage } : null;
+    const embed = { provider: 'rpm', title: result.title || '', url: '' };
+    return {
+      ...result,
+      streams: result.streams.map(stream => ({
+        ...stream,
+        ...(sourcePage ? { sourcePage: { ...sourcePage } } : {}),
+        embed: { ...embed }
+      })),
+      sourcePage,
+      resolverContext: { ...resolverContext }
+    };
   } catch (error) {
     console.warn(`[RPM] Extraction failed: ${error.message}`);
     return null;

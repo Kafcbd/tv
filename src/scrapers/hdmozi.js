@@ -6,7 +6,8 @@
  */
 
 const { extractRpmStream } = require('../utils/rpm');
-const { extractVideaStreams, isValidRuntime, checkPageMetadata } = require('./videa');
+const { extractVideaStreams, isValidRuntime, checkPageMetadata, isTitleMatch } = require('./videa');
+const { createSourcePageContext } = require('../matching/source-page');
 
 const HDMOZI_BASE = 'https://hdmozi.hu';
 const HDMOZI_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
@@ -57,7 +58,8 @@ function createHdmoziUrl(mediaInfo, season = null, episode = null) {
   }
 }
 
-async function resolveHdmoziUrl(mediaInfo, season = null, episode = null) {
+async function resolveHdmoziUrl(mediaInfo, season = null, episode = null, details = null) {
+  if (details) Object.assign(details, { title: mediaInfo.title || '', year: null, searchMatched: false });
   try {
     const query = encodeURIComponent(mediaInfo.title);
     const searchUrl = `${HDMOZI_BASE}/?s=${query}`;
@@ -93,12 +95,12 @@ async function resolveHdmoziUrl(mediaInfo, season = null, episode = null) {
       return createHdmoziUrl(mediaInfo, season, episode);
     }
 
-    const targetTitle = normalize(mediaInfo.title);
     const scored = results.map(r => {
-      const rt = normalize(r.title);
-      let score = 0;
-      if (rt === targetTitle) score += 100;
-      else if (new RegExp("(?:^|\\s)" + targetTitle + "(?:\\s|$)", "i").test(rt) || (rt.length > 3 && new RegExp("(?:^|\\s)" + rt + "(?:\\s|$)", "i").test(targetTitle))) score += 60;
+      const isSeries = mediaInfo.type === 'series';
+      if (!isTitleMatch(mediaInfo.title, r.title, mediaInfo.year, isSeries)) {
+        return { ...r, score: -1000 };
+      }
+      let score = 100;
       if (mediaInfo.type === 'movie' && mediaInfo.year && r.year) {
         const diff = Math.abs(mediaInfo.year - r.year);
         if (diff > 1) return { ...r, score: -1000 };
@@ -139,13 +141,14 @@ async function resolveHdmoziUrl(mediaInfo, season = null, episode = null) {
       finalUrl = `${HDMOZI_BASE}/episodes/${seriesSlug}-${season}x${episode}/`;
     }
 
+    if (details) Object.assign(details, { title: best.title, year: best.year, searchMatched: true });
     return finalUrl;
   } catch (e) {
     return createHdmoziUrl(mediaInfo, season, episode);
   }
 }
 
-async function extractRpmIdFromDooPlayer(hdmoziUrl, html) {
+async function extractRpmIdFromDooPlayer(hdmoziUrl, html, resolverContext = null) {
   try {
     const postIdMatch = html.match(/data-post\s*=\s*['"](\d+)['"]/) ||
       html.match(/post_id['"]\s*:\s*['"]*(\d+)['"]*/) ||
@@ -210,7 +213,7 @@ async function extractRpmIdFromDooPlayer(hdmoziUrl, html) {
             headers: {
               'User-Agent': HDMOZI_UA,
               'Content-Type': 'application/x-www-form-urlencoded',
-              'Referer': hdmoziUrl,
+              'Referer': resolverContext?.sourcePage?.url || hdmoziUrl,
               'X-Requested-With': 'XMLHttpRequest'
             },
             body: body.toString(),
@@ -252,7 +255,7 @@ async function extractRpmIdFromDooPlayer(hdmoziUrl, html) {
   }
 }
 
-async function extractRpmIdFromHdmozi(hdmoziUrl, meta = null) {
+async function extractRpmIdFromHdmozi(hdmoziUrl, meta = null, pageDetails = null) {
   try {
     const response = await fetch(hdmoziUrl, {
       headers: {
@@ -276,17 +279,37 @@ async function extractRpmIdFromHdmozi(hdmoziUrl, meta = null) {
             headers: { 'User-Agent': HDMOZI_UA },
             signal: AbortSignal.timeout(3500)
           });
-          if (noYearResp.ok) return await extractRpmIdFromHdmozi(noYearUrl, meta);
+          if (noYearResp.ok) return await extractRpmIdFromHdmozi(noYearUrl, meta, pageDetails);
         }
       }
       return null;
     }
 
     const html = await response.text();
+    const titleMatch = html.match(/<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)["']/i) || html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+    const htmlTitle = titleMatch ? String(titleMatch[1]).replace(/&amp;/gi, '&').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().replace(/\s*[|–-]\s*HDMozi.*$/i, '').trim() : '';
+    const routeEpisode = hdmoziUrl.match(/\/episodes\/[^/]+-(\d+)x(\d+)\/?$/i);
+    const isSeriesPage = Boolean(meta?.season && meta?.episode);
+    const pageTitle = htmlTitle || pageDetails?.title || meta?.hungarianTitle || meta?.englishTitle || '';
+    const titleMatched = Boolean(meta && (
+      isTitleMatch(meta.hungarianTitle, pageTitle, meta.year, isSeriesPage) ||
+      isTitleMatch(meta.englishTitle, pageTitle, meta.year, isSeriesPage) ||
+      (pageDetails?.searchMatched && (isTitleMatch(meta.hungarianTitle, pageDetails.title, meta.year, isSeriesPage) || isTitleMatch(meta.englishTitle, pageDetails.title, meta.year, isSeriesPage)))
+    ));
+    const routeSeasonMatched = Boolean(isSeriesPage && routeEpisode && Number(routeEpisode[1]) === Number(meta.season));
+    const routeEpisodeMatched = Boolean(isSeriesPage && routeEpisode && Number(routeEpisode[2]) === Number(meta.episode));
+    const pageContext = meta ? createSourcePageContext({
+      sourceId: 'hdmozi', url: hdmoziUrl, title: pageTitle, meta, pageLoaded: true,
+      titleMatched, season: meta.season, episode: meta.episode,
+      seasonMatched: routeSeasonMatched, episodeMatched: routeEpisodeMatched,
+      yearMatched: !isSeriesPage && Boolean(pageDetails?.year && Math.abs(Number(pageDetails.year) - Number(meta.year)) <= 1)
+    }) : null;
+    if (pageDetails) Object.assign(pageDetails, { pageLoaded: true, htmlTitle, sourceContext: pageContext });
 
     // Verify IMDb ID and release year on the movie page so blind slug guesses never return a wrong-year remake
     if (meta && !meta.season) {
       const pageCheck = checkPageMetadata(html, meta);
+      if (pageDetails) pageDetails.pageCheck = pageCheck;
       if (!pageCheck.match) return null;
     }
 
@@ -310,7 +333,7 @@ async function extractRpmIdFromHdmozi(hdmoziUrl, meta = null) {
     if (vMatch) return `videa:${vMatch[1]}`;
 
     // 3) DooPlayer API
-    const dooPlayerRpm = await extractRpmIdFromDooPlayer(hdmoziUrl, html);
+    const dooPlayerRpm = await extractRpmIdFromDooPlayer(hdmoziUrl, html, pageDetails?.sourceContext || null);
     if (dooPlayerRpm) return dooPlayerRpm;
 
     return null;
@@ -336,37 +359,41 @@ async function scrapeHDMozi(meta) {
       year: meta.year ? parseInt(meta.year, 10) : null
     };
 
-    let hdmoziUrl = await resolveHdmoziUrl(mediaInfo, meta.season, meta.episode);
+    const pageDetails = {};
+    let hdmoziUrl = await resolveHdmoziUrl(mediaInfo, meta.season, meta.episode, pageDetails);
     if (!hdmoziUrl && meta.englishTitle) {
       const engTitle = meta.englishTitle.replace(/\+/g, ' ').trim();
       if (engTitle !== rawTitle) {
         mediaInfo.title = engTitle;
-        hdmoziUrl = await resolveHdmoziUrl(mediaInfo, meta.season, meta.episode);
+        hdmoziUrl = await resolveHdmoziUrl(mediaInfo, meta.season, meta.episode, pageDetails);
       }
     }
 
     if (!hdmoziUrl) return streams;
 
-    const rpmId = await extractRpmIdFromHdmozi(hdmoziUrl, meta);
+    const rpmId = await extractRpmIdFromHdmozi(hdmoziUrl, meta, pageDetails);
     if (!rpmId) return streams;
+    const sourceContext = pageDetails.sourceContext || createSourcePageContext({ sourceId: 'hdmozi', url: hdmoziUrl, title: pageDetails.htmlTitle || pageDetails.title || rawTitle, meta, pageLoaded: false, titleMatched: false, season: meta.season, episode: meta.episode, seasonMatched: false, episodeMatched: false, yearMatched: false });
 
     // Videa fallback
     if (typeof rpmId === 'string' && (rpmId.startsWith('videa:') || /^[a-zA-Z0-9]{16}$/.test(rpmId))) {
       const vId = rpmId.replace(/^videa:/, '');
-      const vData = await extractVideaStreams(vId);
+      const vData = await extractVideaStreams(vId, sourceContext);
       if (vData && !isValidRuntime(vData.duration, meta)) return streams;
       const vSources = vData?.sources || [];
       for (const vs of vSources) {
         const qualLabel = vs.height >= 1080 ? '1080p FHD' : vs.height >= 720 ? '720p HD' : `${vs.height}p`;
         streams.push({
           name: `[HU] HDMozi ${qualLabel}`,
-          title: `${title} [${qualLabel}]\n🇭🇺 HDMozi (Videa) • ${qualLabel} • Szinkron`,
+          title: `${sourceContext.sourcePage.title || title} [${qualLabel}]\n🇭🇺 HDMozi (Videa) • ${qualLabel} • Szinkron`,
           url: vs.url,
+          sourcePage: { ...sourceContext.sourcePage },
+          embed: vs.embed || { provider: 'videa', title: vData.videoTitle || '', url: String(vId) },
           playerUrl: vs.url,
           quality: vs.height >= 1080 ? '1080p' : vs.height >= 720 ? '720p' : '480p',
           height: vs.height,
           source: 'hdmozi',
-          yearVerified: true,
+          yearVerified: Boolean(sourceContext.sourcePage.verification?.yearMatched),
           behaviorHints: { bingeGroup: `hu-hdmozi-${qualLabel}` }
         });
       }
@@ -374,7 +401,7 @@ async function scrapeHDMozi(meta) {
     }
 
     // RPM direct HLS streams
-    const rpmResult = await extractRpmStream(rpmId);
+    const rpmResult = await extractRpmStream(rpmId, sourceContext);
     const rpmStreams = rpmResult?.streams || [];
 
     for (const s of rpmStreams) {
@@ -396,13 +423,15 @@ async function scrapeHDMozi(meta) {
 
       streams.push({
         name: `[HU] HDMozi ${qualBadge}`,
-        title: `${title} [${qualBadge}]\n🇭🇺 HDMozi / RPM • ${qualBadge} • Szinkron • Közvetlen HLS`,
+        title: `${sourceContext.sourcePage.title || title} [${qualBadge}]\n🇭🇺 HDMozi / RPM • ${qualBadge} • Szinkron • Közvetlen HLS`,
         url: s.url,
+        sourcePage: s.sourcePage || { ...sourceContext.sourcePage },
+        embed: s.embed || { provider: 'rpm', title: rpmResult.title || '', url: String(rpmId) },
         playerUrl: s.url,
         quality: height >= 1080 ? '1080p' : '720p',
         height: height,
         source: 'hdmozi',
-        yearVerified: true,
+        yearVerified: Boolean(sourceContext.sourcePage.verification?.yearMatched),
         behaviorHints: { bingeGroup: `hu-hdmozi-${qualBadge}` }
       });
     }

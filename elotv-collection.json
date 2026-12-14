@@ -1,0 +1,44 @@
+[
+  {
+    "id": "hu-live-orszagos",
+    "name": "🔴 Élő TV: Országos & Kereskedelmi",
+    "type": "movie",
+    "coverImageUrl": "https://tv-git-merge-optimized-magyar-addon-kafcbd.vercel.app/elotv/hu-live-orszagos.png"
+  },
+  {
+    "id": "hu-live-film",
+    "name": "🎬 Élő TV: Film & Sorozat",
+    "type": "movie",
+    "coverImageUrl": "https://tv-git-merge-optimized-magyar-addon-kafcbd.vercel.app/elotv/hu-live-film.png"
+  },
+  {
+    "id": "hu-live-doksi",
+    "name": "🌍 Élő TV: Ismeretterjesztő & Doksi",
+    "type": "movie",
+    "coverImageUrl": "https://tv-git-merge-optimized-magyar-addon-kafcbd.vercel.app/elotv/hu-live-doksi.png"
+  },
+  {
+    "id": "hu-live-sport",
+    "name": "⚽ Élő TV: Sport, Zene & Életmód",
+    "type": "movie",
+    "coverImageUrl": "https://tv-git-merge-optimized-magyar-addon-kafcbd.vercel.app/elotv/hu-live-sport.png"
+  },
+  {
+    "id": "hu-live-gyerek",
+    "name": "🧸 Élő TV: Rajzfilm & Gyerek",
+    "type": "movie",
+    "coverImageUrl": "https://tv-git-merge-optimized-magyar-addon-kafcbd.vercel.app/elotv/hu-live-gyerek.png"
+  },
+  {
+    "id": "hu-live-helyi",
+    "name": "📍 Élő TV: Helyi & Városi TV-k",
+    "type": "movie",
+    "coverImageUrl": "https://tv-git-merge-optimized-magyar-addon-kafcbd.vercel.app/elotv/hu-live-helyi.png"
+  },
+  {
+    "id": "hu-mediaklikk-classics",
+    "name": "🏛️ MédiaKlikk Klasszikusok (MTVA)",
+    "type": "series",
+    "coverImageUrl": "https://tv-git-merge-optimized-magyar-addon-kafcbd.vercel.app/elotv/hu-mediaklikk-classics.png"
+  }
+]
