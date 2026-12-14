@@ -216,8 +216,7 @@ public class PlayerActivity extends Activity {
                 URL url=new URL(api+"/stream/"+route+"/"+Uri.encode(id)+".json"); HttpURLConnection c=(HttpURLConnection)url.openConnection();
                 c.setConnectTimeout(15000); c.setReadTimeout(20000); c.setRequestProperty("Accept","application/json");
                 JSONObject result=new JSONObject(read(c.getInputStream())); JSONArray found=result.optJSONArray("streams"); if(found==null) found=new JSONArray();
-                JSONArray finalFound=found; ui.post(() -> { title=newTitle; type=route; sources=finalFound; sourceIndex=0; if(route.equals("series")) currentEpisodeId=id;
-                    ((TextView)top.getChildAt(0)).setText(title); if(sources.length()>0) playSource(0); else status("Nincs elérhető forrás."); });
+                JSONArray finalFound=found; ui.post(() -> { title=newTitle; type=route; sources=finalFound; sourceIndex=0; currentEpisodeId=id; if(infoBlock!=null&&infoBlock.getChildCount()>2){((TextView)infoBlock.getChildAt(1)).setText(title);((TextView)infoBlock.getChildAt(2)).setText(seasonEpisode.isEmpty()?episodeTitle:seasonEpisode+"  "+episodeTitle);} if(route.equals("series")){subtitles=new JSONArray();subtitleOriginals=new JSONArray();selectedSubtitleIndex=-1;fetchSubtitles();} if(sources.length()>0) playSource(0); else status("Nincs elérhető forrás."); });
             } catch(Exception e) { ui.post(() -> status("Forráslekérés sikertelen: "+e.getMessage())); }
         });
     }
