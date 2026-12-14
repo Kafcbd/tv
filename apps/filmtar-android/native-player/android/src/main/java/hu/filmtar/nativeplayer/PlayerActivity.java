@@ -129,8 +129,10 @@ public class PlayerActivity extends Activity {
         liveBadge=text("● ÉLŐ",14); liveBadge.setTextColor(0xFFFF3545); liveBadge.setTypeface(null,1); timeline.addView(liveBadge); liveBadge.setVisibility(type.equals("tv")?View.VISIBLE:View.GONE);
         bottom.addView(timeline);
         LinearLayout actions=new LinearLayout(this); actions.setGravity(Gravity.CENTER_VERTICAL);
-        String[][] items={{">|","next"},{"CC","subs"},{"◉","audio"},{"☁","sources"},{"▣","episodes"},{">","more"}};
-        for(String[] item:items){String key=item[1]; actions.addView(iconButton(item[0],v->{switch(key){case "next":nextEpisode();break;case "subs":showTracks();break;case "audio":showAudioTracks();break;case "sources":showSources();break;case "episodes":showEpisodes();break;case "more":toggleMore();break;}},46));}
+        Object[][] items={{R.drawable.ic_next,"next"},{R.drawable.ic_subtitles,"subs"},{R.drawable.ic_audio,"audio"},{R.drawable.ic_cloud,"sources"}};
+        for(Object[] item:items){String key=(String)item[1];actions.addView(iconButton((int)item[0],v->{switch(key){case "next":nextEpisode();break;case "subs":showTracks();break;case "audio":showAudioTracks();break;case "sources":showSources();break;}},44));}
+        if(!type.equals("movie"))actions.addView(iconButton(R.drawable.ic_library,v->showEpisodes(),44));
+        actions.addView(iconButton(R.drawable.ic_more,v->toggleMore(),44));
         clock=text("00:00 / 00:00",12); clock.setTypeface(null,1); LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(-2,-2); cp.leftMargin=dp(8); actions.addView(clock,cp);
         bottom.addView(actions); root.addView(bottom,new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM));
         seekBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onProgressChanged(SeekBar s,int p,boolean u){if(u&&player!=null&&player.getDuration()>0)clock.setText(format(player.getDuration()*p/1000)+" / "+format(player.getDuration()));}public void onStartTrackingTouch(SeekBar s){seeking=true;}public void onStopTrackingTouch(SeekBar s){if(player!=null&&player.getDuration()>0)player.seekTo(player.getDuration()*s.getProgress()/1000);seeking=false;}});
@@ -140,8 +142,13 @@ public class PlayerActivity extends Activity {
         ImageButton back=iconButton(R.drawable.ic_back,v->finish(),40); FrameLayout.LayoutParams bp=new FrameLayout.LayoutParams(dp(52),dp(52),Gravity.RIGHT|Gravity.TOP); bp.setMargins(0,dp(18),dp(22),0); loading.addView(back,bp);
         root.addView(loading,new FrameLayout.LayoutParams(-1,-1));
         if(!posterUrl.isEmpty())io.execute(()->{try{java.net.URL u=new java.net.URL(posterUrl);java.net.HttpURLConnection c=(java.net.HttpURLConnection)u.openConnection();c.setConnectTimeout(5000);c.setReadTimeout(7000);android.graphics.Bitmap bm=android.graphics.BitmapFactory.decodeStream(c.getInputStream());ui.post(()->{if(bm!=null)art.setImageBitmap(bm);});}catch(Exception ignored){}});
-        gestures=new GestureDetector(this,new GestureDetector.SimpleOnGestureListener(){@Override public boolean onDoubleTap(MotionEvent e){if(locked||player==null)return false;seekBy(e.getX()<view.getWidth()/2f?-10000:10000);return true;}});
-        view.setOnTouchListener((v,e)->gesture(e)); setContentView(root); revealControls(); ui.post(ticker);
+        gestures=new GestureDetector(this,new GestureDetector.SimpleOnGestureListener(){
+            @Override public boolean onDown(MotionEvent e){return true;}
+            @Override public boolean onSingleTapConfirmed(MotionEvent e){if(locked)return true;if(top.getVisibility()==View.VISIBLE)hideControlsNow();else revealControls();return true;}
+            @Override public boolean onDoubleTap(MotionEvent e){if(locked||player==null)return false;long delta=e.getX()<gestureLayer.getWidth()/2f?-10000:10000;seekBy(delta);showSeekFeedback(delta);return true;}
+            @Override public boolean onScroll(MotionEvent first,MotionEvent current,float dx,float dy){if(locked||first==null)return false;if(Math.abs(dy)<dp(5))return false;if(first.getX()<gestureLayer.getWidth()*.45f)adjustBrightness(dy,first);else if(first.getX()>gestureLayer.getWidth()*.55f)adjustVolume(dy,first);return true;}
+        });
+        gestureLayer.setOnTouchListener((v,e)->{if(locked)return true;gestures.onTouchEvent(e);return true;}); setContentView(root); revealControls(); ui.post(ticker);
     }
 
 
@@ -245,7 +252,9 @@ public class PlayerActivity extends Activity {
         status("Felirat megjelenítés frissítve");
     }
 
-    private int languageRank(JSONObject s){String l=s.optString("lang",s.optString("language","")).toLowerCase(Locale.ROOT);return l.equals("hu")||l.equals("hun")||l.contains("hungarian")?0:l.equals("en")||l.equals("eng")?2:1;}\n\n    private void cacheSubtitleFiles() {
+    private int languageRank(JSONObject s){String l=s.optString("lang",s.optString("language","")).toLowerCase(Locale.ROOT);return l.equals("hu")||l.equals("hun")||l.contains("hungarian")?0:l.equals("en")||l.equals("eng")?2:1;}
+
+    private void cacheSubtitleFiles() {
         if (subtitleOriginals.length() == 0) { status("Nincs külső felirat."); return; }
         JSONArray originals = subtitleOriginals;
         io.execute(() -> {
