@@ -22,6 +22,7 @@ import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.exoplayer.hls.HlsMediaSource;
 import androidx.media3.exoplayer.source.ProgressiveMediaSource;
 import androidx.media3.ui.AspectRatioFrameLayout;
+import androidx.media3.ui.CaptionStyleCompat;
 import androidx.media3.ui.PlayerView;
 import androidx.media3.ui.TrackSelectionDialogBuilder;
 import org.json.*;
@@ -42,6 +43,8 @@ public class PlayerActivity extends Activity {
     private JSONObject current = new JSONObject(), headers = new JSONObject();
     private String api = "https://tv-kafcbd.vercel.app", title = "FilmTár", imdb = "", type = "movie";
     private int sourceIndex = 0, resize = AspectRatioFrameLayout.RESIZE_MODE_FIT;
+    private float subtitleScale = 1.0f;
+    private boolean subtitleBackground = true;
     private String currentEpisodeId = "";
     private boolean locked = false, dragging = false;
     private float downX, downY, startBrightness;
@@ -208,6 +211,20 @@ public class PlayerActivity extends Activity {
                 else if(w==1)new TrackSelectionDialogBuilder(this,"Feliratsáv",player,C.TRACK_TYPE_TEXT).build().show();
                 else fetchSubtitles();
             }).show();
+    }
+
+    private void applySubtitleStyle() {
+        if (view == null || view.getSubtitleView() == null) return;
+        view.getSubtitleView().setFractionalTextSize(0.055f * subtitleScale);
+        view.getSubtitleView().setStyle(new CaptionStyleCompat(
+            Color.WHITE,
+            subtitleBackground ? 0xB8000000 : Color.TRANSPARENT,
+            Color.TRANSPARENT,
+            CaptionStyleCompat.EDGE_TYPE_NONE,
+            Color.BLACK,
+            null
+        ));
+        status("Felirat megjelenítés frissítve");
     }
 
     private void fetchSubtitles() {
