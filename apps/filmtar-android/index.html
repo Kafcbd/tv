@@ -70,19 +70,23 @@
         window.addEventListener("DOMContentLoaded", function () {
           root = document.getElementById("root");
           if (!root) return;
+          function markMounted() {
+            if (root && root.dataset.filmtarBootFailed !== "true" && !root.querySelector(".filmtar-boot") && root.childNodes.length) {
+              root.dataset.filmtarMounted = "true";
+              window.clearTimeout(timer);
+              if (observer) observer.disconnect();
+              return true;
+            }
+            return false;
+          }
+          if (markMounted()) return;
           timer = window.setTimeout(function () {
             if (root && root.dataset.filmtarMounted !== "true") {
               root.dataset.filmtarBootFailed = "true";
               renderDiagnostic();
             }
           }, 3000);
-          observer = new MutationObserver(function () {
-            if (root && (root.querySelector(".app-shell") || root.dataset.filmtarMounted === "true")) {
-              root.dataset.filmtarMounted = "true";
-              window.clearTimeout(timer);
-              if (observer) observer.disconnect();
-            }
-          });
+          observer = new MutationObserver(function () { markMounted(); });
           observer.observe(root, { childList: true, subtree: true });
         }, { once: true });
         window.onerror = function (message, source, line, column, error) {
