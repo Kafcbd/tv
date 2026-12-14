@@ -161,6 +161,7 @@ function App() {
   const [season, setSeason] = useState(1);
   const [episode, setEpisode] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [sourcesBusy, setSourcesBusy] = useState(false);
   const [error, setError] = useState("");
   const [queue, setQueue] = useState([]);
   const [currentIndex, setCurrentIndex] = useState(0);
@@ -169,6 +170,7 @@ function App() {
   const videoRef = useRef(null);
   const hlsRef = useRef(null);
   const playbackAttemptRef = useRef(0);
+  const detailLoadRef = useRef(0);
 
   const native = Capacitor.isNativePlatform();
   const live = isLiveItem(item || meta);
@@ -256,6 +258,17 @@ function App() {
     setError("");
     setTab("detail");
     setBusy(true);
+    const requestId = ++detailLoadRef.current;
+    const streamType = isLiveItem(selectedItem) ? "tv" : (selectedItem.type || "movie");
+    if (streamType !== "series") {
+      setSourcesBusy(true);
+      api("/stream/" + streamType + "/" + encodeURIComponent(selectedItem.id) + ".json")
+        .then(result => { if (detailLoadRef.current === requestId) setStreams(sortedSources(result.streams || [], streamType)); })
+        .catch(failure => { if (detailLoadRef.current === requestId) setError("A forráslekérés sikertelen: " + failure.message); })
+        .finally(() => { if (detailLoadRef.current === requestId) setSourcesBusy(false); });
+    } else {
+      setSourcesBusy(false);
+    }
     try {
       const type = isLiveItem(selectedItem) ? "tv" : (selectedItem.type || "movie");
       const result = await api("/meta/" + type + "/" + encodeURIComponent(selectedItem.id) + ".json");
@@ -274,6 +287,7 @@ function App() {
   const loadStreams = useCallback(async (selected = item, selectedEpisode = episode) => {
     if (!selected?.id) return [];
     setBusy(true);
+    setSourcesBusy(true);
     setError("");
     try {
       const type = isLiveItem(selected) ? "tv" : (selected.type === "series" ? "series" : "movie");
@@ -290,6 +304,7 @@ function App() {
       return [];
     } finally {
       setBusy(false);
+      setSourcesBusy(false);
     }
   }, [item, episode]);
 
@@ -309,11 +324,11 @@ function App() {
   }, [streams, live, item]);
 
   const playBest = useCallback(async () => {
-    const list = await loadStreams(item, episode);
+    const list = streams.length ? streams : await loadStreams(item, episode);
     if (!list.length) return;
     const cleanList = list.filter(stream => !hasWarning(stream));
     startPlayback(cleanList[0] || list[0], list);
-  }, [loadStreams, item, episode, startPlayback]);
+  }, [loadStreams, item, episode, startPlayback, streams]);
 
   const advanceSource = useCallback(async () => {
     const nextIndex = currentIndex + 1;
@@ -445,13 +460,19 @@ function App() {
     setPlayerError("");
   };
   const openExternal = async () => {
-    if (!player?.url) return;
+    let target = player;
+    if (!target?.url) {
+      if (item?.type === "series" && !episode) { setError("A külső lejátszáshoz előbb válassz epizódot."); return; }
+      const list = streams.length ? streams : await loadStreams(item, episode);
+      target = list.find(stream => !hasWarning(stream)) || list[0];
+    }
+    if (!target?.url) return;
     try {
-      const headers = requestHeaders(player);
+      const headers = requestHeaders(target);
       if (Capacitor.getPlatform() === "android") {
-        await ExternalPlayer.open({ url: player.url, title: clean(meta?.name || item?.name || "FilmTár"), headers });
+        await ExternalPlayer.open({ url: target.url, title: clean(meta?.name || item?.name || "FilmTár"), headers });
       } else {
-        window.open(player.url, "_blank", "noopener,noreferrer");
+        window.open(target.url, "_blank", "noopener,noreferrer");
       }
     } catch (failure) {
       setPlayerError("A külső lejátszó nem indítható: " + (failure?.message || failure));
@@ -466,7 +487,7 @@ function App() {
     }
   };
   const showSources = async () => {
-    if (!streams.length) await loadStreams(item, episode);
+    if (!streams.length && !sourcesBusy) await loadStreams(item, episode);
     document.getElementById("source-list")?.scrollIntoView({ behavior: "smooth", block: "start" });
   };
   const liveGroups = useMemo(() => LIVE_CATEGORIES.map(([id, name]) => ({
@@ -561,7 +582,7 @@ function App() {
               <div className="detail-actions">
                 <button className="primary-button" onClick={playBest} disabled={busy}><Play size={17} fill="currentColor" /> Lejátszás · Legjobb forrás</button>
                 <button className="secondary-button" onClick={showSources}><ListVideo size={17} /> Források</button>
-                {player && <button className="secondary-button" onClick={openExternal}><ExternalLink size={17} /> Külső lejátszó</button>}
+                <button className="secondary-button" onClick={openExternal}><ExternalLink size={17} /> Külső lejátszó</button>
               </div>
             </div>
           </section>
@@ -591,7 +612,7 @@ function App() {
               <button className={sourceFilter === "mediaklikk" ? "active" : ""} onClick={() => setSourceFilter("mediaklikk")}>MédiaKlikk</button>
               <button className={sourceFilter === "onlinestream" ? "active" : ""} onClick={() => setSourceFilter("onlinestream")}>OnlineStream</button>
             </div>}
-            {!streams.length && <div className="empty-sources"><p>{busy ? "Források keresése…" : live ? "A csatorna forrásai még nincsenek lekérve." : "Indítsd el a forráskeresést a lejátszáshoz."}</p><button className="secondary-button" onClick={() => loadStreams(item, episode)} disabled={busy}><Search size={16} /> Források keresése</button></div>}
+            {!streams.length && <div className="empty-sources"><p>{sourcesBusy ? "Források keresése…" : live ? "A csatorna forrásai még nincsenek lekérve." : "Válassz epizódot, vagy indítsd el a forráskeresést."}</p>{!sourcesBusy && <button className="secondary-button" onClick={() => loadStreams(item, episode)} disabled={busy}><Search size={16} /> Források keresése</button>}</div>}
             <div className="source-list">
               {visibleSources.map((stream, index) => {
                 const provider = providerFor(stream, live);
