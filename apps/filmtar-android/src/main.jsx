@@ -53,11 +53,11 @@ const sourceQuality = stream => {
   return match ? match[1] + "p" : (stream?.quality || "HD");
 };
 const qualityScore = stream => Number((String(sourceQuality(stream)).match(/\d+/) || [0])[0]);
-const providerFor = stream => {
+const providerFor = (stream, isLive = false) => {
   const text = [stream?.source, stream?.sourceName, stream?.name, stream?.title].join(" ").toLowerCase();
   if (/mediaklikk|mtva|mtv[aá]/.test(text)) return "mediaklikk";
   if (/onlinestream|grade.?tv|iptv|közvetlen/.test(text)) return "onlinestream";
-  return stream?.sourceName || stream?.source || "egyéb";
+  return isLive ? "onlinestream" : (stream?.sourceName || stream?.source || "egyéb");
 };
 const audioLabel = stream => stream?.audio || stream?.audioLanguage || stream?.language || stream?.behaviorHints?.audioLanguage || "";
 const hasSubtitle = stream => Boolean(
@@ -179,7 +179,7 @@ function App() {
   }), [liveChannels, liveCategory, query]);
   const visibleSources = useMemo(() => streams.filter(stream => {
     if (sourceFilter === "all") return true;
-    return providerFor(stream) === sourceFilter;
+    return providerFor(stream, live) === sourceFilter;
   }), [streams, sourceFilter]);
 
   useEffect(() => {
@@ -594,7 +594,7 @@ function App() {
             {!streams.length && <div className="empty-sources"><p>{busy ? "Források keresése…" : live ? "A csatorna forrásai még nincsenek lekérve." : "Indítsd el a forráskeresést a lejátszáshoz."}</p><button className="secondary-button" onClick={() => loadStreams(item, episode)} disabled={busy}><Search size={16} /> Források keresése</button></div>}
             <div className="source-list">
               {visibleSources.map((stream, index) => {
-                const provider = providerFor(stream);
+                const provider = providerFor(stream, live);
                 const audio = audioLabel(stream);
                 return (
                   <article className="source-card" key={stream.url || index}>
