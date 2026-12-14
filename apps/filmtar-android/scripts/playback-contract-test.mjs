@@ -10,7 +10,7 @@ assert.match(main, /const API_BASE = "https:\/\/tv-kafcbd\.vercel\.app"/, "the a
 assert.match(main, /\/stream\/" \+ type \+ "\/"/, "live and VOD playback must use an explicit backend stream route");
 assert.match(main, /isLiveItem\(selected\) \? "tv"/, "live channels must request the backend tv stream type");
 assert.match(main, /\/catalog\/" \+ type \+ "\/"/, "catalog requests must use the backend catalog route");
-assert.match(main, /"hu-live-tv"/, "the all-channel catalog must be referenced");
+assert.match(main, /"hu-live-orszagos"/, "the OnlineStream live catalog categories must be requested");
 assert.match(main, /MEDIAKLIKK_IDS/, "official MediaKlikk channels must be included");
 assert.match(main, /behaviorHints\?\.proxyHeaders\?\.request/, "proxy request headers must be forwarded");
 assert.match(main, /VideoPlayer\.initPlayer\(\{[\s\S]*?headers,[\s\S]*?displayMode: "landscape"/, "native ExoPlayer must receive URL headers and landscape mode");
