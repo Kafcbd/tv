@@ -186,3 +186,28 @@ button:disabled{opacity:.55;cursor:wait}
 .provider-rail .provider-logo:focus-visible{outline:2px solid #fff;outline-offset:5px;border-radius:6px}
 .streaming-view{padding-bottom:110px}
 .streaming-view>.page-heading{margin-top:22px}
+
+
+/* FilmTár Android layout corrections */
+.home-view{position:relative;padding-top:0}
+.home-brandbar{position:absolute;top:max(12px,env(safe-area-inset-top,12px));left:20px;right:20px;z-index:8;display:flex;align-items:center;justify-content:space-between;pointer-events:none}
+.home-brandbar .brand,.home-search{pointer-events:auto}
+.home-brandbar .brand{border:0;background:transparent;color:#fff;font-size:23px;font-weight:950;letter-spacing:-1.2px;text-shadow:0 2px 12px #000}
+.home-brandbar .brand span{color:#e50914}
+.home-search{width:42px;height:42px;border:0;border-radius:50%;display:grid;place-items:center;background:rgba(0,0,0,.24);color:#fff;backdrop-filter:blur(12px)}
+.home-view .hero-carousel{margin-top:0;padding-top:max(90px,calc(env(safe-area-inset-top,0px) + 70px))}
+.topbar{display:none!important}
+.bottom-nav-wrapper{position:fixed;left:0;right:0;bottom:16px;display:flex;justify-content:center;pointer-events:none;z-index:80;padding:0 16px}
+.bottom-nav{position:static!important;left:auto!important;right:auto!important;bottom:auto!important;transform:none!important;pointer-events:auto;width:fit-content!important;max-width:calc(100vw - 32px)!important;height:62px;padding:0 12px!important;gap:4px;border:1px solid rgba(255,255,255,.12);border-radius:9999px;background:rgba(25,25,28,.88);box-shadow:0 12px 36px rgba(0,0,0,.42);backdrop-filter:blur(22px)}
+.bottom-nav button{min-width:0;flex:1 1 0;height:60px;border-radius:9999px}
+.bottom-nav button span{white-space:nowrap}
+.provider-rail{gap:18px!important;background:transparent!important;padding:20px 18px 26px!important}
+.provider-rail .provider-logo{flex:0 0 min(38vw,190px)!important;width:min(38vw,190px)!important;min-width:min(38vw,190px)!important;max-width:min(38vw,190px)!important}
+.provider-rail .provider-logo img{height:54px!important;aspect-ratio:3.7/1!important}
+.detail-stickybar{position:absolute!important;top:0;left:0;right:0;background:transparent!important;backdrop-filter:none!important;margin-bottom:0!important}
+.detail-view{padding-top:0!important}
+.nuvio-detail-hero{margin-top:0;padding-top:80px!important}
+.streaming-view .provider-filters{display:flex;gap:8px;overflow-x:auto}
+.streaming-view .provider-filters button{border:1px solid #383a44;border-radius:999px;background:#17181e;color:#ddd;padding:10px 17px}
+.streaming-view .provider-filters button.active{background:#fff;color:#111;border-color:#fff}
+@media(max-width:600px){.bottom-nav-wrapper{bottom:max(14px,env(safe-area-inset-bottom,14px))}.bottom-nav{height:60px}.provider-rail .provider-logo{flex-basis:min(38vw,160px)!important;width:min(38vw,160px)!important;min-width:min(38vw,160px)!important;max-width:min(38vw,160px)!important}.provider-rail .provider-logo img{height:44px!important}.home-view .hero-carousel{padding-top:max(84px,calc(env(safe-area-inset-top,0px) + 64px))}}
