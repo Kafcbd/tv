@@ -550,10 +550,11 @@ function App() {
           tmdbId: localized.tmdbId || details.tmdbId || selectedItem.tmdbId };
       }
       setMeta(details);
-      try {
-        const similar = await loadHungarianTmdbSimilar(details.tmdbId, type);
-        if (detailLoadRef.current === requestId) setSimilarItems(similar.filter(entry => entry.id !== selectedItem.id));
-      } catch (similarError) { console.warn("Hasonló tartalmak betöltése sikertelen:", similarError); }
+      if (type === "movie" || type === "series") {
+        loadHungarianTmdbSimilar(details.tmdbId, type)
+          .then(similar => { if (detailLoadRef.current === requestId) setSimilarItems(similar.filter(entry => entry.id !== selectedItem.id)); })
+          .catch(similarError => console.warn("Hasonló tartalmak betöltése sikertelen:", similarError));
+      }
       let videos = details.videos || [];
       if (type === "series") {
         const imdbId = String(details.imdb_id || details.imdbId || selectedItem.imdb_id || selectedItem.id || "").match(/tt\d+/)?.[0] || selectedItem.id;
