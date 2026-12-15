@@ -237,3 +237,4 @@ button:disabled{opacity:.55;cursor:wait}
   .provider-poster-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:18px 9px}
   .detail-meta-block,.detail-extra-section,.detail-facts-table{padding-left:20px;padding-right:20px}
 }
+.detail-view{position:relative}
