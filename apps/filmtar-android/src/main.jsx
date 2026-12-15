@@ -448,7 +448,10 @@ function App() {
       if (type === "series") {
         const imdbId = String(details.imdb_id || details.imdbId || selectedItem.imdb_id || selectedItem.id || "").match(/tt\d+/)?.[0] || selectedItem.id;
         try {
-          const tmdbEpisodes = await loadHungarianTmdbEpisodes(imdbId);
+          let tmdbEpisodes = [];
+          try { tmdbEpisodes = await loadHungarianTmdbEpisodes(imdbId); } catch (tmdbError) {
+            console.warn("TMDB epizódlekérés sikertelen, szerveroldali tartalék következik:", tmdbError);
+          }
           if (tmdbEpisodes.length) videos = tmdbEpisodes;
           else {
             const episodeData = await api("/api/episodes?id=" + encodeURIComponent(imdbId));
