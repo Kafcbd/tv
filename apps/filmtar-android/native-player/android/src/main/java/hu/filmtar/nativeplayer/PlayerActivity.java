@@ -221,7 +221,8 @@ public class PlayerActivity extends Activity {
                 findConnection.setRequestProperty("User-Agent", "FilmTar/1.0");
                 JSONObject findData = new JSONObject(read(findConnection.getInputStream()));
                 JSONArray tvResults = findData.optJSONArray("tv_results");
-                String tvId = tvResults != null && tvResults.length() > 0 ? tvResults.optJSONObject(0).optString("id", "") : "";
+                JSONObject tvResult = tvResults != null && tvResults.length() > 0 ? tvResults.optJSONObject(0) : null;
+                String tvId = tvResult == null ? "" : tvResult.optString("id", "");
                 JSONArray mapped = new JSONArray();
                 if (!tvId.isEmpty()) {
                     URL detailUrl = new URL("https://api.themoviedb.org/3/tv/" + tvId + "?api_key=" + TMDB_API_KEY + "&language=hu-HU");
