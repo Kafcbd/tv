@@ -547,7 +547,7 @@ function App() {
           poster: localized.poster_path ? "https://image.tmdb.org/t/p/w500" + localized.poster_path : details.poster,
           background: localized.backdrop_path ? "https://image.tmdb.org/t/p/w780" + localized.backdrop_path : details.background,
           genres: localized.genres || details.genres, seasons: localized.seasons || details.seasons,
-          tmdbId: localized.tmdbId || details.tmdbId };
+          tmdbId: localized.tmdbId || details.tmdbId || selectedItem.tmdbId };
       }
       setMeta(details);
       try {
