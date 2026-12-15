@@ -6,9 +6,108 @@
     <meta name="theme-color" content="#090a0e" />
     <meta name="description" content="FilmTár – magyar filmek, sorozatok és élő televízió." />
     <title>FilmTár</title>
+    <style>
+      html,body,#root{width:100%;min-width:320px;min-height:100%;height:100%;margin:0;background:#090a0e}
+      body{min-height:100vh;color:#fff;font-family:system-ui,-apple-system,"Segoe UI",sans-serif}
+      #root{min-height:100vh}
+      .filmtar-boot{min-height:100vh;display:grid;place-items:center;background:#090a0e;color:#fff;font-size:18px;font-weight:700}
+      .filmtar-diagnostic{position:fixed;inset:0;z-index:2147483647;overflow:auto;box-sizing:border-box;padding:24px;background:#090a0e;color:#fff;font:14px/1.5 system-ui,sans-serif}
+      .filmtar-diagnostic h1{color:#ff4650;font-size:22px}
+      .filmtar-diagnostic pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#1b1d24;padding:12px;border-radius:8px}
+      .filmtar-diagnostic button{padding:12px 20px;border:0;border-radius:8px;background:#e50914;color:white;font-weight:800}
+    </style>
+    <script>
+      (function () {
+        var root = null;
+        var errors = [];
+        var timer = 0;
+        var observer = null;
+        function record(label, detail) {
+          var message = label + (detail ? ": " + String(detail.stack || detail.message || detail) : "");
+          errors.push(message);
+          if (errors.length > 30) errors.shift();
+          try { console.error("[FilmTár boot]", message); } catch (_) {}
+          if (root && root.dataset.filmtarBootFailed === "true") renderDiagnostic();
+        }
+        function renderDiagnostic() {
+          if (!root) return;
+          var panel = document.createElement("section");
+          panel.className = "filmtar-diagnostic";
+          panel.setAttribute("role", "alert");
+          var heading = document.createElement("h1");
+          heading.textContent = "A FilmTár nem tudott elindulni";
+          var intro = document.createElement("p");
+          intro.textContent = "A React felület 3 másodpercen belül nem töltődött be. Diagnosztikai adatok:";
+          var details = document.createElement("pre");
+          var rect = root.getBoundingClientRect();
+          details.textContent = "Hibák:\n" + (errors.length ? errors.join("\n\n") : "Nem érkezett JavaScript-hiba; a modulbetöltés vagy a React indítása akadt el.") +
+            "\n\nURL: " + location.href +
+            "\n#root méret: " + Math.round(rect.width) + " × " + Math.round(rect.height) +
+            "\nUser-Agent: " + navigator.userAgent;
+          var copy = document.createElement("button");
+          copy.type = "button";
+          copy.textContent = "Másolás";
+          copy.addEventListener("click", function () {
+            var text = details.textContent;
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+              navigator.clipboard.writeText(text).catch(function () { fallbackCopy(text); });
+            } else fallbackCopy(text);
+          });
+          function fallbackCopy(text) {
+            var area = document.createElement("textarea");
+            area.value = text;
+            panel.appendChild(area);
+            area.select();
+            try { document.execCommand("copy"); } catch (_) {}
+            area.remove();
+          }
+          panel.appendChild(heading);
+          panel.appendChild(intro);
+          panel.appendChild(details);
+          panel.appendChild(copy);
+          root.replaceChildren(panel);
+        }
+        window.addEventListener("DOMContentLoaded", function () {
+          root = document.getElementById("root");
+          if (!root) return;
+          function markMounted() {
+            if (root && root.dataset.filmtarBootFailed !== "true" && !root.querySelector(".filmtar-boot") && root.childNodes.length) {
+              root.dataset.filmtarMounted = "true";
+              window.clearTimeout(timer);
+              if (observer) observer.disconnect();
+              return true;
+            }
+            return false;
+          }
+          if (markMounted()) return;
+          timer = window.setTimeout(function () {
+            if (root && root.dataset.filmtarMounted !== "true") {
+              root.dataset.filmtarBootFailed = "true";
+              renderDiagnostic();
+            }
+          }, 3000);
+          observer = new MutationObserver(function () { markMounted(); });
+          observer.observe(root, { childList: true, subtree: true });
+        }, { once: true });
+        window.onerror = function (message, source, line, column, error) {
+          record("window.onerror", error || (message + " (" + source + ":" + line + ":" + column + ")"));
+          return false;
+        };
+        window.onunhandledrejection = function (event) {
+          record("unhandledrejection", event.reason || "Ismeretlen Promise-hiba");
+        };
+        window.addEventListener("error", function (event) {
+          if (event.target && event.target !== window) {
+            var target = event.target;
+            record("Asset betöltési hiba", (target.tagName || "elem") + " " + (target.src || target.href || ""));
+          } else if (event.error) record("window error event", event.error);
+        }, true);
+        window.__FILMTAR_BOOT_ERRORS__ = errors;
+      })();
+    </script>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root"><div class="filmtar-boot">FilmTár betöltése...</div></div>
     <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>
