@@ -210,7 +210,47 @@ public class PlayerActivity extends Activity {
     private interface Select { void run(JSONObject item, int index); }
     private void showList(String heading,JSONArray data,Select select,boolean sourceList){hidePanel();centerControls.setVisibility(View.GONE);panel=new LinearLayout(this);panel.setOrientation(LinearLayout.VERTICAL);panel.setPadding(dp(20),dp(18),dp(18),dp(18));panel.setBackground(drawerBackground());LinearLayout head=new LinearLayout(this);head.setGravity(Gravity.CENTER_VERTICAL);TextView h=text(heading,21);h.setTypeface(null,1);head.addView(h,new LinearLayout.LayoutParams(0,-2,1));head.addView(button("Bezárás",v->hidePanel()));panel.addView(head);LinearLayout filters=new LinearLayout(this);filters.setPadding(0,dp(12),0,dp(12));filters.addView(pill("Összes",true));if(sourceList)filters.addView(pill("FilmTár HU",false));panel.addView(filters);ScrollView scroll=new ScrollView(this);LinearLayout rows=new LinearLayout(this);rows.setOrientation(LinearLayout.VERTICAL);for(int i=0;i<data.length();i++){JSONObject item=data.optJSONObject(i);if(item==null)continue;final int ix=i;String name=item.optString("sourceName",item.optString("source",item.optString("name","Forrás "+(i+1))));String q=item.optString("quality",item.optString("resolution",""));String lang=item.optString("audio",item.optString("audioLanguage",""));String detail=item.optString("name",item.optString("title",""));if(detail.equalsIgnoreCase(name)||detail.equalsIgnoreCase(title))detail="";String note=name+(q.isEmpty()?"":" · "+q)+(lang.isEmpty()?"":" · "+lang);LinearLayout card=new LinearLayout(this);card.setOrientation(LinearLayout.VERTICAL);card.setPadding(dp(14),dp(12),dp(14),dp(12));card.setBackground(round(ix==sourceIndex?0xFF35363B:0xFF25262B,dp(16)));LinearLayout.LayoutParams rp=new LinearLayout.LayoutParams(-1,-2);rp.bottomMargin=dp(10);rows.addView(card,rp);TextView n=text(note,15);n.setTypeface(null,1);card.addView(n);if(!detail.isEmpty())card.addView(text(detail,12));if(item.has("warning")||item.optJSONArray("warnings")!=null)card.addView(text("⚠ Közösségi feltöltés – lehet, hogy nem a jó videó",12));if(sourceList&&ix==sourceIndex){TextView active=pill("Lejátszás folyamatban",true);LinearLayout.LayoutParams ap=new LinearLayout.LayoutParams(-2,-2);ap.topMargin=dp(7);card.addView(active,ap);}card.setOnClickListener(v->select.run(item,ix));}scroll.addView(rows);panel.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));FrameLayout.LayoutParams p=new FrameLayout.LayoutParams((int)(getResources().getDisplayMetrics().widthPixels*.55),-1,Gravity.RIGHT);p.setMargins(0,dp(8),dp(8),dp(8));root.addView(panel,p);}
 
-    private void fetchEpisodesFallback(){if(imdb.isEmpty()||episodes.length()>0)return;io.execute(()->{try{URL url=new URL(api+"/meta/series/"+Uri.encode(imdb)+".json");HttpURLConnection c=(HttpURLConnection)url.openConnection();c.setConnectTimeout(12000);c.setReadTimeout(15000);c.setRequestProperty("User-Agent","FilmTar/1.0");JSONObject response=new JSONObject(read(c.getInputStream()));JSONObject meta=response.optJSONObject("meta");JSONArray videos=meta==null?null:meta.optJSONArray("videos");JSONArray mapped=new JSONArray();if(videos!=null)for(int i=0;i<videos.length();i++){JSONObject v=videos.optJSONObject(i);if(v==null)continue;JSONObject e=new JSONObject();e.put("id",v.optString("id"));e.put("title",v.optString("title",v.optString("name","Epizód "+(i+1))));e.put("season",v.optInt("season",1));e.put("episode",v.optInt("episode",i+1));e.put("overview",v.optString("overview",v.optString("description","")));e.put("thumbnail",v.optString("thumbnail",v.optString("poster","")));mapped.put(e);}ui.post(()->{if(mapped.length()>0){episodes=mapped;showEpisodes();}else status("A sorozathoz nem érhető el magyar epizódlista.");});}catch(Exception e){ui.post(()->status("A magyar epizódlista lekérése sikertelen."));}});}
+    private void fetchEpisodesFallback() {
+        if (imdb.isEmpty() || episodes.length() > 0) return;
+        io.execute(() -> {
+            try {
+                URL url = new URL(api + "/api/episodes?id=" + Uri.encode(imdb));
+                HttpURLConnection connection = (HttpURLConnection) url.openConnection();
+                connection.setConnectTimeout(12000);
+                connection.setReadTimeout(15000);
+                connection.setRequestProperty("User-Agent", "FilmTar/1.0");
+                JSONObject response = new JSONObject(read(connection.getInputStream()));
+                JSONObject seasons = response.optJSONObject("seasons");
+                JSONArray mapped = new JSONArray();
+                if (seasons != null) {
+                    Iterator<String> seasonKeys = seasons.keys();
+                    while (seasonKeys.hasNext()) {
+                        String seasonKey = seasonKeys.next();
+                        JSONArray seasonEpisodes = seasons.optJSONArray(seasonKey);
+                        if (seasonEpisodes == null) continue;
+                        for (int i = 0; i < seasonEpisodes.length(); i++) {
+                            JSONObject video = seasonEpisodes.optJSONObject(i);
+                            if (video == null) continue;
+                            JSONObject episode = new JSONObject();
+                            episode.put("id", video.optString("id"));
+                            episode.put("title", video.optString("name", video.optString("title", "Epizód " + (i + 1))));
+                            episode.put("season", video.optInt("season", Integer.parseInt(seasonKey)));
+                            episode.put("episode", video.optInt("episode", i + 1));
+                            episode.put("overview", video.optString("overview", video.optString("description", "")));
+                            episode.put("thumbnail", video.optString("thumbnail", video.optString("poster", "")));
+                            mapped.put(episode);
+                        }
+                    }
+                }
+                ui.post(() -> {
+                    if (mapped.length() > 0) { episodes = mapped; showEpisodes(); }
+                    else status("A magyar TMDB epizódlista nem érhető el.");
+                });
+            } catch (Exception e) {
+                ui.post(() -> status("A magyar TMDB epizódlista lekérése sikertelen."));
+            }
+        });
+    }
 
     private void fetchStreams(String route, String id, String newTitle) {
         status("Források keresése…");
