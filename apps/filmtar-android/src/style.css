@@ -178,3 +178,11 @@ button:disabled{opacity:.55;cursor:wait}
   .season-rail button{flex-basis:27%}
   .episode-image-card{flex-basis:76%}
 }
+
+
+/* Clickable provider logos and their in-app catalog view */
+.provider-rail .provider-logo{display:flex;align-items:center;justify-content:center;flex:0 0 52vw;width:52vw;min-width:52vw;max-width:52vw;padding:0;border:0;border-radius:0;background:transparent;cursor:pointer;scroll-snap-align:start}
+.provider-rail .provider-logo img{display:block;width:100%;min-width:0;max-width:100%;height:auto;aspect-ratio:3.7/1;object-fit:contain;flex:0 0 auto}
+.provider-rail .provider-logo:focus-visible{outline:2px solid #fff;outline-offset:5px;border-radius:6px}
+.streaming-view{padding-bottom:110px}
+.streaming-view>.page-heading{margin-top:22px}
