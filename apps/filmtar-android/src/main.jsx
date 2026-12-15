@@ -15,6 +15,52 @@ import "./style.css";
 const API_BASE = "https://tv-kafcbd.vercel.app";
 const TMDB_API_KEY = "ffe7ef8916c61835264d2df68276ddc2";
 
+async function tmdbRequest(path) {
+  const response = await fetch("https://api.themoviedb.org/3" + path + (path.includes("?") ? "&" : "?") + "api_key=" + TMDB_API_KEY);
+  if (!response.ok) throw new Error("TMDB HTTP " + response.status);
+  return response.json();
+}
+async function tmdbExternalId(type, tmdbId) {
+  try { const data = await tmdbRequest("/" + (type === "series" ? "tv" : "movie") + "/" + tmdbId + "/external_ids"); return data.imdb_id || ""; }
+  catch { return ""; }
+}
+async function loadHungarianProviderCatalog(provider, type) {
+  const route = type === "series" ? "tv" : "movie";
+  const query = "?language=hu-HU&watch_region=HU&with_watch_providers=" + encodeURIComponent(provider.tmdbIds) + "&sort_by=popularity.desc&include_adult=false&page=1";
+  const data = await tmdbRequest("/discover/" + route + query);
+  const mapped = await Promise.all((data.results || []).map(async entry => {
+    const imdbId = await tmdbExternalId(type, entry.id); if (!imdbId) return null;
+    const date = type === "series" ? entry.first_air_date : entry.release_date;
+    return { id: imdbId, imdb_id: imdbId, tmdbId: entry.id, type, name: entry.title || entry.name || "",
+      poster: entry.poster_path ? "https://image.tmdb.org/t/p/w500" + entry.poster_path : "",
+      background: entry.backdrop_path ? "https://image.tmdb.org/t/p/w780" + entry.backdrop_path : "",
+      description: entry.overview || "", year: date || "", releaseInfo: date || "" };
+  }));
+  return mapped.filter(entry => entry && entry.name && entry.poster);
+}
+async function loadHungarianTmdbDetails(imdbId, type) {
+  if (!imdbId || !/^tt[0-9]+$/.test(imdbId)) return null;
+  const found = await tmdbRequest("/find/" + encodeURIComponent(imdbId) + "?external_source=imdb_id&language=hu-HU");
+  const candidate = type === "series" ? found.tv_results?.[0] : found.movie_results?.[0];
+  if (!candidate?.id) return null;
+  const detail = await tmdbRequest("/" + (type === "series" ? "tv" : "movie") + "/" + candidate.id + "?language=hu-HU");
+  return { ...detail, tmdbId: candidate.id };
+}
+async function loadHungarianTmdbSimilar(tmdbId, type) {
+  if (!tmdbId) return [];
+  const route = type === "series" ? "tv" : "movie";
+  const data = await tmdbRequest("/" + route + "/" + tmdbId + "/similar?language=hu-HU&page=1");
+  const mapped = await Promise.all((data.results || []).slice(0, 18).map(async entry => {
+    const imdbId = await tmdbExternalId(type, entry.id); if (!imdbId) return null;
+    const date = type === "series" ? entry.first_air_date : entry.release_date;
+    return { id: imdbId, imdb_id: imdbId, tmdbId: entry.id, type, name: entry.title || entry.name || "",
+      poster: entry.poster_path ? "https://image.tmdb.org/t/p/w500" + entry.poster_path : "",
+      background: entry.backdrop_path ? "https://image.tmdb.org/t/p/w780" + entry.backdrop_path : "",
+      description: entry.overview || "", year: date || "", releaseInfo: date || "" };
+  }));
+  return mapped.filter(entry => entry && entry.name && entry.poster).slice(0, 12);
+}
+
 async function loadHungarianTmdbEpisodes(imdbId) {
   if (!imdbId || !/^tt\d+$/.test(imdbId)) return [];
   const findUrl = "https://api.themoviedb.org/3/find/" + encodeURIComponent(imdbId) +
@@ -55,12 +101,12 @@ const LIVE_CATEGORIES = [
   ["hu-live-helyi", "Helyi TV"]
 ];
 const STREAMING_PROVIDERS = [
-  { id: "hu-stream-netflix", name: "Netflix", logo: "/streaming-logos/netflix.svg" },
-  { id: "hu-stream-max", name: "Max", logo: "/streaming-logos/hbomax.svg" },
-  { id: "hu-stream-disney", name: "Disney+", logo: "/streaming-logos/disneyplus.svg" },
-  { id: "hu-stream-prime", name: "Prime Video", logo: "/streaming-logos/primevideo.svg" },
-  { id: "hu-stream-skyshowtime", name: "SkyShowtime", logo: "/streaming-logos/skyshowtime.svg" },
-  { id: "hu-stream-appletv", name: "Apple TV+", logo: "/streaming-logos/appletv.svg" }
+  { id: 8, name: "Netflix", tmdbIds: "8", logo: "https://image.tmdb.org/t/p/original/wwemzKWzjKYJFfCeiB57q3r4Bcm.svg" },
+  { id: 1899, name: "HBO Max", tmdbIds: "1899|384", logo: "https://image.tmdb.org/t/p/original/nmU0UMDJB3dRRQSTUqawzF2Od1a.svg" },
+  { id: 337, name: "Disney+", tmdbIds: "337", logo: "https://image.tmdb.org/t/p/original/gJ8ejPvSys2f1v2g5q81m6c6M0S.svg", white: true },
+  { id: 119, name: "Prime Video", tmdbIds: "119", logo: "https://image.tmdb.org/t/p/original/emthp39XA2YScoYL1p0sdbAH2WA.svg" },
+  { id: 1773, name: "SkyShowtime", tmdbIds: "1773", logo: "https://image.tmdb.org/t/p/original/u7dwMceEbjxd1N3IJ9XN40C1l7K.svg", white: true },
+  { id: 350, name: "Apple TV+", tmdbIds: "350", logo: "https://image.tmdb.org/t/p/original/4KAy34EHvRM25Ih8wb82AuGU7zJ.svg", white: true }
 ];
 const MEDIAKLIKK_IDS = [
   "mediaklikk-live-m4", "mediaklikk-live-m4plus", "mediaklikk-live-m1",
@@ -82,6 +128,16 @@ function readContinueWatching() {
   } catch {
     return [];
   }
+}
+
+function readSavedPlayback(item) {
+  if (!item) return null;
+  const ids = new Set([item.id, item.imdb_id, item.imdbId].filter(Boolean).map(String));
+  return readContinueWatching().find(entry => ids.has(String(entry.id)) || ids.has(String(entry.item?.id)) || ids.has(String(entry.item?.imdb_id))) || null;
+}
+function formatResumeTime(milliseconds) {
+  const total = Math.max(0, Math.floor((Number(milliseconds) || 0) / 1000));
+  return String(Math.floor(total / 60)).padStart(2, "0") + ":" + String(total % 60).padStart(2, "0");
 }
 
 function parsePlaybackEntry(entry) {
@@ -284,6 +340,9 @@ function App() {
   const [online, setOnline] = useState(false);
   const [catalogs, setCatalogs] = useState({});
   const [streamingProvider, setStreamingProvider] = useState(null);
+  const [streamingFilter, setStreamingFilter] = useState("all");
+  const [similarItems, setSimilarItems] = useState([]);
+  const [savedPlayback, setSavedPlayback] = useState(null);
   const [streamingMovies, setStreamingMovies] = useState([]);
   const [streamingSeries, setStreamingSeries] = useState([]);
   const [streamingBusy, setStreamingBusy] = useState(false);
@@ -335,15 +394,15 @@ function App() {
       const saved = parsePlaybackEntry(result?.entry);
       if (!saved) return;
       const resumeItem = { id: saved.id, name: saved.name, poster: saved.poster, background: saved.background, description: saved.description, type: saved.type, imdb_id: saved.imdb_id };
-      setContinueWatching(previous => [ { id: saved.id, item: resumeItem, positionMs: Number(saved.positionMs)||0, progress: Number(saved.progress)||0, remaining: Number(saved.remaining)||0 }, ...previous.filter(entry => entry.id !== saved.id) ].slice(0,12));
+      const entry = { id: saved.id, item: resumeItem, positionMs: Number(saved.positionMs)||0, durationMs: Number(saved.durationMs)||0, progress: Number(saved.progress)||0, remaining: Number(saved.remaining)||0, seasonEpisode: saved.seasonEpisode || "", episodeTitle: saved.episodeTitle || "", completed: Boolean(saved.completed) };
+      setContinueWatching(previous => { const next = [entry, ...previous.filter(value => value.id !== entry.id)].slice(0,12); try { localStorage.setItem("filmtar-continue-watching", JSON.stringify(next)); } catch {} return next; });
     }).catch(() => {});
   }, [native]);
 
   useEffect(() => {
     if (!native) return;
-    void safeNativeCall(StatusBar.setOverlaysWebView?.bind(StatusBar), { overlay: false });
-    void safeNativeCall(StatusBar.setStyle?.bind(StatusBar), { style: StatusBarStyle.Dark });
-    void safeNativeCall(StatusBar.setBackgroundColor?.bind(StatusBar), { color: "#090a0e" });
+    void safeNativeCall(StatusBar.setOverlaysWebView?.bind(StatusBar), { overlay: true });
+    void safeNativeCall(StatusBar.setStyle?.bind(StatusBar), { style: StatusBarStyle.Light });
   }, [native]);
 
   useEffect(() => {
@@ -354,7 +413,9 @@ function App() {
         const saved=parsePlaybackEntry(result?.entry);
         if (!saved) return;
         const resumeItem={id:saved.id,name:saved.name,poster:saved.poster,background:saved.background,description:saved.description,type:saved.type,imdb_id:saved.imdb_id};
-        setContinueWatching(previous=>[{id:saved.id,item:resumeItem,positionMs:Number(saved.positionMs)||0,progress:Number(saved.progress)||0,remaining:Number(saved.remaining)||0},...previous.filter(entry=>entry.id!==saved.id)].slice(0,12));
+        const entry={id:saved.id,item:resumeItem,positionMs:Number(saved.positionMs)||0,durationMs:Number(saved.durationMs)||0,progress:Number(saved.progress)||0,remaining:Number(saved.remaining)||0,seasonEpisode:saved.seasonEpisode||"",episodeTitle:saved.episodeTitle||"",completed:Boolean(saved.completed)};
+        setContinueWatching(previous=>{const next=[entry,...previous.filter(value=>value.id!==entry.id)].slice(0,12);try{localStorage.setItem("filmtar-continue-watching",JSON.stringify(next));}catch{}return next;});
+        if(String(item?.id||"")===String(saved.id)||String(item?.imdb_id||"")===String(saved.id))setSavedPlayback(entry);
       }).catch(()=>{});
     };
     const restoreWebScreen = () => {
@@ -429,6 +490,7 @@ function App() {
 
   const openStreamingCatalog = useCallback(async provider => {
     setStreamingProvider(provider);
+    setStreamingFilter("all");
     setStreamingMovies([]);
     setStreamingSeries([]);
     setStreamingError("");
@@ -436,14 +498,14 @@ function App() {
     setTab("streaming");
     try {
       const [movies, series] = await Promise.all([
-        catalog("movie", provider.id),
-        catalog("series", provider.id)
+        loadHungarianProviderCatalog(provider, "movie"),
+        loadHungarianProviderCatalog(provider, "series")
       ]);
       setStreamingMovies(movies);
       setStreamingSeries(series);
-      if (!movies.length && !series.length) setStreamingError("Ehhez a szolgáltatóhoz jelenleg nincs megjeleníthető magyar katalógustartalom.");
+      if (!movies.length && !series.length) setStreamingError("Ehhez a szolgáltatóhoz jelenleg nincs elérhető magyar katalógustartalom.");
     } catch (failure) {
-      setStreamingError("A katalógus betöltése nem sikerült: " + failure.message);
+      setStreamingError("A TMDB katalógus betöltése nem sikerült: " + failure.message);
     } finally {
       setStreamingBusy(false);
     }
@@ -459,26 +521,39 @@ function App() {
     setCurrentIndex(0);
     setEpisodes([]);
     setEpisode(null);
+    setSimilarItems([]);
+    const saved = readSavedPlayback(selectedItem);
+    setSavedPlayback(saved);
+    resumePositionRef.current = saved && !saved.completed ? Number(saved.positionMs) || 0 : 0;
     setSourceFilter("all");
     setError("");
     setTab("detail");
     setBusy(true);
     const requestId = ++detailLoadRef.current;
-    const streamType = isLiveItem(selectedItem) ? "tv" : (selectedItem.type || "movie");
-    if (streamType !== "series") {
-      setSourcesBusy(true);
-      api("/stream/" + streamType + "/" + encodeURIComponent(selectedItem.id) + ".json")
-        .then(result => { if (detailLoadRef.current === requestId) setStreams(sortedSources(result.streams || [], streamType)); })
-        .catch(failure => { if (detailLoadRef.current === requestId) setError("A forráslekérés sikertelen: " + failure.message); })
-        .finally(() => { if (detailLoadRef.current === requestId) setSourcesBusy(false); });
-    } else {
-      setSourcesBusy(false);
-    }
+    setSourcesBusy(false);
     try {
       const type = isLiveItem(selectedItem) ? "tv" : (selectedItem.type || "movie");
       const result = await api("/meta/" + type + "/" + encodeURIComponent(selectedItem.id) + ".json");
-      const details = result.meta || selectedItem;
+      let details = result.meta || selectedItem;
+      const imdbId = String(details.imdb_id || details.imdbId || selectedItem.imdb_id || selectedItem.id || "").match(/tt[0-9]+/)?.[0] || "";
+      let localized = null;
+      try { localized = await loadHungarianTmdbDetails(imdbId, type); } catch (tmdbError) { console.warn("TMDB magyar adatlap nem érhető el:", tmdbError); }
+      if (localized) {
+        details = { ...details, name: localized.title || localized.name || details.name,
+          description: localized.overview || details.description,
+          year: localized.release_date || localized.first_air_date || details.year,
+          releaseInfo: localized.release_date || localized.first_air_date || details.releaseInfo,
+          poster: localized.poster_path ? "https://image.tmdb.org/t/p/w500" + localized.poster_path : details.poster,
+          background: localized.backdrop_path ? "https://image.tmdb.org/t/p/w780" + localized.backdrop_path : details.background,
+          genres: localized.genres || details.genres, seasons: localized.seasons || details.seasons,
+          tmdbId: localized.tmdbId || details.tmdbId || selectedItem.tmdbId };
+      }
       setMeta(details);
+      if (type === "movie" || type === "series") {
+        loadHungarianTmdbSimilar(details.tmdbId, type)
+          .then(similar => { if (detailLoadRef.current === requestId) setSimilarItems(similar.filter(entry => entry.id !== selectedItem.id)); })
+          .catch(similarError => console.warn("Hasonló tartalmak betöltése sikertelen:", similarError));
+      }
       let videos = details.videos || [];
       if (type === "series") {
         const imdbId = String(details.imdb_id || details.imdbId || selectedItem.imdb_id || selectedItem.id || "").match(/tt\d+/)?.[0] || selectedItem.id;
@@ -512,6 +587,17 @@ function App() {
       setEpisodes(videos);
       const realSeasons = videos.map(video => Number(video.season) || 1).filter(number => number > 0);
       if (realSeasons.length) setSeason(realSeasons.includes(1) ? 1 : Math.min(...realSeasons));
+      if (type === "series" && saved?.seasonEpisode) {
+        const match = String(saved.seasonEpisode).match(/S([0-9]+)[ ]*E([0-9]+)/i);
+        if (match) {
+          const savedSeason = Number(match[1]), savedEpisodeNumber = Number(match[2]);
+          const savedIndex = videos.findIndex(video => Number(video.season || 1) === savedSeason && Number(video.episode) === savedEpisodeNumber);
+          let targetIndex = savedIndex;
+          if (saved.completed && savedIndex >= 0) targetIndex = Math.min(savedIndex + 1, videos.length - 1);
+          const target = videos[targetIndex];
+          if (target) { setEpisode(target); setSeason(Number(target.season) || 1); if (saved.completed) resumePositionRef.current = 0; }
+        }
+      }
     } catch (failure) {
       setError("Az adatlap részleteit nem sikerült betölteni: " + failure.message);
     } finally {
@@ -559,11 +645,24 @@ function App() {
   }, [streams, live, item]);
 
   const playBest = useCallback(async () => {
-    const list = streams.length ? streams : await loadStreams(item, episode);
+    let selectedEpisode = episode;
+    if (item?.type === "series" && !selectedEpisode) {
+      selectedEpisode = episodes.find(video => Number(video.season || 1) === 1 && Number(video.episode) === 1) || episodes[0] || null;
+      if (selectedEpisode) setEpisode(selectedEpisode);
+    }
+    const list = streams.length ? streams : await loadStreams(item, selectedEpisode);
     if (!list.length) return;
     const cleanList = list.filter(stream => !hasWarning(stream));
-    startPlayback(cleanList[0] || list[0], list);
-  }, [loadStreams, item, episode, startPlayback, streams]);
+    const selected = cleanList[0] || list[0];
+    const currentId = String(item?.id || meta?.id || "");
+    const historyEntry = { id: currentId, item: { ...(meta || item), id: currentId, name: clean(meta?.name || item?.name || "FilmTár") },
+      positionMs: resumePositionRef.current, durationMs: Number(savedPlayback?.durationMs) || 0,
+      progress: Number(savedPlayback?.progress) || 0, remaining: Number(savedPlayback?.remaining) || 0,
+      seasonEpisode: selectedEpisode ? "S" + (selectedEpisode.season || 1) + " E" + (selectedEpisode.episode || 1) : "",
+      episodeTitle: selectedEpisode?.title || selectedEpisode?.name || "", completed: false };
+    setContinueWatching(previous => { const next=[historyEntry,...previous.filter(entry=>entry.id!==currentId)].slice(0,12);try{localStorage.setItem("filmtar-continue-watching",JSON.stringify(next));}catch{}return next; });
+    startPlayback(selected, list);
+  }, [loadStreams, item, meta, episode, episodes, startPlayback, streams, savedPlayback]);
 
   const advanceSource = useCallback(async () => {
     const nextIndex = currentIndex + 1;
@@ -642,17 +741,27 @@ function App() {
     if (!video) return undefined;
     const onPlaying = () => setPlayerError("");
     const onError = () => { failover("A böngészős lejátszó hibát jelzett; következő forrás…"); };
+    const onLoadedMetadata = () => {
+      if (resumePositionRef.current > 0 && Number.isFinite(video.duration) && resumePositionRef.current < video.duration * 1000 - 30000) {
+        video.currentTime = resumePositionRef.current / 1000; resumePositionRef.current = 0;
+      }
+    };
     const onTimeUpdate = () => {
       const total=Number(video.duration), current=Number(video.currentTime);
       if(!Number.isFinite(total)||total<60||!Number.isFinite(current))return;
       const id=item?.id||meta?.id||player?.url;if(!id)return;
-      if(current>=total-45){setContinueWatching(previous=>{const next=previous.filter(entry=>entry.id!==id);try{localStorage.setItem("filmtar-continue-watching",JSON.stringify(next));}catch{}return next;});return;}
-      if(current<20)return;
-      const entry={id,item:{...(meta||item),name:clean(meta?.name||item?.name||"FilmTár"),background:imageFor(meta||item)},progress:Math.max(1,Math.min(99,Math.round(current/total*100))),remaining:Math.max(1,Math.ceil((total-current)/60))};
+      const entry={id,item:{...(meta||item),id,name:clean(meta?.name||item?.name||"FilmTár"),background:imageFor(meta||item)},
+        positionMs:Math.round(current*1000),durationMs:Math.round(total*1000),
+        progress:Math.max(1,Math.min(100,Math.round(current/total*100))),
+        remaining:Math.max(0,Math.ceil((total-current)/60)),
+        seasonEpisode:episode?"S"+(episode.season||1)+" E"+(episode.episode||1):"",
+        episodeTitle:episode?.title||episode?.name||"",completed:current>=total-45};
+      setSavedPlayback(entry);
       setContinueWatching(previous=>{const next=[entry,...previous.filter(value=>value.id!==id)].slice(0,12);try{localStorage.setItem("filmtar-continue-watching",JSON.stringify(next));}catch{}return next;});
     };
     video.addEventListener("playing", onPlaying);
     video.addEventListener("error", onError);
+    video.addEventListener("loadedmetadata", onLoadedMetadata);
     video.addEventListener("timeupdate", onTimeUpdate);
     const startupTimer = setTimeout(() => {
       if (video.readyState < 2) failover("A stream 8 másodperc alatt nem indult el; következő forrás…");
@@ -691,6 +800,7 @@ function App() {
       clearTimeout(startupTimer);
       video.removeEventListener("playing", onPlaying);
       video.removeEventListener("error", onError);
+      video.removeEventListener("loadedmetadata", onLoadedMetadata);
       video.removeEventListener("timeupdate", onTimeUpdate);
       hlsRef.current?.destroy();
       hlsRef.current = null;
@@ -738,22 +848,22 @@ function App() {
     if (!streams.length && !sourcesBusy) await loadStreams(item, episode);
     document.getElementById("source-list")?.scrollIntoView({ behavior: "smooth", block: "start" });
   };
+  const filteredStreamingMovies = streamingFilter === "series" ? [] : streamingMovies;
+  const filteredStreamingSeries = streamingFilter === "movies" ? [] : streamingSeries;
   const liveGroups = useMemo(() => LIVE_CATEGORIES.map(([id, name]) => ({
     id, name, items: liveChannels.filter(channel => channel.category === id)
   })), [liveChannels]);
 
   return (
     <div className="app-shell">
-      <header className="topbar">
+      {tab !== "home" && tab !== "detail" && <header className="topbar">
         <button className="brand" onClick={() => setTab("home")} aria-label="FilmTár főoldal">Film<span>Tár</span></button>
-        <div className="topbar-right">
-          <span className={"connection " + (online ? "connected" : "")} title={online ? "Szerverkapcsolat él" : "Szerverkapcsolat ellenőrzése"} />
-          <button className="icon-button" onClick={() => { setTab("search"); setQuery(""); }} aria-label="Keresés"><Search size={20} /></button>
-        </div>
-      </header>
+        <div className="topbar-right"><button className="icon-button" onClick={() => { setTab("search"); setQuery(""); }} aria-label="Keresés"><Search size={20} /></button></div>
+      </header>}
 
       {tab === "home" && (
         <main className="home-view">
+          <div className="home-brandbar"><button className="brand" onClick={() => setTab("home")} aria-label="FilmTár főoldal">Film<span>Tár</span></button><button className="home-search" onClick={() => { setTab("search"); setQuery(""); }} aria-label="Keresés"><Search size={22}/></button></div>
           <section className="featured-hero hero-carousel" style={{ backgroundImage: "linear-gradient(0deg,#090a0e 0%,rgba(5,6,9,.25) 55%,rgba(5,6,9,.18) 100%),linear-gradient(90deg,rgba(5,6,9,.3),transparent 65%),url(" + (heroItem?.background || imageFor(heroItem)) + ")" }}>
             <div className="hero-copy">
               <span className="eyebrow"><span className="red-dot" /> KIEMELT TARTALOM</span>
@@ -773,7 +883,7 @@ function App() {
               <button type="button" className="provider-logo" key={provider.id}
                 aria-label={provider.name + " katalógus megnyitása"}
                 onClick={() => openStreamingCatalog(provider)}>
-                <img alt={provider.name} src={provider.logo} />
+                <img alt={provider.name} src={provider.logo} style={provider.white ? { filter: "brightness(0) invert(1)" } : undefined} />
               </button>
             ))}
           </div>
@@ -803,12 +913,21 @@ function App() {
 
       {tab === "streaming" && (
         <main className="content-view streaming-view">
-          <button className="secondary-button" onClick={() => setTab("home")}><ArrowLeft size={17}/> Vissza a főoldalra</button>
-          <div className="page-heading"><div><span className="eyebrow">STREAMING KATALÓGUS</span><h1>{streamingProvider?.name || "Streaming"}</h1><p className="muted">Magyar filmek és sorozatok a kiválasztott szolgáltatótól.</p></div></div>
-          {streamingBusy && <p className="muted status-line">A {streamingProvider?.name || "szolgáltató"} katalógusának betöltése…</p>}
+          <div className="streaming-catalog-header">
+            <button className="streaming-back" onClick={() => setTab("home")} aria-label="Vissza"><ArrowLeft size={22}/></button>
+            {streamingProvider && <img className="streaming-catalog-logo" src={streamingProvider.logo} alt={streamingProvider.name} style={streamingProvider.white ? { filter: "brightness(0) invert(1)" } : undefined}/>}
+          </div>
+          <div className="category-pills provider-filters">
+            <button className={streamingFilter === "all" ? "active" : ""} onClick={() => setStreamingFilter("all")}>Összes</button>
+            <button className={streamingFilter === "movies" ? "active" : ""} onClick={() => setStreamingFilter("movies")}>Filmek</button>
+            <button className={streamingFilter === "series" ? "active" : ""} onClick={() => setStreamingFilter("series")}>Sorozatok</button>
+          </div>
+          {streamingBusy && <p className="muted status-line">A magyar {streamingProvider?.name || "szolgáltató"} katalógus betöltése…</p>}
           {streamingError && <p className="muted status-line">{streamingError}</p>}
-          <Shelf title="Filmek" items={streamingMovies} onOpen={openItem} icon={Film}/>
-          <Shelf title="Sorozatok" items={streamingSeries} onOpen={openItem} icon={Clapperboard}/>
+          <div className="poster-grid provider-poster-grid">
+            {(streamingFilter === "series" ? streamingSeries : streamingFilter === "movies" ? streamingMovies : [...streamingMovies, ...streamingSeries]).map(entry => <Poster key={entry.id} item={entry} onOpen={openItem}/>)}
+          </div>
+          {!streamingBusy && !streamingError && !(streamingFilter === "series" ? streamingSeries : streamingFilter === "movies" ? streamingMovies : [...streamingMovies, ...streamingSeries]).length && <p className="muted status-line">Ebben a kategóriában nincs megjeleníthető magyar tartalom.</p>}
         </main>
       )}
 
@@ -852,7 +971,7 @@ function App() {
               <h1>{clean(meta?.name || item?.name)}</h1>
               <div className="genre-tags">{genreList(meta || item).map(genre => <span key={genre}>{genre}</span>)}</div>
               <div className="detail-actions nuvio-detail-actions">
-                <button className="primary-button detail-play-button" onClick={playBest} disabled={busy}><Play size={18} fill="currentColor"/> {episode ? `S${episode.season || 1} E${episode.episode || ""} folytatása` : episodes.length ? "S1 E1 folytatása" : "Lejátszás"}</button>
+                <button className="primary-button detail-play-button" onClick={playBest} disabled={busy || sourcesBusy}><Play size={18} fill="currentColor"/> {sourcesBusy ? "Forrás keresése..." : item?.type === "series" ? (episode ? savedPlayback && !savedPlayback.completed ? `S${episode.season || 1} E${episode.episode || 1} folytatása (${formatResumeTime(savedPlayback.positionMs)})` : `S${episode.season || 1} E${episode.episode || 1} lejátszása` : "S1 E1 lejátszása") : savedPlayback && !savedPlayback.completed && Number(savedPlayback.positionMs) > 0 ? `Folytatás (${formatResumeTime(savedPlayback.positionMs)})` : "Lejátszás"}</button>
                 <button className="detail-more-button" aria-label="További lehetőségek" onClick={showSources}>•••</button>
               </div>
             </div>
@@ -901,7 +1020,7 @@ function App() {
           <section className="detail-facts-table"><h2>{live?"Csatorna részletei":item?.type==="series"?"Sorozat részletei":"Film részletei"}</h2>
             {[["Állapot",meta?.status],["Megjelenési információk",meta?.releaseInfo || meta?.year],["Korhatár-besorolás",meta?.certification],["Származási ország",(meta?.country || meta?.countries || []).toString()],["Eredeti nyelv",meta?.language || meta?.originalLanguage]].filter(row=>row[1]).map(([label,value])=><div key={label}><strong>{label}</strong><span>{String(value)}</span></div>)}
           </section>
-          <section className="detail-extra-section"><h2>Hasonló tartalmak</h2><div className="similar-poster-rail">{(item?.type==="series"?popularSeries:catalogs.trendingMovies || []).filter(entry=>entry.id!==item?.id).slice(0,12).map(entry=><Poster key={entry.id} item={entry} onOpen={openItem}/>)}</div></section>
+          <section className="detail-extra-section"><h2>Hasonló tartalmak</h2><div className="similar-poster-rail">{similarItems.map(entry=><Poster key={entry.id} item={entry} onOpen={openItem}/>)}</div>{!similarItems.length && <p className="muted">Jelenleg nincs magyar ajánlólista ehhez a címhez.</p>}</section>
           {error && <p className="error-message">{error}</p>}{busy && <p className="muted status-line">Betöltés…</p>}
         </main>
       )}
