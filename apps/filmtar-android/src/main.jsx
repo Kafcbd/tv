@@ -403,7 +403,6 @@ function App() {
     if (!native) return;
     void safeNativeCall(StatusBar.setOverlaysWebView?.bind(StatusBar), { overlay: true });
     void safeNativeCall(StatusBar.setStyle?.bind(StatusBar), { style: StatusBarStyle.Light });
-    void safeNativeCall(StatusBar.setBackgroundColor?.bind(StatusBar), { color: "#00000000" });
   }, [native]);
 
   useEffect(() => {
