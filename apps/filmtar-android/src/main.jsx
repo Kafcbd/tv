@@ -284,6 +284,7 @@ function App() {
   const [online, setOnline] = useState(false);
   const [catalogs, setCatalogs] = useState({});
   const [streamingProvider, setStreamingProvider] = useState(null);
+  const [streamingFilter, setStreamingFilter] = useState("all");
   const [streamingMovies, setStreamingMovies] = useState([]);
   const [streamingSeries, setStreamingSeries] = useState([]);
   const [streamingBusy, setStreamingBusy] = useState(false);
@@ -429,6 +430,7 @@ function App() {
 
   const openStreamingCatalog = useCallback(async provider => {
     setStreamingProvider(provider);
+    setStreamingFilter("all");
     setStreamingMovies([]);
     setStreamingSeries([]);
     setStreamingError("");
@@ -738,22 +740,25 @@ function App() {
     if (!streams.length && !sourcesBusy) await loadStreams(item, episode);
     document.getElementById("source-list")?.scrollIntoView({ behavior: "smooth", block: "start" });
   };
+  const filteredStreamingMovies = useMemo(() => streamingFilter === "series" ? [] : streamingMovies, [streamingFilter, streamingMovies]);
+  const filteredStreamingSeries = useMemo(() => streamingFilter === "movies" ? [] : streamingSeries, [streamingFilter, streamingSeries]);
   const liveGroups = useMemo(() => LIVE_CATEGORIES.map(([id, name]) => ({
     id, name, items: liveChannels.filter(channel => channel.category === id)
   })), [liveChannels]);
 
   return (
     <div className="app-shell">
-      <header className="topbar">
+      {tab !== "home" && tab !== "detail" && <header className="topbar">
         <button className="brand" onClick={() => setTab("home")} aria-label="FilmTár főoldal">Film<span>Tár</span></button>
         <div className="topbar-right">
           <span className={"connection " + (online ? "connected" : "")} title={online ? "Szerverkapcsolat él" : "Szerverkapcsolat ellenőrzése"} />
           <button className="icon-button" onClick={() => { setTab("search"); setQuery(""); }} aria-label="Keresés"><Search size={20} /></button>
         </div>
-      </header>
+      </header>}
 
       {tab === "home" && (
         <main className="home-view">
+          <div className="home-brandbar"><button className="brand" onClick={() => setTab("home")} aria-label="FilmTár főoldal">Film<span>Tár</span></button><button className="home-search" onClick={() => { setTab("search"); setQuery(""); }} aria-label="Keresés"><Search size={22}/></button></div>
           <section className="featured-hero hero-carousel" style={{ backgroundImage: "linear-gradient(0deg,#090a0e 0%,rgba(5,6,9,.25) 55%,rgba(5,6,9,.18) 100%),linear-gradient(90deg,rgba(5,6,9,.3),transparent 65%),url(" + (heroItem?.background || imageFor(heroItem)) + ")" }}>
             <div className="hero-copy">
               <span className="eyebrow"><span className="red-dot" /> KIEMELT TARTALOM</span>
@@ -805,10 +810,12 @@ function App() {
         <main className="content-view streaming-view">
           <button className="secondary-button" onClick={() => setTab("home")}><ArrowLeft size={17}/> Vissza a főoldalra</button>
           <div className="page-heading"><div><span className="eyebrow">STREAMING KATALÓGUS</span><h1>{streamingProvider?.name || "Streaming"}</h1><p className="muted">Magyar filmek és sorozatok a kiválasztott szolgáltatótól.</p></div></div>
+          <div className="category-pills provider-filters"><button className={streamingFilter === "all" ? "active" : ""} onClick={() => setStreamingFilter("all")}>Összes</button><button className={streamingFilter === "movies" ? "active" : ""} onClick={() => setStreamingFilter("movies")}>Filmek</button><button className={streamingFilter === "series" ? "active" : ""} onClick={() => setStreamingFilter("series")}>Sorozatok</button></div>
           {streamingBusy && <p className="muted status-line">A {streamingProvider?.name || "szolgáltató"} katalógusának betöltése…</p>}
           {streamingError && <p className="muted status-line">{streamingError}</p>}
-          <Shelf title="Filmek" items={streamingMovies} onOpen={openItem} icon={Film}/>
-          <Shelf title="Sorozatok" items={streamingSeries} onOpen={openItem} icon={Clapperboard}/>
+          {filteredStreamingMovies.length > 0 && <Shelf title="Filmek" items={filteredStreamingMovies} onOpen={openItem} icon={Film}/>}
+          {filteredStreamingSeries.length > 0 && <Shelf title="Sorozatok" items={filteredStreamingSeries} onOpen={openItem} icon={Clapperboard}/>}
+          {!streamingBusy && !streamingError && !filteredStreamingMovies.length && !filteredStreamingSeries.length && <p className="muted status-line">Ebben a kategóriában nincs megjeleníthető magyar tartalom.</p>}
         </main>
       )}
 
@@ -852,7 +859,7 @@ function App() {
               <h1>{clean(meta?.name || item?.name)}</h1>
               <div className="genre-tags">{genreList(meta || item).map(genre => <span key={genre}>{genre}</span>)}</div>
               <div className="detail-actions nuvio-detail-actions">
-                <button className="primary-button detail-play-button" onClick={playBest} disabled={busy}><Play size={18} fill="currentColor"/> {episode ? `S${episode.season || 1} E${episode.episode || ""} folytatása` : episodes.length ? "S1 E1 folytatása" : "Lejátszás"}</button>
+                <button className="primary-button detail-play-button" onClick={playBest} disabled={busy || sourcesBusy}><Play size={18} fill="currentColor"/> {sourcesBusy ? "Forrás keresése..." : episode ? `S${episode.season || 1} E${episode.episode || ""} folytatása` : episodes.length ? `S${episodes.find(video => Number(video.season) === 1 && Number(video.episode) === 1)?.episode || 1} E1 lejátszása` : "Lejátszás"}</button>
                 <button className="detail-more-button" aria-label="További lehetőségek" onClick={showSources}>•••</button>
               </div>
             </div>
@@ -937,12 +944,12 @@ function App() {
       )}
 
       {tab !== "player" && (
-        <nav className="bottom-nav">
+        <div className="bottom-nav-wrapper"><nav className="bottom-nav">
           <button className={tab === "home" ? "selected" : ""} onClick={() => setTab("home")}><Home size={21} /><span>Főoldal</span></button>
           <button className={tab === "search" ? "selected" : ""} onClick={() => { setTab("search"); setQuery(""); }}><Search size={21} /><span>Keresés</span></button>
           <button className={tab === "live" ? "selected" : ""} onClick={() => { setTab("live"); setQuery(""); }}><Tv size={21} /><span>Élő TV</span></button>
           <button className={tab === "settings" ? "selected" : ""} onClick={() => setTab("settings")}><SettingsIcon size={21} /><span>Beállítások</span></button>
-        </nav>
+        </nav></div>
       )}
     </div>
   );
