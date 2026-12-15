@@ -1001,7 +1001,17 @@ async function getSeriesEpisodes(imdbId) {
     }
   }
 
-  // 2. Fetch Cinemeta metadata if we have an IMDb ID
+  // Prefer TMDB's Hungarian hu-HU season and episode data for IMDb-backed series.
+  // Cinemeta is only a fallback when TMDB has no localized episode list.
+  if (cleanId.startsWith('tt')) {
+    const localizedTmdb = await fetchTmdbSeriesEpisodes(cleanId);
+    if (localizedTmdb && localizedTmdb.seasons && Object.keys(localizedTmdb.seasons).length > 0) {
+      seriesEpisodesCache.set(cleanId, localizedTmdb);
+      return localizedTmdb;
+    }
+  }
+
+  // 2. Fetch Cinemeta metadata only when TMDB has no usable episode data.
   if (cleanId.startsWith('tt')) {
     try {
       const cinemetaUrl = `https://v3-cinemeta.strem.io/meta/series/${cleanId}.json`;
