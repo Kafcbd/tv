@@ -237,6 +237,8 @@ function Badge({ children, tone = "neutral" }) {
 function App() {
   const [tab, setTab] = useState("home");
   const [heroIndex, setHeroIndex] = useState(0);
+  const [descriptionExpanded, setDescriptionExpanded] = useState(false);
+  const [favorites, setFavorites] = useState(() => { try { const value = JSON.parse(localStorage.getItem("filmtar-favorites") || "[]"); return Array.isArray(value) ? value.filter(id => typeof id === "string") : []; } catch { return []; } });
   const [continueWatching, setContinueWatching] = useState(readContinueWatching);
   const [online, setOnline] = useState(false);
   const [catalogs, setCatalogs] = useState({});
@@ -275,7 +277,7 @@ function App() {
   const heroItems = useMemo(() => (catalogs.trendingMovies || []).filter(entry => entry?.background || entry?.poster).slice(0,7), [catalogs.trendingMovies]);
   const heroItem = heroItems[heroIndex] || catalogs.trendingMovies?.[0] || null;
   useEffect(() => { if(heroItems.length<2)return undefined; const timer=setInterval(()=>setHeroIndex(index=>(index+1)%heroItems.length),7000); return ()=>clearInterval(timer); }, [heroItems.length]);
-  const popularSeries = useMemo(() => { const seen=new Set(); return (catalogs.popularSeries || []).filter(entry => { const id=entry?.id || entry?.name; if(!id || seen.has(id)) return false; seen.add(id); const genres=(entry.genres || []).map(genre=>typeof genre==="string"?genre:genre?.name||"").join(" ").toLowerCase(); return !/animation|children|family|rajzfilm|gyerek/.test(genres); }); }, [catalogs.popularSeries]);
+  const popularSeries = useMemo(() => { const seen=new Set(); const excluded=/magyar népmesék|mézga|frakk|kukori|kotkoda|pom-pom|dr\. bubó|süsü|nagy ho-ho-horgász|ho-ho-horgász/i; return (catalogs.popularSeries || []).filter(entry => { const id=entry?.id || entry?.name; if(!id || seen.has(id) || excluded.test(String(entry?.name || ""))) return false; seen.add(id); const genres=(entry.genres || []).map(genre=>typeof genre==="string"?genre:genre?.name||"").join(" ").toLowerCase(); return !/animation|children|family|rajzfilm|gyerek/.test(genres); }); }, [catalogs.popularSeries]);
   const visibleSources = useMemo(() => streams.filter(stream => {
     if (sourceFilter === "all") return true;
     return providerFor(stream, live) === sourceFilter;
@@ -669,12 +671,12 @@ function App() {
           </section>
           {continueWatching.length > 0 && <section className="continue-shelf"><div className="shelf-heading"><h2>Nézés folytatása</h2></div><div className="continue-rail">{continueWatching.map(entry=><button className="continue-card" key={entry.id} onClick={()=>{resumePositionRef.current=entry.positionMs||0;openItem(entry.item);}}><img src={imageFor(entry.item)} onError={event=>{event.currentTarget.src=FALLBACK_POSTER;}}/><span className="continue-left">{entry.remaining} perc van hátra</span><span className="continue-progress"><i style={{width:entry.progress+"%"}} /></span><strong>{clean(entry.item?.name)}</strong></button>)}</div></section>}
           <div className="provider-rail" aria-label="Streaming szolgáltatók">
-            <img alt="Netflix" src="https://cdn.simpleicons.org/netflix/E50914" />
-            <img alt="HBO Max" src="https://cdn.simpleicons.org/hbo/FFFFFF" />
-            <img alt="Disney+" src="https://cdn.simpleicons.org/disneyplus/FFFFFF" />
-            <img alt="Prime Video" src="https://cdn.simpleicons.org/primevideo/00A8E0" />
-            <img alt="SkyShowtime" src="https://cdn.simpleicons.org/skyshowtime/FFFFFF" />
-            <img alt="Apple TV+" src="https://cdn.simpleicons.org/appletv/FFFFFF" />
+            <img alt="Netflix" src="/streaming-logos/netflix.svg" />
+            <img alt="HBO Max" src="/streaming-logos/hbomax.svg" />
+            <img alt="Disney+" src="/streaming-logos/disneyplus.svg" />
+            <img alt="Prime Video" src="/streaming-logos/primevideo.svg" />
+            <img alt="SkyShowtime" src="/streaming-logos/skyshowtime.svg" />
+            <img alt="Apple TV+" src="/streaming-logos/appletv.svg" />
           </div>
           <div className="home-shelves">
             <Shelf title="Felkapott filmek" items={catalogs.trendingMovies} onOpen={openItem} icon={Film} />
@@ -726,79 +728,71 @@ function App() {
 
       {tab === "detail" && (
         <main className="detail-view">
-          <section className="detail-hero" style={{ backgroundImage: "linear-gradient(0deg,#090a0e 0%,rgba(9,10,14,.82) 20%,rgba(9,10,14,.04) 100%),url(" + imageFor(meta || item) + ")" }}>
-            <button className="back-button" onClick={() => setTab(live ? "live" : "home")}><ArrowLeft size={18} /> Vissza</button>
-            <div className="detail-hero-copy">
-              <span className="eyebrow">{live ? <><span className="red-dot" /> ÉLŐ TELEVÍZIÓ</> : "FILMTÁR ADATLAP"}</span>
+          <div className="detail-stickybar">
+            <button onClick={() => setTab(live ? "live" : "home")} aria-label="Vissza"><ArrowLeft size={22}/></button>
+            <strong>{clean(meta?.name || item?.name)}</strong>
+            <button aria-label="Kedvencekhez adás" onClick={() => {
+              const id=String(item?.id || meta?.id || "");
+              if(!id)return;
+              setFavorites(previous=>{const next=previous.includes(id)?previous.filter(value=>value!==id):[...previous,id];try{localStorage.setItem("filmtar-favorites",JSON.stringify(next));}catch{}return next;});
+            }}><span className={favorites.includes(String(item?.id || meta?.id || ""))?"favorite-active":""}>＋</span></button>
+          </div>
+          <section className="detail-hero nuvio-detail-hero" style={{ backgroundImage: "linear-gradient(0deg,#000 0%,rgba(0,0,0,.76) 18%,rgba(0,0,0,.06) 76%),url(" + imageFor(meta || item) + ")" }}>
+            <div className="detail-hero-copy nuvio-detail-copy">
               <h1>{clean(meta?.name || item?.name)}</h1>
-              <div className="detail-facts">
-                {yearFor(meta || item) && <span><CalendarDays size={14} /> {yearFor(meta || item)}</span>}
-                {meta?.imdbRating && <span className="rating"><span>★</span> {meta.imdbRating}</span>}
-                {meta?.runtime && <span><Clock3 size={14} /> {meta.runtime} perc</span>}
-                {live && <Badge tone="live">ÉLŐ</Badge>}
-              </div>
               <div className="genre-tags">{genreList(meta || item).map(genre => <span key={genre}>{genre}</span>)}</div>
-              <p className="detail-description">{clean(meta?.description || item?.description)}</p>
-              <div className="detail-actions">
-                <button className="primary-button" onClick={playBest} disabled={busy}><Play size={17} fill="currentColor" /> Lejátszás · Legjobb forrás</button>
-                <button className="secondary-button" onClick={showSources}><ListVideo size={17} /> Források</button>
-                <button className="secondary-button" onClick={openExternal}><ExternalLink size={17} /> Külső lejátszó</button>
+              <div className="detail-actions nuvio-detail-actions">
+                <button className="primary-button detail-play-button" onClick={playBest} disabled={busy}><Play size={18} fill="currentColor"/> {episode ? `S${episode.season || 1} E${episode.episode || ""} folytatása` : episodes.length ? "S1 E1 folytatása" : "Lejátszás"}</button>
+                <button className="detail-more-button" aria-label="További lehetőségek" onClick={showSources}>•••</button>
               </div>
             </div>
           </section>
-
-          {!live && episodes.length > 0 && (
-            <section className="episode-section">
-              <div className="section-title"><h2>Évadok és epizódok</h2><ChevronDown size={18} /></div>
-              <select value={season} onChange={event => setSeason(Number(event.target.value))}>
-                {[...new Set(episodes.map(video => Number(video.season) || 1))].sort((a, b) => a - b).map(number => <option value={number} key={number}>{number}. évad</option>)}
-              </select>
-              <div className="episode-list">
-                {episodes.filter(video => (Number(video.season) || 1) === season).map((video, index) => (
-                  <button className={"episode-row " + (episode?.id === video.id ? "selected" : "")} key={video.id || index} onClick={() => chooseEpisode(video)}>
-                    <span className="episode-number">{video.episode || index + 1}</span>
-                    <span className="episode-copy"><strong>{clean(video.title || video.name || "Epizód " + (index + 1))}</strong><small>{clean(video.overview || video.description || "")}</small></span>
-                    <Play size={18} />
-                  </button>
-                ))}
-              </div>
-            </section>
-          )}
-
+          <section className="detail-meta-block">
+            <div className="detail-facts nuvio-facts">
+              <strong>{meta?.releaseInfo || meta?.year || yearFor(meta || item) || "—"}</strong>
+              {meta?.certification && <Badge>{meta.certification}</Badge>}
+              {meta?.imdbRating && <span className="rating"><b>IMDb</b> {meta.imdbRating}</span>}
+            </div>
+            {(meta?.director || meta?.directors?.length) && <p className="detail-director"><span>Rendező:</span> {(meta.directors || [meta.director]).filter(Boolean).join(", ")}</p>}
+            <p className={"detail-description nuvio-description " + (descriptionExpanded ? "expanded" : "")}>{clean(meta?.description || item?.description)}</p>
+            {(meta?.description || item?.description || "").length > 180 && <button className="description-toggle" onClick={()=>setDescriptionExpanded(value=>!value)}>{descriptionExpanded?"Kevesebb":"Több"} <ChevronDown size={16}/></button>}
+            {(() => { const networks=Array.isArray(meta?.networks)?meta.networks:(meta?.network?[meta.network]:[]); return networks.length>0 ? <section className="detail-networks"><h2>Csatornák</h2><div>{networks.map((network,index)=><span key={network.id || network.name || index}>{network.logo_path ? <img src={"https://image.tmdb.org/t/p/w185"+network.logo_path} alt={network.name || "Csatorna"}/> : network.name}</span>)}</div></section> : null; })()}
+          </section>
+          {Array.isArray(meta?.trailers) && meta.trailers.length>0 && <section className="detail-extra-section"><h2>Előzetesek</h2><div className="trailer-rail">{meta.trailers.slice(0,6).map((trailer,index)=><a key={trailer.source || trailer.url || index} href={trailer.url || trailer.source} target="_blank" rel="noreferrer"><img src={trailer.thumbnail || imageFor(meta || item)} alt={trailer.title || "Előzetes"}/><strong>{trailer.title || "Előzetes"}</strong></a>)}</div></section>}
+          {!live && episodes.length>0 && (() => {
+            const seasonNumbers=[...new Set(episodes.map(video=>Number(video.season)||1))].sort((a,b)=>a===0?1:b===0?-1:a-b);
+            const activeSeason=seasonNumbers.includes(season)?season:(seasonNumbers.includes(1)?1:(seasonNumbers.find(value=>value>0)||seasonNumbers[0]));
+            const seasonMeta=Array.isArray(meta?.seasons)?meta.seasons.find(value=>Number(value.season_number ?? value.season)===activeSeason):null;
+            return <section className="detail-extra-section detail-episodes">
+              <div className="detail-section-heading"><h2>Évadok</h2></div>
+              <div className="season-rail">{seasonNumbers.map(number=><button key={number} className={activeSeason===number?"active":""} onClick={()=>setSeason(number)}><img src={seasonMeta?.poster_path && number===activeSeason ? "https://image.tmdb.org/t/p/w342"+seasonMeta.poster_path : imageFor(meta || item)} alt=""/><strong>{number===0?"Különkiadás":number+". évad"}</strong></button>)}</div>
+              <div className="episode-card-rail">{episodes.filter(video=>(Number(video.season)||1)===activeSeason).map((video,index)=><button className={"episode-image-card "+(episode?.id===video.id?"selected":"")} key={video.id || index} onClick={()=>chooseEpisode(video)}>
+                <img src={video.thumbnail || video.poster || imageFor(meta || item)} alt=""/>
+                <span className="episode-image-shade"/>
+                <span className="episode-image-copy"><small>S{video.season || 1} E{video.episode || index+1}</small><strong>{clean(video.title || video.name || "Epizód "+(index+1))}</strong><em>{clean(video.overview || video.description || "")}</em><small>{video.runtime ? video.runtime+" perc · " : ""}{video.imdbRating ? "IMDb "+video.imdbRating : ""}</small></span>
+              </button>)}</div>
+            </section>;
+          })()}
           <section className="source-section" id="source-list">
-            <div className="section-title"><div><span className="eyebrow">LEJÁTSZÁSI LEHETŐSÉGEK</span><h2>{live ? "Elérhető élő források" : "Elérhető források"}</h2></div><span className="source-count">{streams.length} forrás</span></div>
+            <div className="section-title"><div><span className="eyebrow">LEJÁTSZÁSI LEHETŐSÉGEK</span><h2>{live ? "Elérhető élő források" : "Magyar források"}</h2></div><span className="source-count">{streams.length}</span></div>
             {live && <div className="provider-filters">
               <button className={sourceFilter === "all" ? "active" : ""} onClick={() => setSourceFilter("all")}>Összes forrás</button>
               <button className={sourceFilter === "mediaklikk" ? "active" : ""} onClick={() => setSourceFilter("mediaklikk")}>MédiaKlikk</button>
               <button className={sourceFilter === "onlinestream" ? "active" : ""} onClick={() => setSourceFilter("onlinestream")}>OnlineStream</button>
             </div>}
-            {!streams.length && <div className="empty-sources"><p>{sourcesBusy ? "Források keresése…" : live ? "A csatorna forrásai még nincsenek lekérve." : "Válassz epizódot, vagy indítsd el a forráskeresést."}</p>{!sourcesBusy && <button className="secondary-button" onClick={() => loadStreams(item, episode)} disabled={busy}><Search size={16} /> Források keresése</button>}</div>}
-            <div className="source-list">
-              {visibleSources.map((stream, index) => {
-                const provider = providerFor(stream, live);
-                const audio = audioBadgeLabel(stream, live);
-                return (
-                  <article className="source-card" key={stream.url || index}>
-                    <div className="source-main">
-                      <div className="source-title-row"><strong>{clean(stream.sourceName || stream.source || stream.name || "Magyar forrás")}</strong><Badge tone="quality">{sourceQuality(stream)}</Badge></div>
-                      <p>{clean(stream.name || stream.title || provider)}</p>
-                      <div className="source-badges">
-                        <Badge tone="audio"><Volume2 size={12} /> {audio}</Badge>
-                        {hasSubtitle(stream) && <Badge tone="subtitle"><Subtitles size={12} /> Felirat</Badge>}
-                        {provider === "mediaklikk" && <Badge tone="provider">MédiaKlikk</Badge>}
-                        {provider === "onlinestream" && <Badge tone="provider">OnlineStream</Badge>}
-                        {hasWarning(stream) && <Badge tone="warning"><AlertTriangle size={12} /> Figyelmeztetés</Badge>}
-                      </div>
-                      {hasWarning(stream) && <p className="warning-copy">{clean(stream.warning || stream.matchDetails?.warningText || stream.warnings?.join(" · ") || "A forrás egyezése vagy elérhetősége ellenőrizendő.")}</p>}
-                    </div>
-                    <button className="source-play" onClick={() => startPlayback(stream, streams)} aria-label="Forrás lejátszása"><Play size={18} fill="currentColor" /></button>
-                  </article>
-                );
-              })}
-            </div>
+            {!streams.length && <div className="empty-sources"><p>{sourcesBusy ? "Források keresése…" : live ? "A csatorna forrásai még nincsenek lekérve." : "Válassz epizódot, vagy indítsd el a forráskeresést."}</p>{!sourcesBusy && <button className="secondary-button" onClick={() => loadStreams(item, episode)} disabled={busy}><Search size={16}/> Források keresése</button>}</div>}
+            <div className="source-list">{visibleSources.map((stream,index)=>{const provider=providerFor(stream,live);const audio=audioBadgeLabel(stream,live);return <article className="source-card" key={stream.url || index}>
+              <div className="source-main"><div className="source-title-row"><strong>{clean(stream.sourceName || stream.source || stream.name || "Magyar forrás")}</strong><Badge tone="quality">{sourceQuality(stream)}</Badge></div>
+                <p>{clean(stream.name || stream.title || provider)}</p><div className="source-badges"><Badge tone="audio"><Volume2 size={12}/>{audio}</Badge>{hasSubtitle(stream)&&<Badge tone="subtitle"><Subtitles size={12}/> Felirat</Badge>}{provider==="mediaklikk"&&<Badge tone="provider">MédiaKlikk</Badge>}{provider==="onlinestream"&&<Badge tone="provider">OnlineStream</Badge>}{hasWarning(stream)&&<Badge tone="warning"><AlertTriangle size={12}/> Figyelmeztetés</Badge>}</div>
+                {hasWarning(stream)&&<p className="warning-copy">{clean(stream.warning || stream.matchDetails?.warningText || stream.warnings?.join(" · ") || "A forrás egyezése vagy elérhetősége ellenőrizendő.")}</p>}</div>
+              <button className="source-play" onClick={()=>startPlayback(stream,streams)} aria-label="Forrás lejátszása"><Play size={18} fill="currentColor"/></button>
+            </article>;})}</div>
           </section>
-          {error && <p className="error-message">{error}</p>}
-          {busy && <p className="muted status-line">Betöltés…</p>}
+          <section className="detail-facts-table"><h2>{live?"Csatorna részletei":item?.type==="series"?"Sorozat részletei":"Film részletei"}</h2>
+            {[["Állapot",meta?.status],["Megjelenési információk",meta?.releaseInfo || meta?.year],["Korhatár-besorolás",meta?.certification],["Származási ország",(meta?.country || meta?.countries || []).toString()],["Eredeti nyelv",meta?.language || meta?.originalLanguage]].filter(row=>row[1]).map(([label,value])=><div key={label}><strong>{label}</strong><span>{String(value)}</span></div>)}
+          </section>
+          <section className="detail-extra-section"><h2>Hasonló tartalmak</h2><div className="similar-poster-rail">{(item?.type==="series"?popularSeries:catalogs.trendingMovies || []).filter(entry=>entry.id!==item?.id).slice(0,12).map(entry=><Poster key={entry.id} item={entry} onOpen={openItem}/>)}</div></section>
+          {error && <p className="error-message">{error}</p>}{busy && <p className="muted status-line">Betöltés…</p>}
         </main>
       )}
 
