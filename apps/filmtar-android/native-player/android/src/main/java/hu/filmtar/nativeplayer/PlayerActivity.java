@@ -113,11 +113,15 @@ public class PlayerActivity extends Activity {
         root.addView(view,new FrameLayout.LayoutParams(-1,-1));
         gestureLayer=new FrameLayout(this); gestureLayer.setBackgroundColor(Color.TRANSPARENT); gestureLayer.setClickable(true); gestureLayer.setFocusable(false); root.addView(gestureLayer,new FrameLayout.LayoutParams(-1,-1));
         top=new LinearLayout(this); top.setGravity(Gravity.RIGHT|Gravity.CENTER_VERTICAL); top.setPadding(dp(16),dp(12),dp(20),dp(8));
-        ImageButton lockButton=iconButton(R.drawable.ic_lock,v->toggleLock(),40);lockButton.setBackground(round(0x4D000000,dp(20)));top.addView(lockButton);ImageButton backButton=iconButton(R.drawable.ic_back,v->finish(),40);backButton.setBackground(round(0x4D000000,dp(20)));top.addView(backButton);
+        top.addView(iconButton(R.drawable.ic_aspect,v->cycleResize(),40));
+        top.addView(iconButton(R.drawable.ic_lock,v->toggleLock(),40));
+        top.addView(iconButton(R.drawable.ic_back,v->finish(),40));
         root.addView(top,new FrameLayout.LayoutParams(-1,dp(64),Gravity.TOP));
         centerControls=new FrameLayout(this);
         LinearLayout center=new LinearLayout(this); center.setGravity(Gravity.CENTER); center.setGravity(Gravity.CENTER_VERTICAL);
-        center.addView(iconButton(R.drawable.ic_replay,v->seekBy(-10000),52)); center.addView(iconButton(R.drawable.ic_play,v->{if(player!=null){if(player.isPlaying())player.pause();else player.play();updatePlayIcon();}revealControls();},72)); center.addView(iconButton(R.drawable.ic_forward,v->seekBy(10000),52));
+        center.addView(seekControl(R.drawable.ic_replay,v->seekBy(-10000),52));
+        center.addView(iconButton(R.drawable.ic_play,v->{if(player!=null){if(player.isPlaying())player.pause();else player.play();updatePlayIcon();}revealControls();},72));
+        center.addView(seekControl(R.drawable.ic_forward,v->seekBy(10000),52));
         centerControls.addView(center,new FrameLayout.LayoutParams(-2,-2,Gravity.CENTER));
         root.addView(centerControls,new FrameLayout.LayoutParams(-1,-1));
         infoBlock=new LinearLayout(this); infoBlock.setOrientation(LinearLayout.VERTICAL); infoBlock.setPadding(dp(20),dp(10),dp(20),dp(10));
@@ -137,7 +141,8 @@ public class PlayerActivity extends Activity {
         for(Object[] item:items){String key=(String)item[1];actions.addView(iconButton((int)item[0],v->{switch(key){case "next":nextEpisode();break;case "subs":showTracks();break;case "audio":showAudioTracks();break;case "sources":showSources();break;}},44));}
         if(!type.equals("movie"))actions.addView(iconButton(R.drawable.ic_library,v->showEpisodes(),44));
         actions.addView(iconButton(R.drawable.ic_more,v->toggleMore(),44));
-        clock=text("00:00 / 00:00",12); clock.setTypeface(null,1); LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(-2,-2); cp.leftMargin=dp(8); actions.addView(clock,cp);
+        View actionSpacer=new View(this);actions.addView(actionSpacer,new LinearLayout.LayoutParams(0,1,1));
+        clock=text("00:00 / 00:00",12);clock.setTypeface(null,1);clock.setGravity(Gravity.RIGHT|Gravity.CENTER_VERTICAL);LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(-2,-2);cp.leftMargin=dp(8);actions.addView(clock,cp);
         bottom.addView(actions); root.addView(bottom,new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM));
         seekBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onProgressChanged(SeekBar s,int p,boolean u){if(u&&player!=null&&player.getDuration()>0)clock.setText(format(player.getDuration()*p/1000)+" / "+format(player.getDuration()));}public void onStartTrackingTouch(SeekBar s){seeking=true;}public void onStopTrackingTouch(SeekBar s){if(player!=null&&player.getDuration()>0)player.seekTo(player.getDuration()*s.getProgress()/1000);seeking=false;}});
         loading=new FrameLayout(this); loading.setBackgroundColor(Color.BLACK);
@@ -158,7 +163,14 @@ public class PlayerActivity extends Activity {
 
     private void loadImage(ImageView target,String url){if(url==null||!url.startsWith("http"))return;io.execute(()->{try{java.net.HttpURLConnection c=(java.net.HttpURLConnection)new java.net.URL(url).openConnection();c.setConnectTimeout(5000);c.setReadTimeout(7000);android.graphics.Bitmap bm=android.graphics.BitmapFactory.decodeStream(c.getInputStream());ui.post(()->{if(bm!=null)target.setImageBitmap(bm);});}catch(Exception ignored){}});}
     private void enterImmersive(){getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);WindowInsetsControllerCompat c=new WindowInsetsControllerCompat(getWindow(),getWindow().getDecorView());c.hide(WindowInsetsCompat.Type.statusBars()|WindowInsetsCompat.Type.navigationBars());c.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);}
-    private ImageButton iconButton(int icon,View.OnClickListener action,int size){ImageButton b=new ImageButton(this);b.setImageResource(icon);b.setScaleType(ImageView.ScaleType.CENTER_INSIDE);b.setColorFilter(Color.WHITE);b.setBackground(round(0x00000000,dp(size/2)));b.setContentDescription(getResources().getResourceEntryName(icon));b.setPadding(dp(9),dp(9),dp(9),dp(9));b.setMinimumWidth(dp(size));b.setMinimumHeight(dp(size));b.setOnClickListener(v->{revealControls();action.onClick(v);});return b;}
+    private ImageButton iconButton(int icon,View.OnClickListener action,int size){ImageButton b=new ImageButton(this);b.setImageResource(icon);b.setScaleType(ImageView.ScaleType.CENTER_INSIDE);b.setColorFilter(Color.WHITE);b.setBackgroundColor(Color.TRANSPARENT);b.setElevation(dp(3));b.setContentDescription(getResources().getResourceEntryName(icon));b.setPadding(dp(9),dp(9),dp(9),dp(9));b.setMinimumWidth(dp(size));b.setMinimumHeight(dp(size));b.setOnClickListener(v->{revealControls();action.onClick(v);});return b;}
+    private View seekControl(int icon,View.OnClickListener action,int size){
+        FrameLayout wrap=new FrameLayout(this);wrap.setMinimumWidth(dp(size));wrap.setMinimumHeight(dp(size));
+        ImageButton button=iconButton(icon,action,size);FrameLayout.LayoutParams bp=new FrameLayout.LayoutParams(-1,-1,Gravity.CENTER);wrap.addView(button,bp);
+        TextView ten=text("10",10);ten.setTypeface(null,1);ten.setGravity(Gravity.CENTER);ten.setShadowLayer(dp(3),0,dp(1),Color.BLACK);
+        FrameLayout.LayoutParams tp=new FrameLayout.LayoutParams(dp(22),dp(16),Gravity.CENTER);tp.topMargin=dp(5);wrap.addView(ten,tp);
+        return wrap;
+    }
     private android.graphics.drawable.GradientDrawable round(int color,int radius){android.graphics.drawable.GradientDrawable d=new android.graphics.drawable.GradientDrawable();d.setColor(color);d.setCornerRadius(radius);return d;}
     private TextView pill(String label,boolean active){TextView t=text(label,13);t.setGravity(Gravity.CENTER);t.setPadding(dp(12),dp(9),dp(12),dp(9));t.setBackground(round(active?Color.WHITE:0xFF292A30,dp(30)));t.setTextColor(active?Color.BLACK:Color.WHITE);return t;}
     private void seekBy(long delta){if(player!=null&&!player.isCurrentMediaItemLive())player.seekTo(Math.max(0,player.getCurrentPosition()+delta));}
@@ -347,8 +359,12 @@ public class PlayerActivity extends Activity {
         ArrayAdapter<String> adapter=new ArrayAdapter<>(this,android.R.layout.simple_spinner_item,languageOptions);
         adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
         picker.setAdapter(adapter); picker.setSelection(Math.max(0,languageOptions.indexOf(selectedSubtitleLanguage)));
-        picker.setBackground(round(0xFF292A30,dp(14)));
-        LinearLayout.LayoutParams sp=new LinearLayout.LayoutParams(-1,dp(48));sp.topMargin=dp(14);sp.bottomMargin=dp(12);panel.addView(picker,sp);
+        picker.setBackground(round(0xFF292A30,dp(14)));picker.setPadding(dp(12),0,dp(42),0);
+        FrameLayout pickerWrap=new FrameLayout(this);pickerWrap.addView(picker,new FrameLayout.LayoutParams(-1,dp(48)));
+        TextView dropdownArrow=text("⌄",24);dropdownArrow.setGravity(Gravity.CENTER);dropdownArrow.setTextColor(Color.WHITE);
+        FrameLayout.LayoutParams arrowParams=new FrameLayout.LayoutParams(dp(44),dp(48),Gravity.RIGHT|Gravity.CENTER_VERTICAL);pickerWrap.addView(dropdownArrow,arrowParams);
+        dropdownArrow.setOnClickListener(v->picker.performClick());
+        LinearLayout.LayoutParams sp=new LinearLayout.LayoutParams(-1,dp(48));sp.topMargin=dp(14);sp.bottomMargin=dp(12);panel.addView(pickerWrap,sp);
         ScrollView scroll=new ScrollView(this); LinearLayout rows=new LinearLayout(this);rows.setOrientation(LinearLayout.VERTICAL);
         scroll.addView(rows);panel.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
         Runnable render=()->{
@@ -359,10 +375,13 @@ public class PlayerActivity extends Activity {
                 JSONObject sub=subtitles.optJSONObject(i);if(sub==null)continue;
                 if(!wanted.equals(languageName(sub.optString("lang",sub.optString("language","")))))continue;
                 found=true;final int index=i;
-                String label=sub.optString("label","");
-                if(label.trim().isEmpty())label=sub.optString("release",sub.optString("filename",sub.optString("name",sub.optString("uploader","Feliratfájl"))));
-                String source=sub.optString("source",sub.optString("uploader","OpenSubtitles"));
-                TextView choice=pill(label+" · "+source,selectedSubtitleIndex==index);choice.setGravity(Gravity.CENTER_VERTICAL);choice.setMaxLines(3);
+                String label=sub.optString("release",sub.optString("filename",sub.optString("name",sub.optString("title",sub.optString("label","")))));
+                if(label.trim().isEmpty()){
+                    String raw=sub.optString("url",sub.optString("uri",""));
+                    try{label=Uri.parse(raw).getLastPathSegment();}catch(Exception ignored){}
+                }
+                if(label==null||label.trim().isEmpty())label="Felirat "+(index+1);
+                TextView choice=pill(label,selectedSubtitleIndex==index);choice.setGravity(Gravity.CENTER_VERTICAL);choice.setMaxLines(3);
                 LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(-1,-2);cp.bottomMargin=dp(8);rows.addView(choice,cp);
                 choice.setOnClickListener(v->selectSubtitle(index));
             }
