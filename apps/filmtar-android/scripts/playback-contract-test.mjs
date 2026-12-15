@@ -70,7 +70,7 @@ assert.doesNotMatch(player, /iconButton\(["']/);
 assert.match(player, /setRequestProperty\("User-Agent","FilmTar\/1\.0"\)/);
 assert.match(player, /fetchEpisodesFallback/);
 assert.match(player, /api\+"\/meta\/series\//);\nassert.match(player, /Spinner languagePicker/);\nassert.match(player, /Nincs \(Kikapcsolva\)/);\nassert.match(player, /languageName\(String raw\)/);\nassert.match(player, /Math.min\(group.length,mediaGroup.length\)/);
-assert.match(player, /if\(type\.equals\("movie"\)\)return/);\nassert.match(player, /seasonValues\.sort/);
+assert.match(player, /if\(type\.equals\("movie"\)\)return/);\nassert.match(player, /Collections\.sort\(seasonValues/);
 assert.match(player, /persistProgress/);
 assert.match(bridge, /getLastPlayback/);
 assert.match(bridge, /resumePositionMs/);
