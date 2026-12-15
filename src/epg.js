@@ -195,6 +195,7 @@ async function fetchChannelSchedule(portId) {
         .map(p => ({
           title: String(p.title || '').trim(),
           episodeTitle: p.episode_title ? String(p.episode_title).trim() : '',
+          category: String(p.category || p.genre || p.program_type || '').trim(),
           shortDesc: p.short_description ? String(p.short_description).trim() : '',
           startMs: Date.parse(p.start_datetime),
           endMs: Date.parse(p.end_datetime),

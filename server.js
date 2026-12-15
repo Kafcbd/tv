@@ -1220,7 +1220,7 @@ app.get('/epg.json', async (req, res) => {
               channelId: channel.channelId,
               name: channel.name,
               category: channel.category,
-              logo: `/tv-logos/${channel.channelId}.png`,
+              logo: rewriteStaticAssetUrl(`${getHostUrl(req)}/tv-logos/${channel.channelId}.png`, getCdnPublicBaseUrl()),
               description: channel.description || '',
               programs: (programs || []).map(program => ({
                 title: program.title,
