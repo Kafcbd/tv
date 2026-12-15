@@ -45,7 +45,7 @@ public class PlayerActivity extends Activity {
     private FrameLayout root;
     private LinearLayout top, bottom, panel, controlsRow, infoBlock;
     private FrameLayout aspectHud, speedOverlay, infoOverlay;
-    private TextView aspectHudText;
+    private TextView aspectHudText, collapseButton;
     private int aspectIndex = 0;
     private float activeSpeed = 1.0f;
     private FrameLayout loading, centerControls, gestureLayer;
@@ -141,7 +141,7 @@ public class PlayerActivity extends Activity {
         LinearLayout actions=new LinearLayout(this); actions.setGravity(Gravity.CENTER_VERTICAL); controlsRow=actions;
         Object[][] items={{R.drawable.ic_next,"next"},{R.drawable.ic_subtitles,"subs"},{R.drawable.ic_audio,"audio"},{R.drawable.ic_cloud,"sources"},{R.drawable.ic_library,"episodes"},{R.drawable.ic_speed,"speed"},{R.drawable.ic_aspect,"aspect"},{R.drawable.ic_info,"info"}};
         for(Object[] item:items){String key=(String)item[1];if(key.equals("episodes")&&type.equals("movie"))continue;actions.addView(iconButton((int)item[0],v->{switch(key){case "next":nextEpisode();break;case "subs":showTracks();break;case "audio":showAudioTracks();break;case "sources":showSources();break;case "episodes":showEpisodes();break;case "speed":speed();break;case "aspect":cycleResize();break;case "info":showStreamInfo();break;}},44));}
-        actions.addView(iconButton(R.drawable.ic_more,v->toggleMore(),40));
+        collapseButton=text("‹",28);collapseButton.setGravity(Gravity.CENTER);collapseButton.setOnClickListener(v->toggleMore());actions.addView(collapseButton,new LinearLayout.LayoutParams(dp(40),dp(44)));
         View actionSpacer=new View(this);actions.addView(actionSpacer,new LinearLayout.LayoutParams(0,1,1));
         clock=text("00:00 / 00:00",12);clock.setTypeface(null,1);clock.setGravity(Gravity.RIGHT|Gravity.CENTER_VERTICAL);LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(-2,-2);cp.leftMargin=dp(8);actions.addView(clock,cp);
         bottom.addView(actions); root.addView(bottom,new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM));
@@ -299,7 +299,7 @@ public class PlayerActivity extends Activity {
                 URL url=new URL(api+"/stream/"+route+"/"+Uri.encode(id)+".json"); HttpURLConnection c=(HttpURLConnection)url.openConnection();
                 c.setConnectTimeout(15000); c.setReadTimeout(20000); c.setRequestProperty("Accept","application/json");
                 JSONObject result=new JSONObject(read(c.getInputStream())); JSONArray found=result.optJSONArray("streams"); if(found==null) found=new JSONArray();
-                JSONArray finalFound=found; ui.post(() -> { title=newTitle; type=route; sources=finalFound; sourceIndex=0; currentEpisodeId=id; if(infoBlock!=null&&infoBlock.getChildCount()>2){((TextView)infoBlock.getChildAt(1)).setText(title);((TextView)infoBlock.getChildAt(2)).setText(seasonEpisode.isEmpty()?episodeTitle:seasonEpisode+"  "+episodeTitle);} if(route.equals("series")){subtitles=new JSONArray();subtitleOriginals=new JSONArray();selectedSubtitleIndex=-1;fetchSubtitles();} if(sources.length()>0) playSource(0); else status("Nincs elérhető forrás."); });
+                JSONArray finalFound=found; ui.post(() -> { title=newTitle; type=route; sources=finalFound; sourceIndex=0; currentEpisodeId=id; if(infoBlock!=null&&infoBlock.getChildCount()>1){((TextView)infoBlock.getChildAt(0)).setText(title);((TextView)infoBlock.getChildAt(1)).setText(seasonEpisode.isEmpty()?releaseYear():seasonEpisode+(episodeTitle.isEmpty()?"":" • "+episodeTitle));} if(route.equals("series")){subtitles=new JSONArray();subtitleOriginals=new JSONArray();selectedSubtitleIndex=-1;fetchSubtitles();} if(sources.length()>0) playSource(0); else status("Nincs elérhető forrás."); });
             } catch(Exception e) { ui.post(() -> status("Forráslekérés sikertelen: "+e.getMessage())); }
         });
     }
@@ -456,7 +456,7 @@ public class PlayerActivity extends Activity {
         }catch(Exception e){status("A hangsávlista nem érhető el.");}
     }
 
-    private void toggleMore(){if(extraActions!=null){controlsRow.removeView(extraActions);extraActions=null;expanded=false;return;}expanded=true;extraActions=new LinearLayout(this);extraActions.setGravity(Gravity.CENTER_VERTICAL);extraActions.addView(iconButton(R.drawable.ic_external,v->external(),40));controlsRow.addView(extraActions,Math.max(0,controlsRow.getChildCount()-1));}
+    private void toggleMore(){if(extraActions!=null){controlsRow.removeView(extraActions);extraActions=null;expanded=false;if(collapseButton!=null)collapseButton.setText("‹");return;}expanded=true;if(collapseButton!=null)collapseButton.setText("›");extraActions=new LinearLayout(this);extraActions.setGravity(Gravity.CENTER_VERTICAL);extraActions.addView(iconButton(R.drawable.ic_external,v->external(),40));controlsRow.addView(extraActions,Math.max(0,controlsRow.getChildCount()-1));}
 
 
     private String formatBitrate(int value){if(value<=0)return "Ismeretlen";return value>=1000000?String.format(Locale.ROOT,"%.1f Mbps",value/1000000f):Math.round(value/1000f)+" kbps";}
