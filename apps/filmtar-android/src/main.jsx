@@ -13,6 +13,39 @@ import {
 import "./style.css";
 
 const API_BASE = "https://tv-kafcbd.vercel.app";
+const TMDB_API_KEY = "ffe7ef8916c61835264d2df68276ddc2";
+
+async function loadHungarianTmdbEpisodes(imdbId) {
+  if (!imdbId || !/^tt\d+$/.test(imdbId)) return [];
+  const findUrl = "https://api.themoviedb.org/3/find/" + encodeURIComponent(imdbId) +
+    "?api_key=" + TMDB_API_KEY + "&external_source=imdb_id&language=hu-HU";
+  const findResponse = await fetch(findUrl);
+  if (!findResponse.ok) return [];
+  const findData = await findResponse.json();
+  const tvId = findData.tv_results?.[0]?.id;
+  if (!tvId) return [];
+  const detailResponse = await fetch("https://api.themoviedb.org/3/tv/" + tvId + "?api_key=" + TMDB_API_KEY + "&language=hu-HU");
+  if (!detailResponse.ok) return [];
+  const detail = await detailResponse.json();
+  const seasons = (detail.seasons || []).filter(season => Number(season.episode_count) > 0);
+  const loaded = await Promise.all(seasons.map(async season => {
+    try {
+      const response = await fetch("https://api.themoviedb.org/3/tv/" + tvId + "/season/" + season.season_number + "?api_key=" + TMDB_API_KEY + "&language=hu-HU");
+      if (!response.ok) return [];
+      const data = await response.json();
+      return (data.episodes || []).map(video => ({
+        id: imdbId + ":" + season.season_number + ":" + video.episode_number,
+        title: video.name || video.episode_number + ". rész",
+        name: video.name || video.episode_number + ". rész",
+        season: Number(video.season_number ?? season.season_number) || 0,
+        episode: Number(video.episode_number) || 1,
+        overview: video.overview || "",
+        thumbnail: video.still_path ? "https://image.tmdb.org/t/p/w780" + video.still_path : ""
+      }));
+    } catch { return []; }
+  }));
+  return loaded.flat();
+}
 const LIVE_CATEGORIES = [
   ["hu-live-orszagos", "Országos"],
   ["hu-live-film", "Film és sorozat"],
@@ -415,8 +448,11 @@ function App() {
       if (type === "series") {
         const imdbId = String(details.imdb_id || details.imdbId || selectedItem.imdb_id || selectedItem.id || "").match(/tt\d+/)?.[0] || selectedItem.id;
         try {
-          const episodeData = await api("/api/episodes?id=" + encodeURIComponent(imdbId));
-          if (episodeData?.seasons && typeof episodeData.seasons === "object") {
+          const tmdbEpisodes = await loadHungarianTmdbEpisodes(imdbId);
+          if (tmdbEpisodes.length) videos = tmdbEpisodes;
+          else {
+            const episodeData = await api("/api/episodes?id=" + encodeURIComponent(imdbId));
+            if (episodeData?.seasons && typeof episodeData.seasons === "object") {
             const localized = Object.entries(episodeData.seasons).flatMap(([seasonNumber, seasonEpisodes]) =>
               (Array.isArray(seasonEpisodes) ? seasonEpisodes : []).map(video => ({
                 id: video.id || imdbId + ":" + seasonNumber + ":" + video.episode,
@@ -428,7 +464,8 @@ function App() {
                 thumbnail: video.thumbnail || video.poster || ""
               }))
             );
-            if (localized.length) videos = localized;
+              if (localized.length) videos = localized;
+            }
           }
         } catch (episodeError) {
           console.warn("Magyar TMDB epizódadatok nem érhetők el:", episodeError);
