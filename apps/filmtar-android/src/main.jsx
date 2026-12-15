@@ -411,9 +411,32 @@ function App() {
       const result = await api("/meta/" + type + "/" + encodeURIComponent(selectedItem.id) + ".json");
       const details = result.meta || selectedItem;
       setMeta(details);
-      const videos = details.videos || [];
+      let videos = details.videos || [];
+      if (type === "series") {
+        const imdbId = String(details.imdb_id || details.imdbId || selectedItem.imdb_id || selectedItem.id || "").match(/tt\\d+/)?.[0] || selectedItem.id;
+        try {
+          const episodeData = await api("/api/episodes?id=" + encodeURIComponent(imdbId));
+          if (episodeData?.seasons && typeof episodeData.seasons === "object") {
+            const localized = Object.entries(episodeData.seasons).flatMap(([seasonNumber, seasonEpisodes]) =>
+              (Array.isArray(seasonEpisodes) ? seasonEpisodes : []).map(video => ({
+                id: video.id || imdbId + ":" + seasonNumber + ":" + video.episode,
+                title: video.name || video.title || "Epizód " + video.episode,
+                name: video.name || video.title || "Epizód " + video.episode,
+                season: Number(video.season ?? seasonNumber) || 1,
+                episode: Number(video.episode) || 1,
+                overview: video.overview || video.description || "",
+                thumbnail: video.thumbnail || video.poster || ""
+              }))
+            );
+            if (localized.length) videos = localized;
+          }
+        } catch (episodeError) {
+          console.warn("Magyar TMDB epizódadatok nem érhetők el:", episodeError);
+        }
+      }
       setEpisodes(videos);
-      if (videos.length) setSeason(Math.min(...videos.map(video => Number(video.season) || 1)));
+      const realSeasons = videos.map(video => Number(video.season) || 1).filter(number => number > 0);
+      if (realSeasons.length) setSeason(realSeasons.includes(1) ? 1 : Math.min(...realSeasons));
     } catch (failure) {
       setError("Az adatlap részleteit nem sikerült betölteni: " + failure.message);
     } finally {
