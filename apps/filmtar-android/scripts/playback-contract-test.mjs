@@ -69,7 +69,7 @@ assert.doesNotMatch(player, /TrackSelectionDialogBuilder/);
 assert.doesNotMatch(player, /iconButton\(["']/);
 assert.match(player, /setRequestProperty\("User-Agent","FilmTar\/1\.0"\)/);
 assert.match(player, /fetchEpisodesFallback/);
-assert.match(player, /api\+"\/meta\/series\//);
+assert.match(player, /api \+ "\/api\/episodes\?id="/);
 assert.match(player, /Spinner languagePicker/);
 assert.match(player, /Nincs \(Kikapcsolva\)/);
 assert.match(player, /languageName\(String raw\)/);
