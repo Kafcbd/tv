@@ -856,6 +856,9 @@ async function fetchCatalogItems(catalogId, type, { search = '', skip = 0, hostU
 
         if (shelfMatches.length > 0) {
           items = shelfMatches;
+        } else if (streamingSpec) {
+          // Never escape the provider's Hungarian availability filter via global TMDB search.
+          items = [];
         } else {
           try {
             const searchType = isSeries ? 'tv' : 'movie';
