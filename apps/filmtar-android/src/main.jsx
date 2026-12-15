@@ -413,7 +413,7 @@ function App() {
       setMeta(details);
       let videos = details.videos || [];
       if (type === "series") {
-        const imdbId = String(details.imdb_id || details.imdbId || selectedItem.imdb_id || selectedItem.id || "").match(/tt\\d+/)?.[0] || selectedItem.id;
+        const imdbId = String(details.imdb_id || details.imdbId || selectedItem.imdb_id || selectedItem.id || "").match(/tt\d+/)?.[0] || selectedItem.id;
         try {
           const episodeData = await api("/api/episodes?id=" + encodeURIComponent(imdbId));
           if (episodeData?.seasons && typeof episodeData.seasons === "object") {
