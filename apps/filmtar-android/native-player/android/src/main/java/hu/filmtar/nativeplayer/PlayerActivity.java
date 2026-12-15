@@ -44,6 +44,10 @@ public class PlayerActivity extends Activity {
     private PlayerView view;
     private FrameLayout root;
     private LinearLayout top, bottom, panel, controlsRow, infoBlock;
+    private FrameLayout aspectHud, speedOverlay, infoOverlay;
+    private TextView aspectHudText;
+    private int aspectIndex = 0;
+    private float activeSpeed = 1.0f;
     private FrameLayout loading, centerControls, gestureLayer;
     private TextView seekFeedback, gestureHudLabel;
     private FrameLayout gestureHud;
@@ -113,7 +117,6 @@ public class PlayerActivity extends Activity {
         root.addView(view,new FrameLayout.LayoutParams(-1,-1));
         gestureLayer=new FrameLayout(this); gestureLayer.setBackgroundColor(Color.TRANSPARENT); gestureLayer.setClickable(true); gestureLayer.setFocusable(false); root.addView(gestureLayer,new FrameLayout.LayoutParams(-1,-1));
         top=new LinearLayout(this); top.setGravity(Gravity.RIGHT|Gravity.CENTER_VERTICAL); top.setPadding(dp(16),dp(12),dp(20),dp(8));
-        top.addView(iconButton(R.drawable.ic_aspect,v->cycleResize(),40));
         top.addView(iconButton(R.drawable.ic_lock,v->toggleLock(),40));
         top.addView(iconButton(R.drawable.ic_back,v->finish(),40));
         root.addView(top,new FrameLayout.LayoutParams(-1,dp(64),Gravity.TOP));
@@ -124,12 +127,11 @@ public class PlayerActivity extends Activity {
         center.addView(seekControl(R.drawable.ic_forward,v->seekBy(10000),52));
         centerControls.addView(center,new FrameLayout.LayoutParams(-2,-2,Gravity.CENTER));
         root.addView(centerControls,new FrameLayout.LayoutParams(-1,-1));
-        infoBlock=new LinearLayout(this); infoBlock.setOrientation(LinearLayout.VERTICAL); infoBlock.setPadding(dp(20),dp(10),dp(20),dp(10));
-        infoBlock.setBackgroundColor(0x66000000); TextView now=text("Most ezt nézed",16); now.setTypeface(null,1); infoBlock.addView(now);
+        infoBlock=new LinearLayout(this); infoBlock.setOrientation(LinearLayout.VERTICAL); infoBlock.setPadding(0,0,0,0);
         TextView name=text(title,22); name.setTypeface(null,1); infoBlock.addView(name);
-        TextView ep=text(seasonEpisode.isEmpty()?episodeTitle:seasonEpisode+"  "+episodeTitle,15); infoBlock.addView(ep);
-        TextView desc=text(overview,13); infoBlock.addView(desc);
-        FrameLayout.LayoutParams ip=new FrameLayout.LayoutParams(dp(380),-2,Gravity.LEFT|Gravity.CENTER_VERTICAL); ip.leftMargin=dp(18); root.addView(infoBlock,ip); infoBlock.setVisibility(View.GONE);
+        String subtitleLine=seasonEpisode.isEmpty()?releaseYear():seasonEpisode+(episodeTitle.isEmpty()?"":" • "+episodeTitle);
+        TextView ep=text(subtitleLine,15); ep.setTextColor(0xFFCCCCCC); infoBlock.addView(ep);
+        FrameLayout.LayoutParams ip=new FrameLayout.LayoutParams(-1,-2,Gravity.LEFT|Gravity.BOTTOM); ip.leftMargin=dp(18); ip.rightMargin=dp(18); ip.bottomMargin=dp(82); root.addView(infoBlock,ip); infoBlock.setVisibility(View.VISIBLE);
         bottom=new LinearLayout(this); bottom.setOrientation(LinearLayout.VERTICAL); bottom.setPadding(dp(18),dp(4),dp(18),dp(10)); bottom.setBackgroundColor(0x55000000);
         LinearLayout timeline=new LinearLayout(this); timeline.setGravity(Gravity.CENTER_VERTICAL);
         seekBar=new SeekBar(this); seekBar.setMax(1000); seekBar.setProgressTintList(android.content.res.ColorStateList.valueOf(0xFFE53945)); seekBar.setThumbTintList(android.content.res.ColorStateList.valueOf(Color.WHITE)); seekBar.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(0x88FFFFFF));
@@ -137,10 +139,9 @@ public class PlayerActivity extends Activity {
         liveBadge=text("● ÉLŐ",14); liveBadge.setTextColor(0xFFFF3545); liveBadge.setTypeface(null,1); timeline.addView(liveBadge); liveBadge.setVisibility(type.equals("tv")?View.VISIBLE:View.GONE);seekBar.setVisibility(type.equals("tv")?View.GONE:View.VISIBLE);
         bottom.addView(timeline);
         LinearLayout actions=new LinearLayout(this); actions.setGravity(Gravity.CENTER_VERTICAL); controlsRow=actions;
-        Object[][] items={{R.drawable.ic_next,"next"},{R.drawable.ic_subtitles,"subs"},{R.drawable.ic_audio,"audio"},{R.drawable.ic_cloud,"sources"}};
-        for(Object[] item:items){String key=(String)item[1];actions.addView(iconButton((int)item[0],v->{switch(key){case "next":nextEpisode();break;case "subs":showTracks();break;case "audio":showAudioTracks();break;case "sources":showSources();break;}},44));}
-        if(!type.equals("movie"))actions.addView(iconButton(R.drawable.ic_library,v->showEpisodes(),44));
-        actions.addView(iconButton(R.drawable.ic_more,v->toggleMore(),44));
+        Object[][] items={{R.drawable.ic_next,"next"},{R.drawable.ic_subtitles,"subs"},{R.drawable.ic_audio,"audio"},{R.drawable.ic_cloud,"sources"},{R.drawable.ic_library,"episodes"},{R.drawable.ic_speed,"speed"},{R.drawable.ic_aspect,"aspect"},{R.drawable.ic_info,"info"}};
+        for(Object[] item:items){String key=(String)item[1];if(key.equals("episodes")&&type.equals("movie"))continue;actions.addView(iconButton((int)item[0],v->{switch(key){case "next":nextEpisode();break;case "subs":showTracks();break;case "audio":showAudioTracks();break;case "sources":showSources();break;case "episodes":showEpisodes();break;case "speed":speed();break;case "aspect":cycleResize();break;case "info":showStreamInfo();break;}},44));}
+        actions.addView(iconButton(R.drawable.ic_more,v->toggleMore(),40));
         View actionSpacer=new View(this);actions.addView(actionSpacer,new LinearLayout.LayoutParams(0,1,1));
         clock=text("00:00 / 00:00",12);clock.setTypeface(null,1);clock.setGravity(Gravity.RIGHT|Gravity.CENTER_VERTICAL);LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(-2,-2);cp.leftMargin=dp(8);actions.addView(clock,cp);
         bottom.addView(actions); root.addView(bottom,new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM));
@@ -455,9 +456,26 @@ public class PlayerActivity extends Activity {
         }catch(Exception e){status("A hangsávlista nem érhető el.");}
     }
 
-    private void toggleMore(){if(extraActions!=null){controlsRow.removeView(extraActions);extraActions=null;expanded=false;return;}expanded=true;extraActions=new LinearLayout(this);extraActions.setGravity(Gravity.CENTER_VERTICAL);extraActions.addView(iconButton(R.drawable.ic_speed,v->speed(),40));extraActions.addView(iconButton(R.drawable.ic_aspect,v->cycleResize(),40));extraActions.addView(iconButton(R.drawable.ic_external,v->external(),40));extraActions.addView(iconButton(R.drawable.ic_info,v->{infoBlock.setVisibility(View.VISIBLE);revealControls();},40));controlsRow.addView(extraActions,Math.max(0,controlsRow.getChildCount()-1));}
+    private void toggleMore(){if(extraActions!=null){controlsRow.removeView(extraActions);extraActions=null;expanded=false;return;}expanded=true;extraActions=new LinearLayout(this);extraActions.setGravity(Gravity.CENTER_VERTICAL);extraActions.addView(iconButton(R.drawable.ic_external,v->external(),40));controlsRow.addView(extraActions,Math.max(0,controlsRow.getChildCount()-1));}
 
 
+    private String formatBitrate(int value){if(value<=0)return "Ismeretlen";return value>=1000000?String.format(Locale.ROOT,"%.1f Mbps",value/1000000f):Math.round(value/1000f)+" kbps";}
+    private void showStreamInfo(){
+        if(infoOverlay!=null){root.removeView(infoOverlay);infoOverlay=null;return;}
+        infoOverlay=new FrameLayout(this);infoOverlay.setBackgroundColor(0xAA08090D);infoOverlay.setClickable(true);infoOverlay.setOnClickListener(v->{root.removeView(infoOverlay);infoOverlay=null;});
+        LinearLayout card=new LinearLayout(this);card.setOrientation(LinearLayout.VERTICAL);card.setPadding(dp(22),dp(18),dp(22),dp(18));card.setBackground(round(0xD916171D,dp(18)));card.setOnClickListener(v->{});
+        ScrollView scroll=new ScrollView(this);scroll.addView(card);
+        TextView sourceHead=text("FORRÁS",13);sourceHead.setTextColor(0xFFAAAAAA);sourceHead.setTypeface(null,1);card.addView(sourceHead);
+        LinearLayout sourceRow=new LinearLayout(this);sourceRow.setGravity(Gravity.CENTER_VERTICAL);sourceRow.addView(pill("HU",true));LinearLayout sourceCopy=new LinearLayout(this);sourceCopy.setOrientation(LinearLayout.VERTICAL);sourceCopy.setPadding(dp(12),0,0,0);TextView provider=text("FilmTár HU",18);provider.setTypeface(null,1);sourceCopy.addView(provider);String sourceName=current.optString("sourceName",current.optString("source","Magyar stream"));sourceCopy.addView(text(sourceName,14));sourceRow.addView(sourceCopy);card.addView(sourceRow);
+        String quality=current.optString("quality",current.optString("resolution",""));String audio=current.optString("audio",current.optString("audioLanguage",""));card.addView(text(title+(quality.isEmpty()?"":" · "+quality)+(audio.isEmpty()?"":" · "+audio),13));
+        addInfoSection(card,"Lejátszómotor");card.addView(text("ExoPlayer",17));
+        Format vf=null,af=null;if(player!=null)for(Tracks.Group group:player.getCurrentTracks().getGroups()){if(group==null)continue;TrackGroup tg=group.getMediaTrackGroup();if(tg==null)continue;for(int i=0;i<Math.min(group.length,tg.length);i++)try{Format f=tg.getFormat(i);if(f!=null&&group.isTrackSelected(i)){if(group.getType()==C.TRACK_TYPE_VIDEO)vf=f;else if(group.getType()==C.TRACK_TYPE_AUDIO)af=f;}}catch(Exception ignored){}}
+        addInfoSection(card,"VIDEÓ");card.addView(text("Kódek     "+codecName(vf),15));int w=vf==null?0:vf.width,h=vf==null?0:vf.height;card.addView(text("Felbontás     "+(w>0&&h>0?w+" × "+h+" ("+h+"p)":"Ismeretlen"),15));card.addView(text("Képkockasebesség (FPS)     "+(vf!=null&&vf.frameRate>0?String.format(Locale.ROOT,"%.2f",vf.frameRate):"Ismeretlen"),15));card.addView(text("Bitráta     "+formatBitrate(vf==null?-1:vf.averageBitrate),15));
+        addInfoSection(card,"HANG");card.addView(text("Kódek     "+codecName(af),15));int ch=af==null?0:af.channelCount;card.addView(text("Csatornák     "+(ch>=6?"5.1":ch==2?"Stereo":ch==1?"Mono":"Ismeretlen"),15));int rate=af==null?0:af.sampleRate;card.addView(text("Mintavételi frekvencia     "+(rate>0?(rate/1000)+" kHz":"Ismeretlen"),15));card.addView(text("Nyelv     "+(af==null?"Ismeretlen":languageName(af.language)),15));
+        FrameLayout.LayoutParams cp=new FrameLayout.LayoutParams((int)(getResources().getDisplayMetrics().widthPixels*.43),-1,Gravity.LEFT);cp.setMargins(dp(10),dp(10),0,dp(10));infoOverlay.addView(scroll,cp);root.addView(infoOverlay,new FrameLayout.LayoutParams(-1,-1));
+    }
+    private void addInfoSection(LinearLayout parent,String label){TextView heading=text(label,13);heading.setTextColor(0xFFAAAAAA);heading.setTypeface(null,1);LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.topMargin=dp(16);parent.addView(heading,p);}
+    private String codecName(Format f){if(f==null||f.sampleMimeType==null)return "Ismeretlen";String m=f.sampleMimeType.toLowerCase(Locale.ROOT);if(m.contains("avc"))return "AVC";if(m.contains("hevc")||m.contains("h265"))return "HEVC";if(m.contains("av01"))return "AV1";if(m.contains("mp4a"))return "AAC";if(m.contains("ac3"))return "AC3";if(m.contains("eac3"))return "E-AC3";return m.replace("video/","").replace("audio/","").toUpperCase(Locale.ROOT);}
     private void applySubtitleStyle() {
         if (view == null || view.getSubtitleView() == null) return;
         view.getSubtitleView().setFractionalTextSize(0.055f * subtitleScale);
@@ -519,12 +537,27 @@ public class PlayerActivity extends Activity {
     private void fetchSubtitles(){if(imdb.isEmpty()){status("Ehhez a tartalomhoz nincs IMDb-azonosító.");return;}io.execute(()->{try{String path=type.equals("series")?"series":"movie";if(type.equals("series")){Matcher m=Pattern.compile("S(\\d+)\\s*E(\\d+)",Pattern.CASE_INSENSITIVE).matcher(seasonEpisode);if(m.find())path+="/"+imdb+":"+m.group(1)+":"+m.group(2);else path+="/"+Uri.encode(imdb);}else path+="/"+Uri.encode(imdb);URL url=new URL("https://opensubtitles-v3.strem.io/subtitles/"+path+".json");HttpURLConnection c=(HttpURLConnection)url.openConnection();c.setConnectTimeout(12000);c.setReadTimeout(15000);c.setRequestProperty("User-Agent","FilmTar/1.0");c.setRequestProperty("Accept","application/json");JSONObject response=new JSONObject(read(c.getInputStream()));JSONArray found=response.optJSONArray("subtitles");if(found==null)found=new JSONArray();ArrayList<JSONObject> ordered=new ArrayList<>();for(int i=0;i<found.length();i++){JSONObject entry=found.optJSONObject(i);if(entry!=null&&entry.optString("url",entry.optString("uri","")).startsWith("http"))ordered.add(entry);}ordered.sort((a,b)->Integer.compare(languageRank(a),languageRank(b)));JSONArray result=new JSONArray();for(JSONObject entry:ordered)result.put(entry);ui.post(()->{if(result.length()>0){subtitleOriginals=result;subtitles=result;selectedSubtitleIndex=-1;for(int n=0;n<result.length();n++){JSONObject sub=result.optJSONObject(n);if(sub!=null&&languageName(sub.optString("lang",sub.optString("language",""))).equals("Magyar")){selectedSubtitleIndex=n;break;}}if(selectedSubtitleIndex<0)for(int n=0;n<result.length();n++){JSONObject sub=result.optJSONObject(n);if(sub!=null&&languageName(sub.optString("lang",sub.optString("language",""))).equals("Angol")){selectedSubtitleIndex=n;break;}}rebuildCurrentMedia();showTracks();status("Feliratok betöltve: "+result.length());}else status("Nem található külső felirat.");});}catch(Exception e){ui.post(()->status("A feliratlekérés sikertelen."));}});}
 
     private String read(InputStream in)throws Exception{BufferedReader r=new BufferedReader(new InputStreamReader(in,StandardCharsets.UTF_8));StringBuilder b=new StringBuilder();String l;while((l=r.readLine())!=null)b.append(l).append("\n");r.close();return b.toString();}
-    private void cycleResize(){resize=resize==AspectRatioFrameLayout.RESIZE_MODE_FIT?AspectRatioFrameLayout.RESIZE_MODE_FILL:resize==AspectRatioFrameLayout.RESIZE_MODE_FILL?AspectRatioFrameLayout.RESIZE_MODE_ZOOM:AspectRatioFrameLayout.RESIZE_MODE_FIT;view.setResizeMode(resize);status(resize==0?"Illesztés":resize==1?"Kitöltés":"Nagyítás");}
-    private void speed(){String[] names={"0,75×","1,0×","1,25×","1,5×","1,75×","2,0×"};float[] values={.75f,1f,1.25f,1.5f,1.75f,2f};new AlertDialog.Builder(this).setTitle("Sebesség").setItems(names,(d,w)->player.setPlaybackSpeed(values[w])).show();}
+    private String releaseYear(){String year=current.optString("year",current.optString("releaseYear",current.optString("releaseInfo","")));Matcher m=Pattern.compile("(19|20)\\d{2}").matcher(year);if(m.find())return m.group();return "";}
+    private final Runnable hideAspectHud=()->{if(aspectHud!=null)aspectHud.animate().alpha(0f).setDuration(250).withEndAction(()->{if(aspectHud!=null)aspectHud.setVisibility(View.GONE);}).start();};
+    private void cycleResize(){
+        String[] labels={"Illesztés","Nagyítás","Kitöltés","16:9","4:3","Eredeti"};aspectIndex=(aspectIndex+1)%labels.length;float ratio=0f;
+        switch(aspectIndex){case 0:resize=AspectRatioFrameLayout.RESIZE_MODE_FIT;break;case 1:resize=AspectRatioFrameLayout.RESIZE_MODE_ZOOM;break;case 2:resize=AspectRatioFrameLayout.RESIZE_MODE_FILL;break;case 3:resize=AspectRatioFrameLayout.RESIZE_MODE_FIT;ratio=16f/9f;break;case 4:resize=AspectRatioFrameLayout.RESIZE_MODE_FIT;ratio=4f/3f;break;default:resize=AspectRatioFrameLayout.RESIZE_MODE_FIT;ratio=0f;break;}
+        view.setResizeMode(resize);try{View child=view.getChildAt(0);if(child instanceof AspectRatioFrameLayout)((AspectRatioFrameLayout)child).setAspectRatio(ratio);}catch(Exception ignored){}
+        if(aspectHud==null){aspectHud=new FrameLayout(this);aspectHudText=text("",20);aspectHudText.setTypeface(null,1);aspectHudText.setGravity(Gravity.CENTER);aspectHud.addView(aspectHudText,new FrameLayout.LayoutParams(-1,-1));FrameLayout.LayoutParams p=new FrameLayout.LayoutParams(dp(280),dp(54),Gravity.TOP|Gravity.CENTER_HORIZONTAL);p.topMargin=dp(34);root.addView(aspectHud,p);}
+        ui.removeCallbacks(hideAspectHud);aspectHudText.setText(labels[aspectIndex]);aspectHud.setVisibility(View.VISIBLE);aspectHud.setAlpha(1f);ui.postDelayed(hideAspectHud,1500);
+    }
+    private void speed(){
+        if(speedOverlay!=null){root.removeView(speedOverlay);speedOverlay=null;return;}
+        speedOverlay=new FrameLayout(this);speedOverlay.setBackgroundColor(Color.TRANSPARENT);speedOverlay.setClickable(true);speedOverlay.setOnClickListener(v->{if(speedOverlay!=null){root.removeView(speedOverlay);speedOverlay=null;}});
+        LinearLayout capsule=new LinearLayout(this);capsule.setGravity(Gravity.CENTER);capsule.setPadding(dp(10),dp(8),dp(10),dp(8));capsule.setBackground(round(0xE615151C,dp(20)));capsule.setOnClickListener(v->{});
+        float[] values={.75f,1f,1.25f,1.5f,1.75f,2f};
+        for(float value:values){String label=String.format(Locale.ROOT,"%.2f",value).replace('.',',')+"×";TextView option=pill(label,Math.abs(activeSpeed-value)<.001f);LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-2,-2);p.leftMargin=dp(3);p.rightMargin=dp(3);capsule.addView(option,p);option.setOnClickListener(v->{activeSpeed=value;if(player!=null)player.setPlaybackSpeed(value);root.removeView(speedOverlay);speedOverlay=null;});}
+        FrameLayout.LayoutParams cp=new FrameLayout.LayoutParams(-2,-2,Gravity.BOTTOM|Gravity.LEFT);cp.leftMargin=dp(18);cp.bottomMargin=dp(76);speedOverlay.addView(capsule,cp);root.addView(speedOverlay,new FrameLayout.LayoutParams(-1,-1));
+    }
     private void toggleLock(){locked=!locked;top.setVisibility(locked?View.GONE:View.VISIBLE);bottom.setVisibility(locked?View.GONE:View.VISIBLE);centerControls.setVisibility(locked?View.GONE:View.VISIBLE);if(locked)ui.removeCallbacks(hideControls);else revealControls();}
     private void revealControls(){if(top==null||bottom==null||locked)return;top.setVisibility(View.VISIBLE);bottom.setVisibility(View.VISIBLE);centerControls.setVisibility(View.VISIBLE);ui.removeCallbacks(hideControls);ui.postDelayed(hideControls,5000);}
 
-    private void hideControlsNow(){ui.removeCallbacks(hideControls);top.setVisibility(View.GONE);bottom.setVisibility(View.GONE);centerControls.setVisibility(View.GONE);infoBlock.setVisibility(View.GONE);}
+    private void hideControlsNow(){ui.removeCallbacks(hideControls);top.setVisibility(View.GONE);bottom.setVisibility(View.GONE);centerControls.setVisibility(View.GONE);infoBlock.setVisibility(View.GONE);if(aspectHud!=null)aspectHud.setVisibility(View.GONE);}
     private void showSeekFeedback(long delta){if(seekFeedback==null){seekFeedback=text("",24);seekFeedback.setTypeface(null,1);seekFeedback.setGravity(Gravity.CENTER);seekFeedback.setBackground(round(0x99000000,dp(40)));FrameLayout.LayoutParams p=new FrameLayout.LayoutParams(dp(150),dp(70),Gravity.CENTER);root.addView(seekFeedback,p);}seekFeedback.setText((delta<0?"−10 mp":"＋10 mp"));seekFeedback.setAlpha(1f);seekFeedback.setScaleX(.85f);seekFeedback.setScaleY(.85f);seekFeedback.animate().scaleX(1f).scaleY(1f).alpha(0f).setDuration(650).start();}
     private void adjustBrightness(float dy,MotionEvent first){WindowManager.LayoutParams p=getWindow().getAttributes();float base=p.screenBrightness<0?.5f:p.screenBrightness;p.screenBrightness=Math.max(.05f,Math.min(1f,base-dy/gestureLayer.getHeight()));getWindow().setAttributes(p);showGestureHud("Fényerő",p.screenBrightness,true);}
     private void adjustVolume(float dy,MotionEvent first){AudioManager a=(AudioManager)getSystemService(Context.AUDIO_SERVICE);if(a==null)return;int max=Math.max(1,a.getStreamMaxVolume(AudioManager.STREAM_MUSIC));int value=Math.max(0,Math.min(max,a.getStreamVolume(AudioManager.STREAM_MUSIC)-Math.round(dy/gestureLayer.getHeight()*max)));a.setStreamVolume(AudioManager.STREAM_MUSIC,value,0);showGestureHud("Hangerő",value/(float)max,false);}
