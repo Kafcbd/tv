@@ -44,7 +44,7 @@ assert.match(player, /Stream indítása/);
 assert.match(player, /Most ezt nézed/);
 assert.match(player, /toggleMore/);
 assert.match(player, /Lejátszás folyamatban/);
-assert.match(player, /subtitleOffsetMs-=500/);
+assert.match(player, /subtitleOffsetMs\\s*-=\\s*500/);
 assert.match(player, /subtitleOffsetMs\+=500/);
 assert.match(player, /shiftSubtitleTimes/);
 assert.match(player, /setFractionalTextSize/);
