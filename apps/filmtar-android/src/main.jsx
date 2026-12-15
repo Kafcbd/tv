@@ -416,6 +416,7 @@ function App() {
         const resumeItem={id:saved.id,name:saved.name,poster:saved.poster,background:saved.background,description:saved.description,type:saved.type,imdb_id:saved.imdb_id};
         const entry={id:saved.id,item:resumeItem,positionMs:Number(saved.positionMs)||0,durationMs:Number(saved.durationMs)||0,progress:Number(saved.progress)||0,remaining:Number(saved.remaining)||0,seasonEpisode:saved.seasonEpisode||"",episodeTitle:saved.episodeTitle||"",completed:Boolean(saved.completed)};
         setContinueWatching(previous=>{const next=[entry,...previous.filter(value=>value.id!==entry.id)].slice(0,12);try{localStorage.setItem("filmtar-continue-watching",JSON.stringify(next));}catch{}return next;});
+        if(String(item?.id||"")===String(saved.id)||String(item?.imdb_id||"")===String(saved.id))setSavedPlayback(entry);
       }).catch(()=>{});
     };
     const restoreWebScreen = () => {
@@ -530,16 +531,7 @@ function App() {
     setTab("detail");
     setBusy(true);
     const requestId = ++detailLoadRef.current;
-    const streamType = isLiveItem(selectedItem) ? "tv" : (selectedItem.type || "movie");
-    if (streamType !== "series") {
-      setSourcesBusy(true);
-      api("/stream/" + streamType + "/" + encodeURIComponent(selectedItem.id) + ".json")
-        .then(result => { if (detailLoadRef.current === requestId) setStreams(sortedSources(result.streams || [], streamType)); })
-        .catch(failure => { if (detailLoadRef.current === requestId) setError("A forráslekérés sikertelen: " + failure.message); })
-        .finally(() => { if (detailLoadRef.current === requestId) setSourcesBusy(false); });
-    } else {
-      setSourcesBusy(false);
-    }
+    setSourcesBusy(false);
     try {
       const type = isLiveItem(selectedItem) ? "tv" : (selectedItem.type || "movie");
       const result = await api("/meta/" + type + "/" + encodeURIComponent(selectedItem.id) + ".json");
