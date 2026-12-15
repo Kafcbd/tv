@@ -108,7 +108,7 @@ assert.match(player, /0xE615151C/);
 assert.match(player, /showStreamInfo/);
 assert.match(player, /Képkockasebesség \\(FPS\\)/);
 assert.match(player, /Mintavételi frekvencia/);
-assert.doesNotMatch(player, /top\\.addView\\(iconButton\\(R\\.drawable\\.ic_aspect/);
+assert.ok(!player.includes('top.addView(iconButton(R.drawable.ic_aspect'));
 assert.match(player, /nextEpisode\(\)/);
 assert.match(player, /showSources\(\)/);
 assert.match(manifest, /usesCleartextTraffic="true"/);
