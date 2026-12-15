@@ -54,6 +54,14 @@ const LIVE_CATEGORIES = [
   ["hu-live-gyerek", "Gyerek"],
   ["hu-live-helyi", "Helyi TV"]
 ];
+const STREAMING_PROVIDERS = [
+  { id: "hu-stream-netflix", name: "Netflix", logo: "/streaming-logos/netflix.svg" },
+  { id: "hu-stream-max", name: "Max", logo: "/streaming-logos/hbomax.svg" },
+  { id: "hu-stream-disney", name: "Disney+", logo: "/streaming-logos/disneyplus.svg" },
+  { id: "hu-stream-prime", name: "Prime Video", logo: "/streaming-logos/primevideo.svg" },
+  { id: "hu-stream-skyshowtime", name: "SkyShowtime", logo: "/streaming-logos/skyshowtime.svg" },
+  { id: "hu-stream-appletv", name: "Apple TV+", logo: "/streaming-logos/appletv.svg" }
+];
 const MEDIAKLIKK_IDS = [
   "mediaklikk-live-m4", "mediaklikk-live-m4plus", "mediaklikk-live-m1",
   "mediaklikk-live-m2", "mediaklikk-live-m5", "mediaklikk-live-duna",
@@ -275,6 +283,11 @@ function App() {
   const [continueWatching, setContinueWatching] = useState(readContinueWatching);
   const [online, setOnline] = useState(false);
   const [catalogs, setCatalogs] = useState({});
+  const [streamingProvider, setStreamingProvider] = useState(null);
+  const [streamingMovies, setStreamingMovies] = useState([]);
+  const [streamingSeries, setStreamingSeries] = useState([]);
+  const [streamingBusy, setStreamingBusy] = useState(false);
+  const [streamingError, setStreamingError] = useState("");
   const [liveChannels, setLiveChannels] = useState([]);
   const [liveCategory, setLiveCategory] = useState("all");
   const [query, setQuery] = useState("");
@@ -413,6 +426,28 @@ function App() {
     }, 280);
     return () => { active = false; clearTimeout(timer); };
   }, [query, tab]);
+
+  const openStreamingCatalog = useCallback(async provider => {
+    setStreamingProvider(provider);
+    setStreamingMovies([]);
+    setStreamingSeries([]);
+    setStreamingError("");
+    setStreamingBusy(true);
+    setTab("streaming");
+    try {
+      const [movies, series] = await Promise.all([
+        catalog("movie", provider.id),
+        catalog("series", provider.id)
+      ]);
+      setStreamingMovies(movies);
+      setStreamingSeries(series);
+      if (!movies.length && !series.length) setStreamingError("Ehhez a szolgáltatóhoz jelenleg nincs megjeleníthető magyar katalógustartalom.");
+    } catch (failure) {
+      setStreamingError("A katalógus betöltése nem sikerült: " + failure.message);
+    } finally {
+      setStreamingBusy(false);
+    }
+  }, []);
 
   const openItem = useCallback(async selected => {
     const selectedItem = isLiveItem(selected) ? { ...selected, type: "tv" } : selected;
@@ -734,12 +769,13 @@ function App() {
           </section>
           {continueWatching.length > 0 && <section className="continue-shelf"><div className="shelf-heading"><h2>Nézés folytatása</h2></div><div className="continue-rail">{continueWatching.map(entry=><button className="continue-card" key={entry.id} onClick={()=>{resumePositionRef.current=entry.positionMs||0;openItem(entry.item);}}><img src={imageFor(entry.item)} onError={event=>{event.currentTarget.src=FALLBACK_POSTER;}}/><span className="continue-left">{entry.remaining} perc van hátra</span><span className="continue-progress"><i style={{width:entry.progress+"%"}} /></span><strong>{clean(entry.item?.name)}</strong></button>)}</div></section>}
           <div className="provider-rail" aria-label="Streaming szolgáltatók">
-            <img alt="Netflix" src="/streaming-logos/netflix.svg" />
-            <img alt="HBO Max" src="/streaming-logos/hbomax.svg" />
-            <img alt="Disney+" src="/streaming-logos/disneyplus.svg" />
-            <img alt="Prime Video" src="/streaming-logos/primevideo.svg" />
-            <img alt="SkyShowtime" src="/streaming-logos/skyshowtime.svg" />
-            <img alt="Apple TV+" src="/streaming-logos/appletv.svg" />
+            {STREAMING_PROVIDERS.map(provider => (
+              <button type="button" className="provider-logo" key={provider.id}
+                aria-label={provider.name + " katalógus megnyitása"}
+                onClick={() => openStreamingCatalog(provider)}>
+                <img alt={provider.name} src={provider.logo} />
+              </button>
+            ))}
           </div>
           <div className="home-shelves">
             <Shelf title="Felkapott filmek" items={catalogs.trendingMovies} onOpen={openItem} icon={Film} />
@@ -762,6 +798,17 @@ function App() {
           <div className="poster-grid">
             {searchResults.map((result, index) => <Poster key={result.id || index} item={result} onOpen={openItem} />)}
           </div>
+        </main>
+      )}
+
+      {tab === "streaming" && (
+        <main className="content-view streaming-view">
+          <button className="secondary-button" onClick={() => setTab("home")}><ArrowLeft size={17}/> Vissza a főoldalra</button>
+          <div className="page-heading"><div><span className="eyebrow">STREAMING KATALÓGUS</span><h1>{streamingProvider?.name || "Streaming"}</h1><p className="muted">Magyar filmek és sorozatok a kiválasztott szolgáltatótól.</p></div></div>
+          {streamingBusy && <p className="muted status-line">A {streamingProvider?.name || "szolgáltató"} katalógusának betöltése…</p>}
+          {streamingError && <p className="muted status-line">{streamingError}</p>}
+          <Shelf title="Filmek" items={streamingMovies} onOpen={openItem} icon={Film}/>
+          <Shelf title="Sorozatok" items={streamingSeries} onOpen={openItem} icon={Clapperboard}/>
         </main>
       )}
 
