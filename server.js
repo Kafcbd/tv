@@ -19,7 +19,8 @@ const {
   rewriteStaticAssetUrl,
   rewriteMetaMediaUrls
 } = require('./src/addon');
-const { getOnlineStreamMeta } = require('./src/scrapers/onlinestream');
+const { getOnlineStreamMeta, ALL_CHANNELS } = require('./src/scrapers/onlinestream');
+const { getChannelPrograms } = require('./src/epg');
 const { getLastSorozatCcDebug, scrapeSorozatCCEmbeds } = require('./src/scrapers/sorozat_cc');
 const { extractVideaStreams, extractVideaFCodeStreams } = require('./src/scrapers/videa');
 const { cfRequest } = require('./src/utils/http');
@@ -1184,6 +1185,71 @@ app.all('/proxy/byse', async (req, res) => {
 });
 
 // 7b2. XSPF Playlist Endpoint for VLC Media Player and Kodi
+
+/** Cached three-day Hungarian Port.hu EPG feed for all configured live channels. */
+let fullEpgCache = { expiresAt: 0, payload: null };
+let fullEpgInflight = null;
+app.get('/epg.json', async (req, res) => {
+  res.setHeader('Cache-Control', 'public, max-age=300, s-maxage=600, stale-while-revalidate=1800');
+  try {
+    if (fullEpgCache.payload && fullEpgCache.expiresAt > Date.now()) return res.json(fullEpgCache.payload);
+    if (!fullEpgInflight) {
+      fullEpgInflight = (async () => {
+        const channels = new Array(ALL_CHANNELS.length);
+        let cursor = 0;
+        const worker = async () => {
+          while (cursor < ALL_CHANNELS.length) {
+            const index = cursor++;
+            const channel = ALL_CHANNELS[index];
+            let programs = [];
+            try {
+              programs = await Promise.race([
+                getChannelPrograms(channel.name, channel.id),
+                new Promise(resolve => setTimeout(() => resolve([]), 4500))
+              ]);
+            } catch {}
+            const hostUrl = getHostUrl(req);
+            channels[index] = {
+              id: channel.id,
+              streamId: channel.id,
+              channelId: channel.channelId,
+              name: channel.name,
+              category: channel.category,
+              logo: rewriteStaticAssetUrl(`${hostUrl}/tv-logos/${channel.channelId}.png`, getCdnPublicBaseUrl()),
+              description: channel.description || '',
+              programs: (programs || []).map(program => ({
+                title: program.title,
+                episodeTitle: program.episodeTitle || '',
+                start: new Date(program.startMs).toISOString(),
+                end: new Date(program.endMs).toISOString(),
+                category: program.category || '',
+                description: program.shortDesc || ''
+              }))
+            };
+          }
+        };
+        await Promise.all(Array.from({ length: Math.min(8, ALL_CHANNELS.length) }, worker));
+        const today = new Intl.DateTimeFormat('en-CA', {
+          timeZone: 'Europe/Budapest', year: 'numeric', month: '2-digit', day: '2-digit'
+        }).format(new Date());
+        const [year, month, day] = today.split('-').map(Number);
+        const dates = [0, 1, 2].map(offset =>
+          new Date(Date.UTC(year, month - 1, day + offset)).toISOString().slice(0, 10)
+        );
+        return { generatedAt: new Date().toISOString(), timezone: 'Europe/Budapest', dates, channels };
+      })();
+    }
+    const payload = await fullEpgInflight;
+    fullEpgCache = { payload, expiresAt: Date.now() + 5 * 60 * 1000 };
+    return res.json(payload);
+  } catch (error) {
+    console.warn('[EPG] Failed to build full schedule:', error?.message || String(error));
+    return res.status(502).json({ error: 'EPG temporarily unavailable', channels: [] });
+  } finally {
+    fullEpgInflight = null;
+  }
+});
+
 app.get(['/playlist.xspf', '/tv.xspf'], async (req, res) => {
   res.setHeader('Content-Type', 'application/xspf+xml; charset=utf-8');
   res.setHeader('Content-Disposition', 'inline; filename="nuvio-magyar-tv.xspf"');

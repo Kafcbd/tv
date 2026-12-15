@@ -142,16 +142,14 @@ async function resolvePortChannelId(channelName, channelId = '') {
 }
 
 function getBudapestDateStrings() {
-  const now = new Date();
-  const fmt = new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'Europe/Budapest',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit'
-  });
-  const todayStr = fmt.format(now);
-  const tomorrowStr = fmt.format(new Date(now.getTime() + 24 * 3600 * 1000));
-  return { todayStr, tomorrowStr };
+  const todayStr = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Europe/Budapest', year: 'numeric', month: '2-digit', day: '2-digit'
+  }).format(new Date());
+  const addDays = (value, days) => {
+    const [year, month, day] = value.split('-').map(Number);
+    return new Date(Date.UTC(year, month - 1, day + days)).toISOString().slice(0, 10);
+  };
+  return { todayStr, tomorrowStr: addDays(todayStr, 1), dayAfterTomorrowStr: addDays(todayStr, 2) };
 }
 
 function formatHm(isoStr) {
@@ -161,7 +159,7 @@ function formatHm(isoStr) {
 }
 
 async function fetchChannelSchedule(portId) {
-  const { todayStr, tomorrowStr } = getBudapestDateStrings();
+  const { todayStr, dayAfterTomorrowStr } = getBudapestDateStrings();
   const cached = channelScheduleCache.get(portId);
   if (cached && cached.dayStr === todayStr && Date.now() - cached.ts < SCHEDULE_CACHE_TTL_MS) {
     return cached.programs;
@@ -174,7 +172,7 @@ async function fetchChannelSchedule(portId) {
 
   const fetchPromise = (async () => {
     try {
-      const url = `https://port.hu/tvapi?channel_id[]=${encodeURIComponent(portId)}&i_datetime_from=${todayStr}&i_datetime_to=${tomorrowStr}`;
+      const url = `https://port.hu/tvapi?channel_id[]=${encodeURIComponent(portId)}&i_datetime_from=${todayStr}&i_datetime_to=${dayAfterTomorrowStr}`;
       const res = await fetch(url, {
         headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' },
         signal: AbortSignal.timeout(3000)
@@ -196,6 +194,7 @@ async function fetchChannelSchedule(portId) {
         .map(p => ({
           title: String(p.title || '').trim(),
           episodeTitle: p.episode_title ? String(p.episode_title).trim() : '',
+          category: String(p.category || p.genre || p.program_type || '').trim(),
           shortDesc: p.short_description ? String(p.short_description).trim() : '',
           startMs: Date.parse(p.start_datetime),
           endMs: Date.parse(p.end_datetime),
@@ -222,6 +221,13 @@ async function fetchChannelSchedule(portId) {
   } finally {
     inflightSchedules.delete(inflightKey);
   }
+}
+
+/** Returns the complete cached three-day schedule for one Hungarian channel. */
+async function getChannelPrograms(channelName, channelId = '') {
+  const portId = await resolvePortChannelId(channelName, channelId);
+  if (!portId) return [];
+  return fetchChannelSchedule(portId);
 }
 
 /**
@@ -289,6 +295,7 @@ function formatEpgMetaText(epg) {
 
 module.exports = {
   getChannelEpg,
+  getChannelPrograms,
   formatEpgStreamBanner,
   formatEpgMetaText,
   resolvePortChannelId
