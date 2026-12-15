@@ -362,8 +362,8 @@ public class PlayerActivity extends Activity {
             @Override public void onNothingSelected(AdapterView<?> parent){}
         });
         LinearLayout timing=new LinearLayout(this);timing.setGravity(Gravity.CENTER);timing.setPadding(0,dp(10),0,0);
-        timing.addView(button("−0.5 mp",v->{subtitleOffsetMs-=500;offset.setText(String.format(Locale.ROOT,"%.1f mp",subtitleOffsetMs/1000.0));cacheSubtitleFiles();}));
         TextView offset=text(String.format(Locale.ROOT,"%.1f mp",subtitleOffsetMs/1000.0),13);offset.setGravity(Gravity.CENTER);
+        timing.addView(button("−0.5 mp",v->{subtitleOffsetMs-=500;offset.setText(String.format(Locale.ROOT,"%.1f mp",subtitleOffsetMs/1000.0));cacheSubtitleFiles();}));
         timing.addView(offset,new LinearLayout.LayoutParams(0,-2,1));
         timing.addView(button("0.0 mp",v->{subtitleOffsetMs=0;offset.setText("0.0 mp");cacheSubtitleFiles();}));
         timing.addView(button("+0.5 mp",v->{subtitleOffsetMs+=500;offset.setText(String.format(Locale.ROOT,"%.1f mp",subtitleOffsetMs/1000.0));cacheSubtitleFiles();}));panel.addView(timing);
