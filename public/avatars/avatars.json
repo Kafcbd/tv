@@ -1,0 +1,607 @@
+[
+  {
+    "name": "Anna",
+    "category": "animation",
+    "url": "https://tv-mu-liard.vercel.app/avatars/animation/anna.png"
+  },
+  {
+    "name": "Baymax",
+    "category": "animation",
+    "url": "https://tv-mu-liard.vercel.app/avatars/animation/baymax.png"
+  },
+  {
+    "name": "Billie",
+    "category": "animation",
+    "url": "https://tv-mu-liard.vercel.app/avatars/animation/billie.png"
+  },
+  {
+    "name": "Bolt",
+    "category": "animation",
+    "url": "https://tv-mu-liard.vercel.app/avatars/animation/bolt.png"
+  },
+  {
+    "name": "Cruella",
+    "category": "animation",
+    "url": "https://tv-mu-liard.vercel.app/avatars/animation/cruella.png"
+  },
+  {
+    "name": "Elsa",
+    "category": "animation",
+    "url": "https://tv-mu-liard.vercel.app/avatars/animation/elsa.png"
+  },
+  {
+    "name": "Facilier",
+    "category": "animation",
+    "url": "https://tv-mu-liard.vercel.app/avatars/animation/facilier.png"
+  },
+  {
+    "name": "Flynn",
+    "category": "animation",
+    "url": "https://tv-mu-liard.vercel.app/avatars/animation/flynn.png"
+  },
+  {
+    "name": "Frank",
+    "category": "animation",
+    "url": "https://tv-mu-liard.vercel.app/avatars/animation/frank.png"
+  },
+  {
+    "name": "Gothel",
+    "category": "animation",
+    "url": "https://tv-mu-liard.vercel.app/avatars/animation/gothel.png"
+  },
+  {
+    "name": "Hades",
+    "category": "animation",
+    "url": "https://tv-mu-liard.vercel.app/avatars/animation/hades.png"
+  },
+  {
+    "name": "Hercules",
+    "category": "animation",
+    "url": "https://tv-mu-liard.vercel.app/avatars/animation/hercules.png"
+  },
+  {
+    "name": "Hiro",
+    "category": "animation",
+    "url": "https://tv-mu-liard.vercel.app/avatars/animation/hiro.png"
+  },
+  {
+    "name": "Jack Skellington",
+    "category": "animation",
+    "url": "https://tv-mu-liard.vercel.app/avatars/animation/jack_skellington.png"
+  },
+  {
+    "name": "Judy",
+    "category": "animation",
+    "url": "https://tv-mu-liard.vercel.app/avatars/animation/judy.png"
+  },
+  {
+    "name": "Lilo",
+    "category": "animation",
+    "url": "https://tv-mu-liard.vercel.app/avatars/animation/lilo.png"
+  },
+  {
+    "name": "Lily",
+    "category": "animation",
+    "url": "https://tv-mu-liard.vercel.app/avatars/animation/lily.png"
+  },
+  {
+    "name": "Maui",
+    "category": "animation",
+    "url": "https://tv-mu-liard.vercel.app/avatars/animation/maui.png"
+  },
+  {
+    "name": "Mirabel",
+    "category": "animation",
+    "url": "https://tv-mu-liard.vercel.app/avatars/animation/mirabel.png"
+  },
+  {
+    "name": "Moana",
+    "category": "animation",
+    "url": "https://tv-mu-liard.vercel.app/avatars/animation/moana.png"
+  },
+  {
+    "name": "Mulan",
+    "category": "animation",
+    "url": "https://tv-mu-liard.vercel.app/avatars/animation/mulan.png"
+  },
+  {
+    "name": "Mushu",
+    "category": "animation",
+    "url": "https://tv-mu-liard.vercel.app/avatars/animation/mushu.png"
+  },
+  {
+    "name": "Nick Wilde",
+    "category": "animation",
+    "url": "https://tv-mu-liard.vercel.app/avatars/animation/nick_wilde.png"
+  },
+  {
+    "name": "Olaf",
+    "category": "animation",
+    "url": "https://tv-mu-liard.vercel.app/avatars/animation/olaf.png"
+  },
+  {
+    "name": "Oswald",
+    "category": "animation",
+    "url": "https://tv-mu-liard.vercel.app/avatars/animation/oswald.png"
+  },
+  {
+    "name": "Pascal",
+    "category": "animation",
+    "url": "https://tv-mu-liard.vercel.app/avatars/animation/pascal.png"
+  },
+  {
+    "name": "Pennyproud",
+    "category": "animation",
+    "url": "https://tv-mu-liard.vercel.app/avatars/animation/pennyproud.png"
+  },
+  {
+    "name": "Pua",
+    "category": "animation",
+    "url": "https://tv-mu-liard.vercel.app/avatars/animation/pua.png"
+  },
+  {
+    "name": "Pumba",
+    "category": "animation",
+    "url": "https://tv-mu-liard.vercel.app/avatars/animation/pumba.png"
+  },
+  {
+    "name": "Ralph",
+    "category": "animation",
+    "url": "https://tv-mu-liard.vercel.app/avatars/animation/ralph.png"
+  },
+  {
+    "name": "Raya",
+    "category": "animation",
+    "url": "https://tv-mu-liard.vercel.app/avatars/animation/raya.png"
+  },
+  {
+    "name": "Repunzel",
+    "category": "animation",
+    "url": "https://tv-mu-liard.vercel.app/avatars/animation/repunzel.png"
+  },
+  {
+    "name": "Sally",
+    "category": "animation",
+    "url": "https://tv-mu-liard.vercel.app/avatars/animation/sally.png"
+  },
+  {
+    "name": "Sisu",
+    "category": "animation",
+    "url": "https://tv-mu-liard.vercel.app/avatars/animation/sisu.png"
+  },
+  {
+    "name": "Sparky",
+    "category": "animation",
+    "url": "https://tv-mu-liard.vercel.app/avatars/animation/sparky.png"
+  },
+  {
+    "name": "Stitch",
+    "category": "animation",
+    "url": "https://tv-mu-liard.vercel.app/avatars/animation/stitch.png"
+  },
+  {
+    "name": "Tiana",
+    "category": "animation",
+    "url": "https://tv-mu-liard.vercel.app/avatars/animation/tiana.png"
+  },
+  {
+    "name": "Timon",
+    "category": "animation",
+    "url": "https://tv-mu-liard.vercel.app/avatars/animation/timon.png"
+  },
+  {
+    "name": "Vanellope",
+    "category": "animation",
+    "url": "https://tv-mu-liard.vercel.app/avatars/animation/vanellope.png"
+  },
+  {
+    "name": "Young Nala",
+    "category": "animation",
+    "url": "https://tv-mu-liard.vercel.app/avatars/animation/young_nala.png"
+  },
+  {
+    "name": "Young Simba",
+    "category": "animation",
+    "url": "https://tv-mu-liard.vercel.app/avatars/animation/young_simba.png"
+  },
+  {
+    "name": "Yzma",
+    "category": "animation",
+    "url": "https://tv-mu-liard.vercel.app/avatars/animation/yzma.png"
+  },
+  {
+    "name": "Bingo",
+    "category": "kids",
+    "url": "https://tv-mu-liard.vercel.app/avatars/kids/bingo.png"
+  },
+  {
+    "name": "Catboy",
+    "category": "kids",
+    "url": "https://tv-mu-liard.vercel.app/avatars/kids/catboy.png"
+  },
+  {
+    "name": "Doc Mcstuffins",
+    "category": "kids",
+    "url": "https://tv-mu-liard.vercel.app/avatars/kids/doc_mcstuffins.png"
+  },
+  {
+    "name": "Elena",
+    "category": "kids",
+    "url": "https://tv-mu-liard.vercel.app/avatars/kids/elena.png"
+  },
+  {
+    "name": "Gecko",
+    "category": "kids",
+    "url": "https://tv-mu-liard.vercel.app/avatars/kids/gecko.png"
+  },
+  {
+    "name": "Jake",
+    "category": "kids",
+    "url": "https://tv-mu-liard.vercel.app/avatars/kids/jake.png"
+  },
+  {
+    "name": "Kion",
+    "category": "kids",
+    "url": "https://tv-mu-liard.vercel.app/avatars/kids/kion.png"
+  },
+  {
+    "name": "Lambie",
+    "category": "kids",
+    "url": "https://tv-mu-liard.vercel.app/avatars/kids/lambie.png"
+  },
+  {
+    "name": "Nancy",
+    "category": "kids",
+    "url": "https://tv-mu-liard.vercel.app/avatars/kids/nancy.png"
+  },
+  {
+    "name": "Owlette",
+    "category": "kids",
+    "url": "https://tv-mu-liard.vercel.app/avatars/kids/owlette.png"
+  },
+  {
+    "name": "Rolly",
+    "category": "kids",
+    "url": "https://tv-mu-liard.vercel.app/avatars/kids/rolly.png"
+  },
+  {
+    "name": "Vampirina",
+    "category": "kids",
+    "url": "https://tv-mu-liard.vercel.app/avatars/kids/vampirina.png"
+  },
+  {
+    "name": "Antman",
+    "category": "marvel",
+    "url": "https://tv-mu-liard.vercel.app/avatars/marvel/antman.png"
+  },
+  {
+    "name": "Baron Zemo",
+    "category": "marvel",
+    "url": "https://tv-mu-liard.vercel.app/avatars/marvel/baron_zemo.png"
+  },
+  {
+    "name": "Black Panther",
+    "category": "marvel",
+    "url": "https://tv-mu-liard.vercel.app/avatars/marvel/black_panther.png"
+  },
+  {
+    "name": "Black Widow",
+    "category": "marvel",
+    "url": "https://tv-mu-liard.vercel.app/avatars/marvel/black_widow.png"
+  },
+  {
+    "name": "Bucky",
+    "category": "marvel",
+    "url": "https://tv-mu-liard.vercel.app/avatars/marvel/bucky.png"
+  },
+  {
+    "name": "Captain Carter",
+    "category": "marvel",
+    "url": "https://tv-mu-liard.vercel.app/avatars/marvel/captain_carter.png"
+  },
+  {
+    "name": "Falcon",
+    "category": "marvel",
+    "url": "https://tv-mu-liard.vercel.app/avatars/marvel/falcon.png"
+  },
+  {
+    "name": "Falcon2",
+    "category": "marvel",
+    "url": "https://tv-mu-liard.vercel.app/avatars/marvel/falcon2.png"
+  },
+  {
+    "name": "Groot",
+    "category": "marvel",
+    "url": "https://tv-mu-liard.vercel.app/avatars/marvel/groot.png"
+  },
+  {
+    "name": "Hawkeye",
+    "category": "marvel",
+    "url": "https://tv-mu-liard.vercel.app/avatars/marvel/hawkeye.png"
+  },
+  {
+    "name": "Hulk",
+    "category": "marvel",
+    "url": "https://tv-mu-liard.vercel.app/avatars/marvel/hulk.png"
+  },
+  {
+    "name": "Ikaris",
+    "category": "marvel",
+    "url": "https://tv-mu-liard.vercel.app/avatars/marvel/ikaris.png"
+  },
+  {
+    "name": "Ironman",
+    "category": "marvel",
+    "url": "https://tv-mu-liard.vercel.app/avatars/marvel/ironman.png"
+  },
+  {
+    "name": "Kate Bishop",
+    "category": "marvel",
+    "url": "https://tv-mu-liard.vercel.app/avatars/marvel/kate_bishop.png"
+  },
+  {
+    "name": "Loki",
+    "category": "marvel",
+    "url": "https://tv-mu-liard.vercel.app/avatars/marvel/loki.png"
+  },
+  {
+    "name": "Moonknight",
+    "category": "marvel",
+    "url": "https://tv-mu-liard.vercel.app/avatars/marvel/moonknight.png"
+  },
+  {
+    "name": "Rocket",
+    "category": "marvel",
+    "url": "https://tv-mu-liard.vercel.app/avatars/marvel/rocket.png"
+  },
+  {
+    "name": "Sersi",
+    "category": "marvel",
+    "url": "https://tv-mu-liard.vercel.app/avatars/marvel/sersi.png"
+  },
+  {
+    "name": "Shang Chi",
+    "category": "marvel",
+    "url": "https://tv-mu-liard.vercel.app/avatars/marvel/shang-chi.png"
+  },
+  {
+    "name": "Sharon",
+    "category": "marvel",
+    "url": "https://tv-mu-liard.vercel.app/avatars/marvel/sharon.png"
+  },
+  {
+    "name": "Thanos",
+    "category": "marvel",
+    "url": "https://tv-mu-liard.vercel.app/avatars/marvel/thanos.png"
+  },
+  {
+    "name": "Uatu",
+    "category": "marvel",
+    "url": "https://tv-mu-liard.vercel.app/avatars/marvel/uatu.png"
+  },
+  {
+    "name": "Vision",
+    "category": "marvel",
+    "url": "https://tv-mu-liard.vercel.app/avatars/marvel/vision.png"
+  },
+  {
+    "name": "Wanda",
+    "category": "marvel",
+    "url": "https://tv-mu-liard.vercel.app/avatars/marvel/wanda.png"
+  },
+  {
+    "name": "Wanda2",
+    "category": "marvel",
+    "url": "https://tv-mu-liard.vercel.app/avatars/marvel/wanda2.png"
+  },
+  {
+    "name": "Wasp",
+    "category": "marvel",
+    "url": "https://tv-mu-liard.vercel.app/avatars/marvel/wasp.png"
+  },
+  {
+    "name": "Alberto",
+    "category": "pixar",
+    "url": "https://tv-mu-liard.vercel.app/avatars/pixar/alberto.png"
+  },
+  {
+    "name": "Anger",
+    "category": "pixar",
+    "url": "https://tv-mu-liard.vercel.app/avatars/pixar/anger.png"
+  },
+  {
+    "name": "Arlo",
+    "category": "pixar",
+    "url": "https://tv-mu-liard.vercel.app/avatars/pixar/arlo.png"
+  },
+  {
+    "name": "Barley",
+    "category": "pixar",
+    "url": "https://tv-mu-liard.vercel.app/avatars/pixar/barley.png"
+  },
+  {
+    "name": "Boo",
+    "category": "pixar",
+    "url": "https://tv-mu-liard.vercel.app/avatars/pixar/boo.png"
+  },
+  {
+    "name": "Buzz",
+    "category": "pixar",
+    "url": "https://tv-mu-liard.vercel.app/avatars/pixar/buzz.png"
+  },
+  {
+    "name": "Carl",
+    "category": "pixar",
+    "url": "https://tv-mu-liard.vercel.app/avatars/pixar/carl.png"
+  },
+  {
+    "name": "Dante",
+    "category": "pixar",
+    "url": "https://tv-mu-liard.vercel.app/avatars/pixar/dante.png"
+  },
+  {
+    "name": "Dash",
+    "category": "pixar",
+    "url": "https://tv-mu-liard.vercel.app/avatars/pixar/dash.png"
+  },
+  {
+    "name": "Disgust",
+    "category": "pixar",
+    "url": "https://tv-mu-liard.vercel.app/avatars/pixar/disgust.png"
+  },
+  {
+    "name": "Dory",
+    "category": "pixar",
+    "url": "https://tv-mu-liard.vercel.app/avatars/pixar/dory.png"
+  },
+  {
+    "name": "Doug",
+    "category": "pixar",
+    "url": "https://tv-mu-liard.vercel.app/avatars/pixar/doug.png"
+  },
+  {
+    "name": "Edna",
+    "category": "pixar",
+    "url": "https://tv-mu-liard.vercel.app/avatars/pixar/edna.png"
+  },
+  {
+    "name": "Fear",
+    "category": "pixar",
+    "url": "https://tv-mu-liard.vercel.app/avatars/pixar/fear.png"
+  },
+  {
+    "name": "Flik",
+    "category": "pixar",
+    "url": "https://tv-mu-liard.vercel.app/avatars/pixar/flik.png"
+  },
+  {
+    "name": "Forky",
+    "category": "pixar",
+    "url": "https://tv-mu-liard.vercel.app/avatars/pixar/forky.png"
+  },
+  {
+    "name": "Frozone",
+    "category": "pixar",
+    "url": "https://tv-mu-liard.vercel.app/avatars/pixar/frozone.png"
+  },
+  {
+    "name": "Giulia",
+    "category": "pixar",
+    "url": "https://tv-mu-liard.vercel.app/avatars/pixar/giulia.png"
+  },
+  {
+    "name": "Ian",
+    "category": "pixar",
+    "url": "https://tv-mu-liard.vercel.app/avatars/pixar/ian.png"
+  },
+  {
+    "name": "Jakjak",
+    "category": "pixar",
+    "url": "https://tv-mu-liard.vercel.app/avatars/pixar/jakjak.png"
+  },
+  {
+    "name": "Jessie",
+    "category": "pixar",
+    "url": "https://tv-mu-liard.vercel.app/avatars/pixar/jessie.png"
+  },
+  {
+    "name": "Joe",
+    "category": "pixar",
+    "url": "https://tv-mu-liard.vercel.app/avatars/pixar/joe.png"
+  },
+  {
+    "name": "Joy",
+    "category": "pixar",
+    "url": "https://tv-mu-liard.vercel.app/avatars/pixar/joy.png"
+  },
+  {
+    "name": "Lightning Mcqueen",
+    "category": "pixar",
+    "url": "https://tv-mu-liard.vercel.app/avatars/pixar/lightning_mcqueen.png"
+  },
+  {
+    "name": "Luca",
+    "category": "pixar",
+    "url": "https://tv-mu-liard.vercel.app/avatars/pixar/luca.png"
+  },
+  {
+    "name": "Mater",
+    "category": "pixar",
+    "url": "https://tv-mu-liard.vercel.app/avatars/pixar/mater.png"
+  },
+  {
+    "name": "Meilin",
+    "category": "pixar",
+    "url": "https://tv-mu-liard.vercel.app/avatars/pixar/meilin.png"
+  },
+  {
+    "name": "Merida",
+    "category": "pixar",
+    "url": "https://tv-mu-liard.vercel.app/avatars/pixar/merida.png"
+  },
+  {
+    "name": "Miguel",
+    "category": "pixar",
+    "url": "https://tv-mu-liard.vercel.app/avatars/pixar/miguel.png"
+  },
+  {
+    "name": "Mike",
+    "category": "pixar",
+    "url": "https://tv-mu-liard.vercel.app/avatars/pixar/mike.png"
+  },
+  {
+    "name": "Mr Incredible",
+    "category": "pixar",
+    "url": "https://tv-mu-liard.vercel.app/avatars/pixar/mr_incredible.png"
+  },
+  {
+    "name": "Mrs Incredible",
+    "category": "pixar",
+    "url": "https://tv-mu-liard.vercel.app/avatars/pixar/mrs_incredible.png"
+  },
+  {
+    "name": "Nemo",
+    "category": "pixar",
+    "url": "https://tv-mu-liard.vercel.app/avatars/pixar/nemo.png"
+  },
+  {
+    "name": "Randall",
+    "category": "pixar",
+    "url": "https://tv-mu-liard.vercel.app/avatars/pixar/randall.png"
+  },
+  {
+    "name": "Remy",
+    "category": "pixar",
+    "url": "https://tv-mu-liard.vercel.app/avatars/pixar/remy.png"
+  },
+  {
+    "name": "Russell",
+    "category": "pixar",
+    "url": "https://tv-mu-liard.vercel.app/avatars/pixar/russell.png"
+  },
+  {
+    "name": "Sadness",
+    "category": "pixar",
+    "url": "https://tv-mu-liard.vercel.app/avatars/pixar/sadness.png"
+  },
+  {
+    "name": "Sully",
+    "category": "pixar",
+    "url": "https://tv-mu-liard.vercel.app/avatars/pixar/sully.png"
+  },
+  {
+    "name": "Violet",
+    "category": "pixar",
+    "url": "https://tv-mu-liard.vercel.app/avatars/pixar/violet.png"
+  },
+  {
+    "name": "Wall E",
+    "category": "pixar",
+    "url": "https://tv-mu-liard.vercel.app/avatars/pixar/wall-e.png"
+  },
+  {
+    "name": "Woody",
+    "category": "pixar",
+    "url": "https://tv-mu-liard.vercel.app/avatars/pixar/woody.png"
+  }
+]
