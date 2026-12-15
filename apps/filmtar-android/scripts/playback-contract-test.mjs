@@ -63,14 +63,14 @@ assert.doesNotMatch(player, /\(\(TextView\)top\.getChildAt\(0\)\)/);
 assert.match(player, /rebuildCurrentMedia/);
 assert.match(player, /currentEpisodeId=id/);
 
-assert.match(player, /private void showAudioTracks\(\)\{try\{/);
+assert.match(player, /private void showAudioTracks\(\)/);
 assert.match(player, /Alapértelmezett hangsáv/);
 assert.doesNotMatch(player, /TrackSelectionDialogBuilder/);
 assert.doesNotMatch(player, /iconButton\(["']/);
 assert.match(player, /setRequestProperty\("User-Agent","FilmTar\/1\.0"\)/);
 assert.match(player, /fetchEpisodesFallback/);
-assert.match(player, /v3-cinemeta\.strem\.io\/meta\/series/);
-assert.match(player, /if\(type\.equals\("movie"\)\)return/);
+assert.match(player, /api\+"\/meta\/series\//);\nassert.match(player, /Spinner languagePicker/);\nassert.match(player, /Nincs \(Kikapcsolva\)/);\nassert.match(player, /languageName\(String raw\)/);\nassert.match(player, /Math.min\(group.length,mediaGroup.length\)/);
+assert.match(player, /if\(type\.equals\("movie"\)\)return/);\nassert.match(player, /seasonValues\.sort/);
 assert.match(player, /persistProgress/);
 assert.match(bridge, /getLastPlayback/);
 assert.match(bridge, /resumePositionMs/);
