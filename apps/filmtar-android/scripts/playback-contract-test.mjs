@@ -106,7 +106,7 @@ assert.match(player, /setPlaybackSpeed/);
 assert.match(player, /hideAspectHud/);
 assert.match(player, /0xE615151C/);
 assert.match(player, /showStreamInfo/);
-assert.match(player, /Képkockasebesség \\(FPS\\)/);
+assert.ok(player.includes('Képkockasebesség (FPS)'));
 assert.match(player, /Mintavételi frekvencia/);
 assert.ok(!player.includes('top.addView(iconButton(R.drawable.ic_aspect'));
 assert.match(player, /nextEpisode\(\)/);
