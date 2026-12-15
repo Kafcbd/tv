@@ -37,6 +37,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 public class PlayerActivity extends Activity {
+    private static final String TMDB_API_KEY = "ffe7ef8916c61835264d2df68276ddc2";
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final ExecutorService io = Executors.newSingleThreadExecutor();
     private ExoPlayer player;
@@ -214,41 +215,66 @@ public class PlayerActivity extends Activity {
         if (imdb.isEmpty() || episodes.length() > 0) return;
         io.execute(() -> {
             try {
-                URL url = new URL(api + "/api/episodes?id=" + Uri.encode(imdb));
-                HttpURLConnection connection = (HttpURLConnection) url.openConnection();
-                connection.setConnectTimeout(12000);
-                connection.setReadTimeout(15000);
-                connection.setRequestProperty("User-Agent", "FilmTar/1.0");
-                JSONObject response = new JSONObject(read(connection.getInputStream()));
-                JSONObject seasons = response.optJSONObject("seasons");
+                URL findUrl = new URL("https://api.themoviedb.org/3/find/" + Uri.encode(imdb) + "?api_key=" + TMDB_API_KEY + "&external_source=imdb_id&language=hu-HU");
+                HttpURLConnection findConnection = (HttpURLConnection) findUrl.openConnection();
+                findConnection.setConnectTimeout(12000); findConnection.setReadTimeout(15000);
+                findConnection.setRequestProperty("User-Agent", "FilmTar/1.0");
+                JSONObject findData = new JSONObject(read(findConnection.getInputStream()));
+                JSONArray tvResults = findData.optJSONArray("tv_results");
+                String tvId = tvResults != null && tvResults.length() > 0 ? tvResults.optJSONObject(0).optString("id", "") : "";
                 JSONArray mapped = new JSONArray();
-                if (seasons != null) {
-                    Iterator<String> seasonKeys = seasons.keys();
-                    while (seasonKeys.hasNext()) {
-                        String seasonKey = seasonKeys.next();
-                        JSONArray seasonEpisodes = seasons.optJSONArray(seasonKey);
-                        if (seasonEpisodes == null) continue;
-                        for (int i = 0; i < seasonEpisodes.length(); i++) {
-                            JSONObject video = seasonEpisodes.optJSONObject(i);
-                            if (video == null) continue;
+                if (!tvId.isEmpty()) {
+                    URL detailUrl = new URL("https://api.themoviedb.org/3/tv/" + tvId + "?api_key=" + TMDB_API_KEY + "&language=hu-HU");
+                    HttpURLConnection detailConnection = (HttpURLConnection) detailUrl.openConnection();
+                    detailConnection.setConnectTimeout(12000); detailConnection.setReadTimeout(15000);
+                    detailConnection.setRequestProperty("User-Agent", "FilmTar/1.0");
+                    JSONObject detail = new JSONObject(read(detailConnection.getInputStream()));
+                    JSONArray seasons = detail.optJSONArray("seasons");
+                    if (seasons != null) for (int s = 0; s < seasons.length(); s++) {
+                        JSONObject season = seasons.optJSONObject(s); if (season == null || season.optInt("episode_count") <= 0) continue;
+                        int seasonNumber = season.optInt("season_number", 0);
+                        URL seasonUrl = new URL("https://api.themoviedb.org/3/tv/" + tvId + "/season/" + seasonNumber + "?api_key=" + TMDB_API_KEY + "&language=hu-HU");
+                        HttpURLConnection seasonConnection = (HttpURLConnection) seasonUrl.openConnection();
+                        seasonConnection.setConnectTimeout(12000); seasonConnection.setReadTimeout(15000);
+                        seasonConnection.setRequestProperty("User-Agent", "FilmTar/1.0");
+                        JSONObject seasonData = new JSONObject(read(seasonConnection.getInputStream()));
+                        JSONArray seasonEpisodes = seasonData.optJSONArray("episodes"); if (seasonEpisodes == null) continue;
+                        for (int e = 0; e < seasonEpisodes.length(); e++) {
+                            JSONObject video = seasonEpisodes.optJSONObject(e); if (video == null) continue;
+                            int episodeNumber = video.optInt("episode_number", e + 1);
                             JSONObject episode = new JSONObject();
-                            episode.put("id", video.optString("id"));
-                            episode.put("title", video.optString("name", video.optString("title", "Epizód " + (i + 1))));
-                            episode.put("season", video.optInt("season", Integer.parseInt(seasonKey)));
-                            episode.put("episode", video.optInt("episode", i + 1));
-                            episode.put("overview", video.optString("overview", video.optString("description", "")));
-                            episode.put("thumbnail", video.optString("thumbnail", video.optString("poster", "")));
+                            episode.put("id", imdb + ":" + seasonNumber + ":" + episodeNumber);
+                            episode.put("title", video.optString("name", episodeNumber + ". rész"));
+                            episode.put("season", seasonNumber); episode.put("episode", episodeNumber);
+                            episode.put("overview", video.optString("overview", ""));
+                            String still = video.optString("still_path", "");
+                            episode.put("thumbnail", still.isEmpty() ? "" : "https://image.tmdb.org/t/p/w780" + still);
                             mapped.put(episode);
                         }
                     }
                 }
-                ui.post(() -> {
-                    if (mapped.length() > 0) { episodes = mapped; showEpisodes(); }
-                    else status("A magyar TMDB epizódlista nem érhető el.");
-                });
-            } catch (Exception e) {
-                ui.post(() -> status("A magyar TMDB epizódlista lekérése sikertelen."));
-            }
+                if (mapped.length() == 0) {
+                    URL fallbackUrl = new URL(api + "/api/episodes?id=" + Uri.encode(imdb));
+                    HttpURLConnection fallbackConnection = (HttpURLConnection) fallbackUrl.openConnection();
+                    fallbackConnection.setConnectTimeout(12000); fallbackConnection.setReadTimeout(15000);
+                    fallbackConnection.setRequestProperty("User-Agent", "FilmTar/1.0");
+                    JSONObject fallback = new JSONObject(read(fallbackConnection.getInputStream()));
+                    JSONObject seasons = fallback.optJSONObject("seasons");
+                    if (seasons != null) {
+                        Iterator<String> keys = seasons.keys();
+                        while (keys.hasNext()) { String key = keys.next(); JSONArray values = seasons.optJSONArray(key); if (values == null) continue;
+                            for (int e = 0; e < values.length(); e++) { JSONObject video = values.optJSONObject(e); if (video == null) continue;
+                                JSONObject episode = new JSONObject(); episode.put("id", video.optString("id"));
+                                episode.put("title", video.optString("name", video.optString("title", "Epizód " + (e + 1))));
+                                episode.put("season", video.optInt("season", Integer.parseInt(key))); episode.put("episode", video.optInt("episode", e + 1));
+                                episode.put("overview", video.optString("overview", video.optString("description", "")));
+                                episode.put("thumbnail", video.optString("thumbnail", video.optString("poster", ""))); mapped.put(episode);
+                            }
+                        }
+                    }
+                }
+                ui.post(() -> { if (mapped.length() > 0) { episodes = mapped; showEpisodes(); } else status("A magyar TMDB epizódlista nem érhető el."); });
+            } catch (Exception e) { ui.post(() -> status("A magyar TMDB epizódlista lekérése sikertelen.")); }
         });
     }
 
