@@ -62,7 +62,19 @@ for (const [provider,providerId] of providers) {
   assert.equal(popularMovie.params.get('watch_region'),'HU');
   assert.equal(popularMovie.params.get('language'),'hu-HU');
   assert.equal(popularMovie.params.get('include_adult'),'false');
-  assert.equal(popularMovie.params.has('with_watch_monetization_types'),false,'monetization filter intentionally removed');
+  assert.equal(popularMovie.params.get('with_watch_monetization_types'),'flatrate','streaming catalogs must include subscription-only availability');
+  // Every provider catalog (popular/new/top + all genre shelves) must use
+  // discover and carry the exact HU subscription-provider constraints.
+  for (const entry of providerCatalogs) {
+    const query = buildStreamingDiscoverQuery(entry.id, entry.type, { today: '2026-12-08' });
+    assert.ok(query, `missing discover query for ${entry.id}`);
+    assert.equal(query.endpoint, entry.type === 'series' ? 'discover/tv' : 'discover/movie', entry.id);
+    assert.equal(query.params.get('watch_region'), 'HU', entry.id);
+    assert.equal(query.params.get('with_watch_providers'), String(providerId), entry.id);
+    assert.equal(query.params.get('with_watch_monetization_types'), 'flatrate', entry.id);
+    assert.equal(query.params.get('language'), 'hu-HU', entry.id);
+    assert.ok(!query.endpoint.includes('trending') && !query.endpoint.includes('popular'), entry.id);
+  }
   const popularSeries=buildStreamingDiscoverQuery(`hu-stream-${provider}-popular-series`,'series',{today:'2026-12-08'});
   assert.equal(popularSeries.endpoint,'discover/tv');
   assert.equal(popularSeries.params.get('vote_count.gte'),'15');

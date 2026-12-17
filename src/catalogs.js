@@ -418,6 +418,7 @@ function buildStreamingDiscoverQuery(catalogId, type, { today = getHungarianToda
     language: 'hu-HU',
     watch_region: 'HU',
     with_watch_providers: String(spec.providerId),
+    with_watch_monetization_types: 'flatrate',
     include_adult: 'false',
     sort_by: isNew ? `${dateField}.desc` : (isTop ? 'vote_average.desc' : 'popularity.desc'),
     'vote_count.gte': isTop ? (isSeries ? '150' : '300') : (isNew ? (isSeries ? '3' : '5') : (isSeries ? '15' : '25')),
@@ -441,7 +442,8 @@ async function fetchStreamingCatalogItems(catalogId, type, { skip = 0, genre = '
     },
     query.isSeries,
     0,
-    query.minVotes
+    query.minVotes,
+    true
   );
 }
 
@@ -551,12 +553,23 @@ async function resolveImdbId(tmdbId, isSeries = false) {
  * Filters raw TMDB items so ONLY items with valid posters AND already-released VOD streams are included.
  * Rejects unreleased movies or brand-new theatrical movies (< 25 days old) that have 0 streams online.
  */
-function filterPlayableTmdbItems(rawResults, isSeries = false, allowRecentDays = 25, minVotes = null) {
+function hasLatinDisplayTitle(item) {
+  const title = String(
+    item?.title || item?.name || item?.original_title || item?.original_name || ''
+  ).trim();
+  const letters = title.match(/\p{Letter}/gu) || [];
+  // language=hu-HU returns the localized title when available. Reject
+  // untranslated non-Latin titles (e.g. Tamil), including mixed-script fallbacks.
+  return letters.length > 0 && letters.every(char => /\p{Script=Latin}/u.test(char));
+}
+
+function filterPlayableTmdbItems(rawResults, isSeries = false, allowRecentDays = 25, minVotes = null, requireLatinTitle = false) {
   if (!Array.isArray(rawResults)) return [];
 
   const todayStr = getHungarianTodayDate();
   return rawResults.filter(item => {
     if (!item || !item.poster_path) return false;
+    if (requireLatinTitle && !hasLatinDisplayTitle(item)) return false;
     const dateStr = item.release_date || item.first_air_date;
     if (!dateStr) return false;
     // Don't include future unreleased dates
@@ -580,8 +593,8 @@ function filterPlayableTmdbItems(rawResults, isSeries = false, allowRecentDays =
 /**
  * Enriches TMDB search or discover items with IMDb IDs and verified posters in concurrent batches
  */
-async function enrichTmdbItems(rawResults, isSeries = false, allowRecentDays = 25, minVotes = null) {
-  const validRaw = filterPlayableTmdbItems(rawResults, isSeries, allowRecentDays, minVotes);
+async function enrichTmdbItems(rawResults, isSeries = false, allowRecentDays = 25, minVotes = null, requireLatinTitle = false) {
+  const validRaw = filterPlayableTmdbItems(rawResults, isSeries, allowRecentDays, minVotes, requireLatinTitle);
   if (validRaw.length === 0) return [];
 
   const promises = validRaw.map(async item => {
@@ -620,10 +633,10 @@ async function enrichTmdbItems(rawResults, isSeries = false, allowRecentDays = 2
 /**
  * Fetches TMDB page fast so cold-start catalog requests complete in < 800ms on Vercel.
  */
-async function fetchTwoTmdbPages(buildUrlFn, isSeries = false, allowRecentDays = 25, minVotes = null) {
+async function fetchTwoTmdbPages(buildUrlFn, isSeries = false, allowRecentDays = 25, minVotes = null, requireLatinTitle = false) {
   const r1 = await fetch(buildUrlFn(1), { signal: AbortSignal.timeout(2500) }).then(r => r.json()).catch(() => ({}));
   const combined = r1.results || [];
-  return await enrichTmdbItems(combined, isSeries, allowRecentDays, minVotes);
+  return await enrichTmdbItems(combined, isSeries, allowRecentDays, minVotes, requireLatinTitle);
 }
 
 /**
@@ -856,6 +869,9 @@ async function fetchCatalogItems(catalogId, type, { search = '', skip = 0, hostU
 
         if (shelfMatches.length > 0) {
           items = shelfMatches;
+        } else if (streamingSpec) {
+          // Never broaden a provider shelf into an unfiltered TMDB search.
+          items = [];
         } else {
           try {
             const searchType = isSeries ? 'tv' : 'movie';

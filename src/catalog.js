@@ -374,7 +374,7 @@ async function searchCatalog(type, query, catalogId = null, extra = {}) {
 
     if (isDynamicShelf) {
       const shelfResults = await fetchCatalogItems(catalogId, type, { search: trimmedQuery, skip: skipNum });
-      if (!trimmedQuery) return shelfResults;
+      if (!trimmedQuery || catalogId.startsWith('hu-stream-')) return shelfResults;
       const searchResults = await executeMultiSourceSearch(type, trimmedQuery);
       const seen = new Set();
       const merged = [];
