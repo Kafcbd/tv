@@ -1356,8 +1356,8 @@ async function inspectVkVideoGetEmbed(url, videoId, bootstrapText = '', playerHt
         report.webTokenNestedResponseKeys = tokenPayload?.response && typeof tokenPayload.response === 'object' ? Object.keys(tokenPayload.response).slice(0, 30) : [];
         report.webTokenError = String(tokenPayload?.error?.error_msg || tokenPayload?.error?.error_code || tokenPayload?.error_description || '');
         report.webTokenBodyPreview = tokenBodyText.slice(0, 600)
-          .replace(/("(?:access_token|token|client_secret|secret|hash)"\\s*:\\s*")[^"]+/gi, '$1[redacted]')
-          .replace(/(access_token|token|client_secret|secret|hash)=([^&\\s"]+)/gi, '$1=[redacted]');
+          .replace(/("(?:access_token|token|client_secret|secret|hash)"\s*:\s*")[^"]+/gi, '$1[redacted]')
+          .replace(/(access_token|token|client_secret|secret|hash)=([^&\s"]+)/gi, '$1=[redacted]');
         const tokenCandidates = Array.isArray(tokenPayload) ? tokenPayload : [tokenPayload, tokenPayload?.response, tokenPayload?.data];
         for (const candidate of tokenCandidates) {
           if (!candidate || typeof candidate !== 'object') continue;
