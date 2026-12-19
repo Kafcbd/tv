@@ -79,9 +79,11 @@ const playerScripts = summarizeVkPlayerScripts(
   '<script src="https://evil.example/player.js"></script>',
   'https://vk.com/video_ext.php?oid=-1&id=123'
 );
-assert.equal(playerScripts.length, 1);
+assert.equal(playerScripts.length, 2);
 assert.equal(playerScripts[0].host, 'vk.com');
 assert.equal(playerScripts[0].path, '/assets/player.js');
+assert.equal(playerScripts[1].host, 'vk.com');
+assert.equal(playerScripts[1].path, '/video_ext.php');
 assert.ok(!JSON.stringify(playerScripts).includes('secret'));
 
 const scriptSummary = summarizeVkPlayerScriptText(
