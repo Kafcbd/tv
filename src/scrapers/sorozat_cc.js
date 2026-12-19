@@ -1305,11 +1305,13 @@ async function inspectVkVideoGetEmbed(url, videoId, bootstrapText = '', playerHt
   report.playerHost = parsedUrl.hostname;
   if (!apiAccessToken) {
     try {
-      const coreBundle = await cfRequest('https://st.vk.com/dist/projects/vkvideo-embed/entrypoints/core_spa.773b8f46.js', {
-        timeoutMs: 15000,
-        headers: { Accept: '*/*', 'User-Agent': SOROZATCC_RESOLVER_UA }
+      const coreBundleResponse = await fetch('https://st.vk.com/dist/projects/vkvideo-embed/entrypoints/core_spa.773b8f46.js', {
+        headers: { Accept: '*/*', 'User-Agent': SOROZATCC_RESOLVER_UA },
+        signal: AbortSignal.timeout(15000)
       });
-      const bundleText = String(coreBundle?.text || '');
+      const bundleText = coreBundleResponse.ok ? await coreBundleResponse.text() : '';
+      report.coreBundleStatus = coreBundleResponse.status || 0;
+      report.coreBundleBytes = bundleText.length;
       const authConfigMatch = bundleText.match(/let a=\d+,d=\d+,\{clientSecret:c,clientId:l,authClientId:h\}=\(r=\d+,s="([^"]+)",n=(\d+)/);
       const clientIdMatch = bundleText.match(/let a=\d+,d=\d+,\{clientSecret:c,clientId:l,authClientId:h\}=\(r=(\d+),s="[^"]+",n=\d+/);
       const clientSecret = authConfigMatch?.[1] || '';
