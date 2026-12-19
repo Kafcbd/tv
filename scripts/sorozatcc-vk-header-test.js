@@ -1,5 +1,5 @@
 const assert = require('node:assert/strict');
-const { mapVkStream, extractVkMediaCandidates, extractVkApiCandidates } = require('../src/scrapers/sorozat_cc');
+const { mapVkStream, extractVkMediaCandidates, extractVkApiCandidates, summarizeVkAudioMetadata } = require('../src/scrapers/sorozat_cc');
 const resolved = {
   url: 'https://vkvd345.okcdn.ru/video.m3u8?token=redacted',
   quality: '720p', height: 720, format: 'dash_ondemand',
@@ -51,6 +51,20 @@ assert.equal(encodedApiCandidates[1].height, 720);
 assert.match(encodedApiCandidates[1].url, /token=fixture&expires=123/);
 // VK's DASH_SEP URL is a DASH manifest; the player must receive it intact so
 // it can discover the manifest's language-tagged audio AdaptationSets.
+
+
+const audioMetadata = summarizeVkAudioMetadata(JSON.stringify({
+  player: { audio_tracks: [
+    { id: 1, lang: 'en', label: 'English', codec: 'mp4a.40.2', url: 'https://vkvd345.okcdn.ru/audio.m4a?token=secret' },
+    { id: 2, lang: 'hu', label: 'Magyar', codec: 'mp4a.40.2', url: 'https://vkvd345.okcdn.ru/hu.m4a?sig=secret' }
+  ] },
+  auth_token: 'must-not-leak'
+}));
+assert.ok(audioMetadata.findings.some(item => JSON.stringify(item).includes('Magyar')));
+assert.ok(audioMetadata.findings.some(item => JSON.stringify(item).includes('"lang":"hu"')));
+assert.ok(!JSON.stringify(audioMetadata).includes('must-not-leak'));
+assert.ok(!JSON.stringify(audioMetadata).includes('token=secret'));
+assert.ok(!JSON.stringify(audioMetadata).includes('sig=secret'));
 
 // Reject unrelated third-party MP4 URLs even if they are embedded in VK HTML.
 const unrelatedCandidates = extractVkMediaCandidates(JSON.stringify({
