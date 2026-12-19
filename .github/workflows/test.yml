@@ -6,10 +6,13 @@ on:
       - main
       - test
       - merge/optimized-magyar-addon
+      - fix/sorozatcc-vk-dash-sep
+      - fix/sorozatcc-vk-hungarian-audio
   pull_request:
     branches:
       - main
       - test
+      - merge/optimized-magyar-addon
   workflow_dispatch:
 
 jobs:
@@ -26,8 +29,22 @@ jobs:
         run: npm install
       - name: Syntax-check VK diagnostic script
         run: node --check scripts/test_sorozatcc_vk_season3.js
+      - name: Syntax-check VK transport inspector
+        run: node --check scripts/inspect_vk_embed_transport.js
+      - name: Inspect VK video.getEmbed transport and DASH audio metadata path
+        run: node scripts/inspect_vk_embed_transport.js
+        continue-on-error: true
+      - name: Upload VK embed transport inspection
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: vk-embed-transport-inspection
+          path: artifacts/
+          if-no-files-found: warn
       - name: Run targeted Sorozat.cc VK season 3 live diagnostic
         run: node scripts/test_sorozatcc_vk_season3.js
+        env:
+          SOROZATCC_VK_EMBED_DIAGNOSTIC: '1'
         continue-on-error: true
       - name: Upload Sorozat.cc VK diagnostic report
         if: always()
@@ -54,5 +71,7 @@ jobs:
         run: node scripts/aggregator-context-phase4-test.js
       - name: Run final aggregator context regressions
         run: node scripts/aggregator-context-phase5-test.js
+      - name: Run focused Sorozat.cc VK playback and DASH_SEP regressions
+        run: node scripts/sorozatcc-vk-header-test.js
       - name: Run complete project test suite
         run: npm test
