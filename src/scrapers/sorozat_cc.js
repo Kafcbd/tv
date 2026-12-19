@@ -906,6 +906,9 @@ function extractVkMediaCandidates(html, pageUrl) {
     }
   });
 
+  // Also accept a JSON fragment passed by the al_video.php API fallback.
+  try { inspectObject(JSON.parse(source)); } catch {}
+
   // New VK player pages prefetch video.get results into window.cur.apiPrefetchCache.
   const prefetchMarker = source.indexOf('"apiPrefetchCache"');
   if (prefetchMarker >= 0) {
