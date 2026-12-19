@@ -825,6 +825,45 @@ function isVkPlayerUrl(value) {
   } catch { return false; }
 }
 
+function parseEmbeddedJsonAt(source, start) {
+  const text = String(source || '');
+  const first = text[start];
+  if (first !== '{' && first !== '[') return null;
+  const stack = [];
+  let inString = false;
+  let escaped = false;
+  for (let i = start; i < text.length; i++) {
+    const ch = text[i];
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (ch === '\\') escaped = true;
+      else if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '"') { inString = true; continue; }
+    if (ch === '{' || ch === '[') stack.push(ch);
+    else if (ch === '}' || ch === ']') {
+      const expected = ch === '}' ? '{' : '[';
+      if (stack.pop() !== expected) return null;
+      if (!stack.length) {
+        try { return JSON.parse(text.slice(start, i + 1)); } catch { return null; }
+      }
+    }
+  }
+  return null;
+}
+
+function walkVkObjects(value, visit, seen = new Set()) {
+  if (!value || typeof value !== 'object' || seen.has(value)) return;
+  seen.add(value);
+  visit(value);
+  if (Array.isArray(value)) {
+    for (const child of value) walkVkObjects(child, visit, seen);
+  } else {
+    for (const child of Object.values(value)) walkVkObjects(child, visit, seen);
+  }
+}
+
 function extractVkMediaCandidates(html, pageUrl) {
   const source = decodeEntities(String(html || ''))
     .replace(/\\u0026/gi, '&')
@@ -841,58 +880,142 @@ function extractVkMediaCandidates(html, pageUrl) {
       const host = url.hostname.toLowerCase();
       if (host === 'vk.com' || host.endsWith('.vk.com') ||
           host === 'vkvideo.ru' || host.endsWith('.vkvideo.ru')) return;
-      if (!/\.(?:m3u8|mp4|mpd)(?:$|[?#])/i.test(url.href)) return;
       if (url.href.length > 8192) return;
-      const quality = String(label || '').match(/(?:^|[^0-9])(2160|1440|1080|720|480|360)(?:p)?(?:$|[^0-9])/i)?.[1] || '';
-      const height = Number(quality) || (/\.m3u8/i.test(url.pathname) ? 1080 : 720);
+      const key = String(label || '').toLowerCase();
+      const qualityMatch = key.match(/(?:^|[^0-9])(2160|1440|1080|720|480|360)(?:p)?(?:$|[^0-9])/i);
+      const extensionMatch = url.href.match(/\.(?:m3u8|mp4|mpd)(?:$|[?#])/i);
+      const knownCdn = /(?:^|\.)(?:okcdn\.ru|vkuservideo\.net|vkuserlive\.net|userapi\.com)$/i.test(host);
+      const knownFormat = /^(?:mp4|url|cache)[_-]?(?:2160|1440|1080|720|480|360)$/.test(key) ||
+        /^(?:hls|hls_live|hls_ondemand|dash|dash_live|dash_ondemand)$/.test(key);
+      if (!extensionMatch && !(knownCdn && knownFormat)) return;
+      const height = Number(qualityMatch?.[1]) ||
+        (/(?:2160|1440|1080)/.test(key) ? Number(key.match(/2160|1440|1080/)[0]) : 0) ||
+        (/(?:720|480|360)/.test(key) ? Number(key.match(/720|480|360/)[0]) : 0) ||
+        (/\.m3u8/i.test(url.pathname) || /^hls/.test(key) ? 1080 : 720);
+      const format = key || (extensionMatch?.[0] || '').replace(/^\./, '').toLowerCase();
       const old = found.get(url.href);
-      if (!old || height > old.height) found.set(url.href, { url: url.href, height });
+      if (!old || height > old.height) found.set(url.href, { url: url.href, height, format, host });
     } catch {}
   };
 
-  for (const match of source.matchAll(/["'](?:url|file|src|hls|dash|manifest)(?:_?(2160|1440|1080|720|480|360))?["']\s*:\s*["']([^"']+)["']/gi)) {
-    add(match[2], match[1] || match[0]);
+  const inspectObject = root => walkVkObjects(root, object => {
+    for (const [key, value] of Object.entries(object)) {
+      if (typeof value === 'string' && /^(?:mp4|url|cache)[_-]?(?:2160|1440|1080|720|480|360)$|^(?:hls|hls_live|hls_ondemand|dash|dash_live|dash_ondemand)$/i.test(key)) {
+        add(value, key);
+      }
+    }
+  });
+
+  // New VK player pages prefetch video.get results into window.cur.apiPrefetchCache.
+  const prefetchMarker = source.indexOf('"apiPrefetchCache"');
+  if (prefetchMarker >= 0) {
+    const arrayStart = source.indexOf('[', prefetchMarker);
+    if (arrayStart >= 0) inspectObject(parseEmbeddedJsonAt(source, arrayStart));
   }
-  for (const match of source.matchAll(/https?:\/\/[^\s"'<>\\]+/gi)) add(match[0]);
+
+  // Older embeds expose playerParams directly in the page.
+  for (const match of source.matchAll(/(?:var\s+playerParams\s*=|window\.PlayerParams\s*=|playerParams\s*:)\s*(\{[\s\S]{1,250000}?\})\s*;?/gi)) {
+    try { inspectObject(JSON.parse(match[1])); } catch {}
+  }
+
+  // Legacy direct media URLs remain supported.
+  for (const match of source.matchAll(/https?:\/\/[^\s"'<>\\]+/gi)) add(match[0], '');
   return [...found.values()].sort((a, b) => b.height - a.height);
+}
+
+function extractVkVideoId(url) {
+  try {
+    const parsed = new URL(url);
+    const oid = parsed.searchParams.get('oid');
+    const id = parsed.searchParams.get('id');
+    if (oid && id && /^-?\d+$/.test(oid) && /^\d+$/.test(id)) return oid + '_' + id;
+    const match = parsed.pathname.match(/\/(?:video|clip)(-?\d+_\d+)/i);
+    return match?.[1] || '';
+  } catch { return ''; }
+}
+
+function extractVkApiCandidates(responseText, pageUrl) {
+  let text = String(responseText || '').trim();
+  if (text.startsWith('<!--')) text = text.slice(4).trim();
+  let payload;
+  try { payload = JSON.parse(text); } catch { return []; }
+  const found = [];
+  walkVkObjects(payload, object => {
+    const player = object.player && typeof object.player === 'object' ? object.player : null;
+    const params = player?.params;
+    if (params) found.push(...extractVkMediaCandidates(JSON.stringify(params), pageUrl));
+    if (object.files && typeof object.files === 'object') {
+      found.push(...extractVkMediaCandidates(JSON.stringify(object.files), pageUrl));
+    }
+  });
+  const unique = new Map();
+  for (const item of found) if (!unique.has(item.url)) unique.set(item.url, item);
+  return [...unique.values()].sort((a, b) => b.height - a.height);
 }
 
 async function resolveVkPlayerPage(url) {
   const debug = { stage: 'request', inputHost: '' };
   try { debug.inputHost = new URL(url).hostname.toLowerCase(); } catch {}
-  const fail = reason => {
-    debug.reason = reason;
+  const recordDebug = () => {
     if (!globalThis.__sorozatResolverDebug) globalThis.__sorozatResolverDebug = [];
     globalThis.__sorozatResolverDebug.push(debug);
-    return null;
   };
+  const fail = reason => { debug.reason = reason; recordDebug(); return null; };
   if (!isVkPlayerUrl(url)) return fail('unsupported_vk_player_url');
-  const page = await cfRequest(url, {
-    timeoutMs: 12000,
-    headers: {
-      Referer: BASE_URL + '/',
-      Origin: 'https://vk.com',
-      'User-Agent': SOROZATCC_RESOLVER_UA,
-      Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8'
-    }
-  });
+  const headers = {
+    Referer: BASE_URL + '/',
+    Origin: 'https://vk.com',
+    'User-Agent': SOROZATCC_RESOLVER_UA,
+    Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8'
+  };
+  const page = await cfRequest(url, { timeoutMs: 12000, headers });
   if (!page) return fail('vk_player_request_failed');
   debug.status = page.status;
   debug.bodyLength = String(page.text || '').length;
   try { debug.finalHost = new URL(page.finalUrl || url).hostname.toLowerCase(); } catch {}
   if (page.status !== 200 || !page.text) return fail('vk_player_http_not_200');
-  const candidates = extractVkMediaCandidates(page.text, page.finalUrl || url).filter(item => item.height <= 1080);
+
+  let candidates = extractVkMediaCandidates(page.text, page.finalUrl || url);
+  debug.htmlCandidateCount = candidates.length;
+
+  // VK's current embed endpoint returns player params through al_video.php.
+  if (!candidates.length) {
+    const videoId = extractVkVideoId(page.finalUrl || url) || extractVkVideoId(url);
+    debug.videoIdFound = Boolean(videoId);
+    if (videoId) {
+      const api = await cfRequest('https://vk.com/al_video.php?act=show', {
+        method: 'POST',
+        body: new URLSearchParams({ act: 'show', al: '1', video: videoId }).toString(),
+        timeoutMs: 12000,
+        headers: {
+          ...headers,
+          Referer: page.finalUrl || url,
+          'Content-Type': 'application/x-www-form-urlencoded',
+          'X-Requested-With': 'XMLHttpRequest',
+          Accept: '*/*'
+        }
+      });
+      debug.apiStatus = api?.status || 0;
+      debug.apiBodyLength = String(api?.text || '').length;
+      candidates = api?.status === 200
+        ? extractVkApiCandidates(api.text, page.finalUrl || url)
+        : [];
+      debug.apiCandidateCount = candidates.length;
+    }
+  }
+
+  candidates = candidates.filter(item => item.height <= 1080);
   debug.candidateCount = candidates.length;
   debug.candidateHeights = candidates.map(item => item.height);
   if (!candidates.length) return fail('vk_media_url_not_found');
   const selected = candidates[0];
   debug.stage = 'resolved';
-  if (!globalThis.__sorozatResolverDebug) globalThis.__sorozatResolverDebug = [];
-  globalThis.__sorozatResolverDebug.push(debug);
+  recordDebug();
   return {
     url: selected.url,
     quality: selected.height + 'p',
     height: selected.height,
+    format: selected.format,
     requestHeaders: {
       Referer: page.finalUrl || url,
       Origin: (() => { try { return new URL(page.finalUrl || url).origin; } catch { return 'https://vk.com'; } })(),
@@ -907,7 +1030,9 @@ function mapVkStream(resolved, meta, sourceContext = null) {
   if (!url || !Number.isFinite(height) || height <= 0 || height > 1080) return null;
   try {
     const parsed = new URL(url);
-    if (parsed.protocol !== 'https:' || !/\.(?:m3u8|mp4|mpd)(?:$|[?#])/i.test(parsed.href)) return null;
+    const knownCdn = /(?:^|\.)(?:okcdn\.ru|vkuservideo\.net|vkuserlive\.net|userapi\.com)$/i.test(parsed.hostname); 
+    const knownFormat = /^(?:mp4|url|cache)[_-]?(?:2160|1440|1080|720|480|360)$|^(?:hls|hls_live|hls_ondemand|dash|dash_live|dash_ondemand)$/i.test(String(resolved?.format || ''));
+    if (parsed.protocol !== 'https:' || (!/\.(?:m3u8|mp4|mpd)(?:$|[?#])/i.test(parsed.href) && !(knownCdn && knownFormat))) return null;
   } catch { return null; }
   const title = String(meta.hungarianTitle || meta.englishTitle || 'Sorozat');
   const episodeTag = meta.type === 'series'
