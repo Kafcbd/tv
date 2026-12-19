@@ -1040,6 +1040,7 @@ function summarizeVkAudioMetadata(responseText) {
     const snippet = raw.slice(start, end)
       .replace(/https?:\\?\/\\?\/[^\s"'<>\\]+/gi, '[url-redacted]')
       .replace(/(["']?(?:token|tkn|auth|sig|signature|key|expires?|session|csrf|track[_-]?code|web[_-]?token)["']?\s*[:=]\s*["'])[^"']*(["'])/gi, '$1[redacted]$2')
+      .replace(/([?&](?:token|tkn|auth|sig|signature|key|expires?|session|csrf)=)[^&\s"'<>\\]+/gi, '$1[redacted]')
       .replace(/\s+/g, ' ')
       .slice(0, 420);
     if (!rawContexts.includes(snippet)) rawContexts.push(snippet);
