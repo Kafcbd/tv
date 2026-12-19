@@ -991,7 +991,7 @@ function summarizeVkAudioMetadata(responseText) {
   try { payload = JSON.parse(text); } catch {}
   const findings = [];
   const visited = new Set();
-  const sensitiveKey = /token|cookie|secret|signature|(^|[_-])sig($|[_-])|auth|expires|session|csrf/i;
+  const sensitiveKey = /token|cookie|secret|signature|(^|[_-])sig($|[_-])|auth|expires|session|csrf|track[_-]?code|web[_-]?token/i;
   const relevantKey = /audio|lang|track|label|subtitle|caption|preselect|media.?type|mime.?type|codec/i;
   const safeValue = (key, value) => {
     if (sensitiveKey.test(key)) return '[redacted]';
@@ -1003,7 +1003,7 @@ function summarizeVkAudioMetadata(responseText) {
           return parsed.origin + parsed.pathname + (parsed.search ? '?[query-redacted]' : '');
         } catch { return '[url-redacted]'; }
       }
-      return trimmed.replace(/([?&](?:token|auth|sig|signature|key|expires?|session|csrf)=)[^&\s"'<>]+/gi, '$1[redacted]').slice(0, 180);
+      return trimmed.replace(/([?&](?:token|tkn|auth|sig|signature|key|expires?|session|csrf)=)[^&\s"'<>]+/gi, '$1[redacted]').slice(0, 180);
     }
     if (value == null || typeof value === 'number' || typeof value === 'boolean') return value;
     return Array.isArray(value) ? '[array:' + value.length + ']' : '[object]';
@@ -1039,7 +1039,7 @@ function summarizeVkAudioMetadata(responseText) {
     const end = Math.min(raw.length, match.index + 300);
     const snippet = raw.slice(start, end)
       .replace(/https?:\\?\/\\?\/[^\s"'<>\\]+/gi, '[url-redacted]')
-      .replace(/(["']?(?:token|auth|sig|signature|key|expires?|session|csrf)["']?\s*[:=]\s*["'])[^"']*(["'])/gi, '$1[redacted]$2')
+      .replace(/(["']?(?:token|tkn|auth|sig|signature|key|expires?|session|csrf|track[_-]?code|web[_-]?token)["']?\s*[:=]\s*["'])[^"']*(["'])/gi, '$1[redacted]$2')
       .replace(/\s+/g, ' ')
       .slice(0, 420);
     if (!rawContexts.includes(snippet)) rawContexts.push(snippet);
