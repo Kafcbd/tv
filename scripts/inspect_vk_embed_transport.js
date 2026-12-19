@@ -48,7 +48,7 @@ async function main() {
       item.bytes = Buffer.byteLength(body);
       if (response.ok) {
         for (const term of TERMS) {
-          const radius = /window\\.vkApi|setApiConfig|apiConfigDomains|setAccessToken/.test(term) ? 14000 : 420;
+          const radius = /window\.vkApi|setApiConfig|apiConfigDomains|setAccessToken/.test(term) ? 14000 : 420;
           const hits = contexts(body, term, radius, 4);
           if (hits.length) item.terms[term] = hits;
         }
