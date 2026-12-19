@@ -1,5 +1,5 @@
 const assert = require('node:assert/strict');
-const { mapVkStream, extractVkMediaCandidates, extractVkApiCandidates, summarizeVkAudioMetadata } = require('../src/scrapers/sorozat_cc');
+const { mapVkStream, extractVkMediaCandidates, extractVkApiCandidates, summarizeVkAudioMetadata, summarizeVkPlayerScripts, summarizeVkPlayerScriptText } = require('../src/scrapers/sorozat_cc');
 const resolved = {
   url: 'https://vkvd345.okcdn.ru/video.m3u8?token=redacted',
   quality: '720p', height: 720, format: 'dash_ondemand',
@@ -71,5 +71,27 @@ const unrelatedCandidates = extractVkMediaCandidates(JSON.stringify({
   url1080: 'https://unrelated.example/video.mp4'
 }), 'https://vk.com/video_ext.php?oid=-1&id=15727395612767');
 assert.equal(unrelatedCandidates.length, 0);
+
+
+const playerScripts = summarizeVkPlayerScripts(
+  '<script src="/assets/player.js?token=secret"></script>' +
+  '<script src="https://vk.com/video_ext.php?sig=secret"></script>' +
+  '<script src="https://evil.example/player.js"></script>',
+  'https://vk.com/video_ext.php?oid=-1&id=123'
+);
+assert.equal(playerScripts.length, 1);
+assert.equal(playerScripts[0].host, 'vk.com');
+assert.equal(playerScripts[0].path, '/assets/player.js');
+assert.ok(!JSON.stringify(playerScripts).includes('secret'));
+
+const scriptSummary = summarizeVkPlayerScriptText(
+  'const audioTracks=[{id:2,lang:"hu",label:"Magyar"}];' +
+  'fetch("/al_video.php?act=show&token=secret");' +
+  'const trackUrl="https://vkvd345.okcdn.ru/audio.m4a?sig=secret";'
+);
+assert.ok(scriptSummary.findings.some(value => value.includes('Magyar')));
+assert.ok(scriptSummary.findings.some(value => value.includes('al_video.php')));
+assert.ok(!JSON.stringify(scriptSummary).includes('token=secret'));
+assert.ok(!JSON.stringify(scriptSummary).includes('sig=secret'));
 
 console.log('Sorozat.cc VK playback-header tests passed');
