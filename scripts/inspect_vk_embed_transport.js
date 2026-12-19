@@ -18,7 +18,7 @@ const TERMS = [
   'setApiConfig:n1', 'accessToken', 'authorizationHeader', 'apiConfigDomains',
   'window.vkApi', 'setLoginConfig', 'localStorage', 'getAccessToken', 'setAccessToken',
   'window.vk', 'apiConfig.version', 'apiConfig.authorizationHeader', 'window.ajax',
-  'web_token', 'onTokenRegenerate', 'auth.getToken', 'new eu({token', 'baseUrl', 'filteredParams', 'credentials:');,
+  'web_token', 'onTokenRegenerate', 'auth.getToken', 'new eu({token', 'baseUrl', 'filteredParams', 'credentials:',
   'webpackChunk', 'chunkFilename', 'chunks/', '__webpack_require__.u', 'i.u=', 'script.src'
 ];
 const REDACT = (value, maxLength = 1800) => String(value || '')
