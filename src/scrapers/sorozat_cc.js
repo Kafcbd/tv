@@ -841,23 +841,19 @@ function extractVkMediaCandidates(html, pageUrl) {
       const host = url.hostname.toLowerCase();
       if (host === 'vk.com' || host.endsWith('.vk.com') ||
           host === 'vkvideo.ru' || host.endsWith('.vkvideo.ru')) return;
-      if (!/\\.(?:m3u8|mp4|mpd)(?:$|[?#])/i.test(url.href)) return;
+      if (!/\.(?:m3u8|mp4|mpd)(?:$|[?#])/i.test(url.href)) return;
       if (url.href.length > 8192) return;
       const quality = String(label || '').match(/(?:^|[^0-9])(2160|1440|1080|720|480|360)(?:p)?(?:$|[^0-9])/i)?.[1] || '';
-      const height = Number(quality) || (/\\.m3u8/i.test(url.pathname) ? 1080 : 720);
+      const height = Number(quality) || (/\.m3u8/i.test(url.pathname) ? 1080 : 720);
       const old = found.get(url.href);
       if (!old || height > old.height) found.set(url.href, { url: url.href, height });
     } catch {}
   };
 
-  // VK player configuration commonly exposes quality-specific URL fields.
-  for (const match of source.matchAll(/["'](?:url|file|src|hls|dash|manifest)(?:_?(2160|1440|1080|720|480|360))?["']\\s*:\\s*["']([^"']+)["']/gi)) {
+  for (const match of source.matchAll(/["'](?:url|file|src|hls|dash|manifest)(?:_?(2160|1440|1080|720|480|360))?["']\s*:\s*["']([^"']+)["']/gi)) {
     add(match[2], match[1] || match[0]);
   }
-  // Also inspect literal media URLs in scripts/configuration payloads.
-  for (const match of source.matchAll(/https?:\\/\\/[^\\s"'<>\\\\]+/gi)) {
-    add(match[0]);
-  }
+  for (const match of source.matchAll(/https?:\/\/[^\s"'<>\\]+/gi)) add(match[0]);
   return [...found.values()].sort((a, b) => b.height - a.height);
 }
 
@@ -885,8 +881,7 @@ async function resolveVkPlayerPage(url) {
   debug.bodyLength = String(page.text || '').length;
   try { debug.finalHost = new URL(page.finalUrl || url).hostname.toLowerCase(); } catch {}
   if (page.status !== 200 || !page.text) return fail('vk_player_http_not_200');
-  const candidates = extractVkMediaCandidates(page.text, page.finalUrl || url)
-    .filter(item => item.height <= 1080);
+  const candidates = extractVkMediaCandidates(page.text, page.finalUrl || url).filter(item => item.height <= 1080);
   debug.candidateCount = candidates.length;
   debug.candidateHeights = candidates.map(item => item.height);
   if (!candidates.length) return fail('vk_media_url_not_found');
@@ -897,6 +892,7 @@ async function resolveVkPlayerPage(url) {
   return {
     url: selected.url,
     quality: selected.height + 'p',
+    height: selected.height,
     requestHeaders: {
       Referer: page.finalUrl || url,
       Origin: (() => { try { return new URL(page.finalUrl || url).origin; } catch { return 'https://vk.com'; } })(),
@@ -907,11 +903,11 @@ async function resolveVkPlayerPage(url) {
 
 function mapVkStream(resolved, meta, sourceContext = null) {
   const url = String(resolved?.url || '').trim();
-  const height = Number(resolved?.height || String(resolved?.quality || '').match(/\\d+/)?.[0] || 0);
+  const height = Number(resolved?.height || String(resolved?.quality || '').match(/\d+/)?.[0] || 0);
   if (!url || !Number.isFinite(height) || height <= 0 || height > 1080) return null;
   try {
     const parsed = new URL(url);
-    if (parsed.protocol !== 'https:' || !/\\.(?:m3u8|mp4|mpd)(?:$|[?#])/i.test(parsed.href)) return null;
+    if (parsed.protocol !== 'https:' || !/\.(?:m3u8|mp4|mpd)(?:$|[?#])/i.test(parsed.href)) return null;
   } catch { return null; }
   const title = String(meta.hungarianTitle || meta.englishTitle || 'Sorozat');
   const episodeTag = meta.type === 'series'
@@ -920,7 +916,7 @@ function mapVkStream(resolved, meta, sourceContext = null) {
   const quality = height >= 1080 ? '1080p' : height >= 720 ? '720p' : height + 'p';
   return {
     name: '[HU] Sorozat.cc VK ' + quality,
-    title: title + (episodeTag ? '\\n' + episodeTag + ' • ' : '\\n') + '🇭🇺 Sorozat.cc • VK • ' + quality,
+    title: title + (episodeTag ? '\n' + episodeTag + ' • ' : '\n') + '🇭🇺 Sorozat.cc • VK • ' + quality,
     url,
     quality,
     height,
@@ -931,12 +927,10 @@ function mapVkStream(resolved, meta, sourceContext = null) {
     behaviorHints: {
       notWebReady: false,
       bingeGroup: 'hu-sorozatcc-vk-' + height,
-      proxyHeaders: {
-        request: {
-          Referer: resolved.requestHeaders?.Referer || 'https://vk.com/',
-          'User-Agent': SOROZATCC_RESOLVER_UA
-        }
-      }
+      proxyHeaders: { request: {
+        Referer: resolved.requestHeaders?.Referer || 'https://vk.com/',
+        'User-Agent': SOROZATCC_RESOLVER_UA
+      } }
     }
   };
 }
