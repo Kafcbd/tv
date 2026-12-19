@@ -910,7 +910,7 @@ function extractVkMediaCandidates(html, pageUrl) {
 
   const inspectObject = root => walkVkObjects(root, object => {
     for (const [key, value] of Object.entries(object)) {
-      if (typeof value === 'string' && /^(?:mp4|url|cache)[_-]?(?:2160|1440|1080|720|480|360)$|^(?:hls|hls_live|hls_ondemand|dash|dash_live|dash_ondemand|dash_sep)$/i.test(key)) {
+      if (typeof value === 'string' && /^(?:mp4|url|cache)[_-]?(?:2160|1440|1080|720|480|360)$|^(?:hls|hls_live|hls_ondemand|dash|dash_live|dash_ondemand|dash_sep|dash_streams)$/i.test(key)) {
         add(value, key);
       }
     }
@@ -951,7 +951,8 @@ function vkCandidatePlaybackRank(candidate) {
   // DASH_SEP is VK's separate audio/video DASH representation. Prefer it over
   // a progressive MP4 when available so the player can discover the MPD's
   // language-tagged audio AdaptationSets instead of being locked to one muxed track.
-  if (format === 'dash_streams') return 6;\n  if (format === 'dash_sep') return 5;
+  if (format === 'dash_streams') return 6;
+  if (format === 'dash_sep') return 5;
   if (/^(?:mp4|url|cache)(?:[_-]?(?:2160|1440|1080|720|480|360))?$/.test(format)) return 4;
   if (/^hls(?:_|$)/.test(format) || /\.m3u8(?:$|[?#])/i.test(String(candidate?.url || ''))) return 3;
   if (/^dash(?:_|$)/.test(format) || /\.mpd(?:$|[?#])/i.test(String(candidate?.url || ''))) return 2;
@@ -1468,7 +1469,9 @@ async function inspectVkVideoGetEmbed(url, videoId, bootstrapText = '', playerHt
   report.videoKeys = Object.keys(video || {}).slice(0, 60);
   report.videoDataKeys = Object.keys(videoData || {}).slice(0, 80);
   report.filesKeys = files && typeof files === 'object' ? Object.keys(files).slice(0, 40) : [];
-  report.videoHeight = Number(video?.height || videoData?.height || 0);\n  Object.defineProperty(report, '_files', { value: files && typeof files === 'object' ? files : {}, enumerable: false });\n  const audioKeys = /^(?:audio|audio_tracks|audioTracks|audio_streams|audioStreams|availableAudioStreams)$/i;
+  report.videoHeight = Number(video?.height || videoData?.height || 0);
+  Object.defineProperty(report, '_files', { value: files && typeof files === 'object' ? files : {}, enumerable: false });
+  const audioKeys = /^(?:audio|audio_tracks|audioTracks|audio_streams|audioStreams|availableAudioStreams)$/i;
   walkVkObjects(videoData, object => {
     for (const [key, value] of Object.entries(object || {})) {
       if (!audioKeys.test(key) || !Array.isArray(value)) continue;
@@ -1485,7 +1488,8 @@ async function inspectVkVideoGetEmbed(url, videoId, bootstrapText = '', playerHt
     }
   });
   const fileEntries = files && typeof files === 'object' ? Object.entries(files) : [];
-  if (options.probeManifests === false) return report;\n  const dashEntries = fileEntries.filter(([key, value]) => /dash/i.test(key) && (options.probeManifests !== 'dash_streams' || key === 'dash_streams') && typeof value === 'string' && /^https:\/\//i.test(value)).slice(0, 4);
+  if (options.probeManifests === false) return report;
+  const dashEntries = fileEntries.filter(([key, value]) => /dash/i.test(key) && (options.probeManifests !== 'dash_streams' || key === 'dash_streams') && typeof value === 'string' && /^https:\/\//i.test(value)).slice(0, 4);
   for (const [key, manifestUrl] of dashEntries) {
     const item = { fileKey: key, host: '', status: 0, contentType: '', bytes: 0, audioAdaptationSets: [] };
     try { item.host = new URL(manifestUrl).hostname.toLowerCase(); } catch {}
@@ -1673,7 +1677,7 @@ function mapVkStream(resolved, meta, sourceContext = null) {
   try {
     const parsed = new URL(url);
     const knownCdn = /(?:^|\.)(?:okcdn\.ru|vkuservideo\.net|vkuserlive\.net|userapi\.com)$/i.test(parsed.hostname); 
-    const knownFormat = /^(?:mp4|url|cache)[_-]?(?:2160|1440|1080|720|480|360)$|^(?:hls|hls_live|hls_ondemand|dash|dash_live|dash_ondemand|dash_sep)$/i.test(String(resolved?.format || ''));
+    const knownFormat = /^(?:mp4|url|cache)[_-]?(?:2160|1440|1080|720|480|360)$|^(?:hls|hls_live|hls_ondemand|dash|dash_live|dash_ondemand|dash_sep|dash_streams)$/i.test(String(resolved?.format || ''));
     if (parsed.protocol !== 'https:' || (!/\.(?:m3u8|mp4|mpd)(?:$|[?#])/i.test(parsed.href) && !(knownCdn && knownFormat))) return null;
   } catch { return null; }
   const title = String(meta.hungarianTitle || meta.englishTitle || 'Sorozat');
