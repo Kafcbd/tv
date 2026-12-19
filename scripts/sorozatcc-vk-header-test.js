@@ -90,12 +90,15 @@ assert.ok(!JSON.stringify(playerScripts).includes('secret'));
 
 const scriptSummary = summarizeVkPlayerScriptText(
   'const audioTracks=[{id:2,lang:"hu",label:"Magyar"}];' +
-  'fetch("/al_video.php?act=show&token=secret");' +
+  'fetch("/al_video.php?act=show&token=secret&tkn=private");' +
+  'const track_code="video_private_track_code";' +
   'const trackUrl="https://vkvd345.okcdn.ru/audio.m4a?sig=secret";'
 );
 assert.ok(scriptSummary.findings.some(value => value.includes('Magyar')));
 assert.ok(scriptSummary.findings.some(value => value.includes('al_video.php')));
 assert.ok(!JSON.stringify(scriptSummary).includes('token=secret'));
 assert.ok(!JSON.stringify(scriptSummary).includes('sig=secret'));
+assert.ok(!JSON.stringify(scriptSummary).includes('tkn=private'));
+assert.ok(!JSON.stringify(scriptSummary).includes('video_private_track_code'));
 
 console.log('Sorozat.cc VK playback-header tests passed');
