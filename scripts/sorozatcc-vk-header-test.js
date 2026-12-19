@@ -35,6 +35,21 @@ assert.equal(dashSepStream.embed.format, 'dash_sep');
 assert.equal(dashSepStream.embed.cdnHost, 'vkvd345.okcdn.ru');
 assert.equal(dashSepStream.quality, '720p');
 
+const multiAudioCandidates = extractVkMediaCandidates(JSON.stringify({
+  dash_sep: 'https://vkvd345.okcdn.ru/?token=separate',
+  dash_streams: 'https://vk6-3.vkuser.net/manifest.mpd?token=multi'
+}), 'https://vk.com/video_ext.php?oid=-1&id=15727395612767');
+assert.equal(multiAudioCandidates.length, 2);
+assert.equal(multiAudioCandidates[0].format, 'dash_streams');
+assert.equal(multiAudioCandidates[0].host, 'vk6-3.vkuser.net');
+const multiAudioStream = mapVkStream({
+  ...multiAudioCandidates[0],
+  quality: multiAudioCandidates[0].height + 'p',
+  requestHeaders: resolved.requestHeaders
+}, {type:'series',hungarianTitle:'A visszatérők',season:3,episode:4});
+assert.ok(multiAudioStream);
+assert.equal(multiAudioStream.embed.format, 'dash_streams');
+
 
 const encodedApiCandidates = extractVkApiCandidates(JSON.stringify({
   player: {
