@@ -12,10 +12,10 @@ const TERMS = [
   'audioTracksMap', 'audioStreamsMap', '/method/${this.method}',
   'bodyParams', 'apiConfig', 'apiConfig.accessToken', 'access_token',
   'getEmbed(e', 'callApi(e,t)', 'videoApi.getEmbed', 'refDomain', 'partnerName',
-  'api.vk.ru', 'api.vk.com', 'fetchOptions.method', 'URLSearchParams'
+  'api.vk.ru', 'api.vk.com', 'fetchOptions.method', 'URLSearchParams',\n  'async function eN', 'function eN', 'eN(e,t)', 'methodParams', 'apiConfig.domain',\n  'new URL', 'fetch(', 'requestUrl', 'method}', 'this.url'
 ];
 const REDACT = value => String(value || '')
-  .replace(/https?:\/\/[^\s"'<>]+/g, '[URL]')
+  .replace(/https?:\/\/[^\s"'<>]+/g, value => { try { const u = new URL(value); return u.origin + u.pathname + (u.search ? '?[query-redacted]' : ''); } catch { return '[URL]'; } })
   .replace(/([?&](?:token|auth|sig|signature|hash|access_token|key|expires?|tkn)=)[^&"'\s]+/gi, '$1[REDACTED]')
   .replace(/(["'](?:hash|token|access_token|track_code)["']\s*:\s*["'])[^"']+(["'])/gi, '$1[REDACTED]$2')
   .replace(/\s+/g, ' ')
