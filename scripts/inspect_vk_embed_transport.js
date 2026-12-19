@@ -18,9 +18,10 @@ const TERMS = [
   'setApiConfig:n1', 'accessToken', 'authorizationHeader', 'apiConfigDomains',
   'window.vkApi', 'setLoginConfig', 'localStorage', 'getAccessToken', 'setAccessToken',
   'window.vk', 'apiConfig.version', 'apiConfig.authorizationHeader', 'window.ajax',
-  'web_token', 'onTokenRegenerate', 'auth.getToken', 'new eu({token', 'baseUrl', 'filteredParams', 'credentials:',
-  's$.L2', 's$.i,
-  'webpackChunk', 'chunkFilename', 'chunks/', '__webpack_require__.u', 'i.u=', 'script.src'
+  'web_token', 'onTokenRegenerate', 'auth.getToken', 'new eu({token', 'baseUrl',
+  'filteredParams', 'credentials:', 's$.L2', 's$.i$', 'client_secret', 'client_id',
+  'video.getWebToken', 'auth.getAnonymToken', 'get_anonym_token', 'login.vk.ru',
+  'oauth.vk.ru', 'apiDomain'
 ];
 const REDACT = (value, maxLength = 1800) => String(value || '')
   .replace(/https?:\/\/[^\s"'<>]+/g, value => { try { const u = new URL(value); return u.origin + u.pathname + (u.search ? '?[query-redacted]' : ''); } catch { return '[URL]'; } })
@@ -50,7 +51,7 @@ async function main() {
       item.bytes = Buffer.byteLength(body);
       if (response.ok) {
         for (const term of TERMS) {
-          const radius = /window\.vkApi|setApiConfig|apiConfigDomains|setAccessToken/.test(term) ? 14000 : /web_token|onTokenRegenerate|auth\.getToken|s\$\.|client_secret|auth\.getAnonymToken|video\.getWebToken/.test(term) ? 10000 : 420;
+          const radius = /(?:window\.vkApi|setApiConfig|apiConfigDomains|setAccessToken)/.test(term) ? 14000 : /(?:web_token|onTokenRegenerate|auth\.getToken|s\$\.)/.test(term) ? 10000 : 420;
           const hits = contexts(body, term, radius, 4);
           if (hits.length) item.terms[term] = hits;
         }
