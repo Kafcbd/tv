@@ -49,6 +49,9 @@ assert.equal(encodedApiCandidates[0].format, 'url720');
 assert.equal(encodedApiCandidates[0].height, 720);
 assert.match(encodedApiCandidates[0].url, /token=fixture&expires=123/);
 assert.equal(encodedApiCandidates[1].format, 'dash_sep');
+// Prefer VK's separate DASH representation over a progressive MP4 so the
+// downstream player can expose any language-tagged audio tracks in the MPD.
+assert.equal(encodedApiCandidates[0].format, 'dash_sep');
 
 // Reject unrelated third-party MP4 URLs even if they are embedded in VK HTML.
 const unrelatedCandidates = extractVkMediaCandidates(JSON.stringify({

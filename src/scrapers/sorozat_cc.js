@@ -948,10 +948,13 @@ function extractVkMediaCandidates(html, pageUrl) {
 
 function vkCandidatePlaybackRank(candidate) {
   const format = String(candidate?.format || '').toLowerCase();
+  // DASH_SEP is VK's separate audio/video DASH representation. Prefer it over
+  // a progressive MP4 when available so the player can discover the MPD's
+  // language-tagged audio AdaptationSets instead of being locked to one muxed track.
+  if (format === 'dash_sep') return 5;
   if (/^(?:mp4|url|cache)(?:[_-]?(?:2160|1440|1080|720|480|360))?$/.test(format)) return 4;
   if (/^hls(?:_|$)/.test(format) || /\.m3u8(?:$|[?#])/i.test(String(candidate?.url || ''))) return 3;
   if (/^dash(?:_|$)/.test(format) || /\.mpd(?:$|[?#])/i.test(String(candidate?.url || ''))) return 2;
-  if (format === 'dash_sep') return 1;
   return 0;
 }
 
