@@ -1150,7 +1150,7 @@ function summarizeVkPlayerScriptText(scriptText) {
   // Capture the exact audio-selection state and setter call sites separately.
   const symbolPatterns = [
     ['set_audio_stream_call', /\bsetAudioStream\s*\(/ig],
-    ['audio_stream_state', /(?:desiredState\.audioStream|audioStream\.getState|audioStream\.startTransitionTo)/ig],
+    ['audio_stream_state_symbol', /(?:desiredState\.audioStream|audioStream\.getState|audioStream\.startTransitionTo)/ig],
     ['available_audio_streams', /(?:availableAudioStreams|currentAudioStream)\$?/ig],
     ['audio_variant_selection', /(?:kind\s*===?\s*["']audio|trackId\s*===?|language\s*===?)/ig]
   ];
