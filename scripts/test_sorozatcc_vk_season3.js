@@ -22,27 +22,47 @@ const { cfRequest } = require('../src/utils/http');
       const scrapeDebug = getLastSorozatCcDebug?.() || null;
       const vkDiagnostics = Array.isArray(scrapeDebug?.vkDiagnostics) ? scrapeDebug.vkDiagnostics : [];
       const vkProbes = [];
-      for (const stream of vk) {
-        let probe = null;
-        try {
-          const response = await cfRequest(stream.url, {
-            timeoutMs: 10000,
-            headers: { Referer: 'https://vk.com/', Origin: 'https://vk.com', Range: 'bytes=0-1', Accept: '*/*' }
-          });
-          let finalHost = '';
-          try { finalHost = new URL(response?.finalUrl || stream.url).hostname.toLowerCase(); } catch {}
-          probe = {
-            status: response?.status || 0,
-            finalHost,
-            contentType: response?.headers?.['content-type'] || '',
-            contentRange: response?.headers?.['content-range'] || '',
-            contentLength: response?.headers?.['content-length'] || '',
-            reachable: [200, 206].includes(Number(response?.status || 0))
-          };
-        } catch (error) {
-          probe = { status: 0, reachable: false, error: String(error?.message || error) };
+      for (const [streamIndex, stream] of vk.entries()) {
+        const playbackHeaders = stream.behaviorHints?.proxyHeaders?.request || {};
+        const profiles = [{
+          variant: 'nuvio_headers_range',
+          headers: { ...playbackHeaders, Range: 'bytes=0-1', Accept: '*/*' }
+        }];
+        // One control episode distinguishes a Range-specific rejection from a
+        // bad Referer. The main probe always mirrors the headers emitted for Nuvio.
+        if (episode === 1 && streamIndex === 0) {
+          profiles.push(
+            { variant: 'nuvio_headers_no_range', headers: { ...playbackHeaders, Accept: '*/*' } },
+            { variant: 'vk_root_referer_range', headers: { ...playbackHeaders, Referer: 'https://vk.com/', Origin: 'https://vk.com', Range: 'bytes=0-1', Accept: '*/*' } }
+          );
         }
-        vkProbes.push(probe);
+        for (const profile of profiles) {
+          let probe = null;
+          try {
+            const response = await cfRequest(stream.url, { timeoutMs: 10000, headers: profile.headers });
+            let finalHost = '';
+            try { finalHost = new URL(response?.finalUrl || stream.url).hostname.toLowerCase(); } catch {}
+            const body = String(response?.text || '');
+            const parsedUrl = new URL(stream.url);
+            probe = {
+              variant: profile.variant,
+              status: response?.status || 0,
+              finalHost,
+              contentType: response?.headers?.['content-type'] || '',
+              contentRange: response?.headers?.['content-range'] || '',
+              contentLength: response?.headers?.['content-length'] || '',
+              server: response?.headers?.server || '',
+              bodyPreview: body.slice(0, 160).replace(/https?:\\/\\/[^\\s"'<>]+/g, '[url]'),
+              requestRefererHost: (() => { try { return new URL(profile.headers.Referer || '').hostname; } catch { return ''; } })(),
+              urlPath: parsedUrl.pathname.slice(0, 180),
+              urlQueryKeys: [...parsedUrl.searchParams.keys()],
+              reachable: [200, 206].includes(Number(response?.status || 0))
+            };
+          } catch (error) {
+            probe = { variant: profile.variant, status: 0, reachable: false, error: String(error?.message || error) };
+          }
+          vkProbes.push(probe);
+        }
       }
       const vkDebug = vkDiagnostics[vkDiagnostics.length - 1] || null;
       const row = {
