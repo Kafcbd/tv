@@ -1194,12 +1194,16 @@ async function inspectVkPlayerScripts(html, pageUrl, headers) {
       });
     } catch {}
     const body = response?.status === 200 ? String(response.text || '') : '';
+    const summary = body ? summarizeVkPlayerScriptText(body) : null;
     inspected.push({
       host: script.host,
       path: script.path,
       status: response?.status || 0,
       bodyLength: body.length,
-      audioContexts: body ? summarizeVkPlayerScriptText(body).findings : []
+      keywordCounts: summary?.keywordCounts || {},
+      targetedFindings: summary?.targetedFindings || [],
+      requestContexts: summary?.requestContexts || [],
+      audioContexts: summary?.findings || []
     });
   }
   return { discoveredCount: scripts.length, inspected };
