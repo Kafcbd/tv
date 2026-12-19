@@ -1,6 +1,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
-const { scrapeSorozatCC } = require('../src/scrapers/sorozat_cc');
+const { scrapeSorozatCC, getLastSorozatCcDebug } = require('../src/scrapers/sorozat_cc');
+const { cfRequest } = require('../src/utils/http');
 
 (async () => {
   const results = [];
@@ -18,12 +19,40 @@ const { scrapeSorozatCC } = require('../src/scrapers/sorozat_cc');
       const streams = await scrapeSorozatCC(meta);
       const vk = streams.filter(stream => stream.source === 'sorozatcc-vk');
       const other = streams.filter(stream => stream.source !== 'sorozatcc-vk');
-      const vkDebug = (globalThis.__sorozatResolverDebug || []).slice(-1)[0] || null;
+      const scrapeDebug = getLastSorozatCcDebug?.() || null;
+      const vkDiagnostics = Array.isArray(scrapeDebug?.vkDiagnostics) ? scrapeDebug.vkDiagnostics : [];
+      const vkProbes = [];
+      for (const stream of vk) {
+        let probe = null;
+        try {
+          const response = await cfRequest(stream.url, {
+            timeoutMs: 10000,
+            headers: { Referer: 'https://vk.com/', Origin: 'https://vk.com', Range: 'bytes=0-1', Accept: '*/*' }
+          });
+          let finalHost = '';
+          try { finalHost = new URL(response?.finalUrl || stream.url).hostname.toLowerCase(); } catch {}
+          probe = {
+            status: response?.status || 0,
+            finalHost,
+            contentType: response?.headers?.['content-type'] || '',
+            contentRange: response?.headers?.['content-range'] || '',
+            contentLength: response?.headers?.['content-length'] || '',
+            reachable: [200, 206].includes(Number(response?.status || 0))
+          };
+        } catch (error) {
+          probe = { status: 0, reachable: false, error: String(error?.message || error) };
+        }
+        vkProbes.push(probe);
+      }
+      const vkDebug = vkDiagnostics[vkDiagnostics.length - 1] || null;
       const row = {
         episode,
         totalStreams: streams.length,
         vkCount: vk.length,
         vkQualities: vk.map(stream => stream.quality),
+        vkStreamHosts: vk.map(stream => { try { return new URL(stream.url).hostname.toLowerCase(); } catch { return ''; } }),
+        vkProbes,
+        vkPlayableCount: vkProbes.filter(probe => probe.reachable).length,
         otherSources: [...new Set(other.map(stream => stream.source || 'unknown'))],
         vkDiagnostic: vkDebug ? {
           status: vkDebug.status || 0,
@@ -33,6 +62,7 @@ const { scrapeSorozatCC } = require('../src/scrapers/sorozat_cc');
           apiBodyLength: vkDebug.apiBodyLength || 0,
           apiCandidateCount: vkDebug.apiCandidateCount || 0,
           candidateCount: vkDebug.candidateCount || 0,
+          finalHost: vkDebug.finalHost || '',
           reason: vkDebug.reason || ''
         } : null
       };
@@ -46,20 +76,24 @@ const { scrapeSorozatCC } = require('../src/scrapers/sorozat_cc');
   }
   const found = results.filter(row => row.vkCount > 0).length;
   const total = results.reduce((sum, row) => sum + (row.vkCount || 0), 0);
+  const playableEpisodes = results.filter(row => (row.vkPlayableCount || 0) > 0).length;
+  const totalPlayable = results.reduce((sum, row) => sum + (row.vkPlayableCount || 0), 0);
   const report = {
     series: 'A visszatérők',
     season: 3,
     episodesChecked: results.length,
     episodesWithVk: found,
     totalVkStreams: total,
+    episodesWithReachableVkMedia: playableEpisodes,
+    reachableVkStreams: totalPlayable,
     results
   };
   console.log('[VK-SEASON-SUMMARY]', JSON.stringify(report));
   fs.mkdirSync(path.join(process.cwd(), 'artifacts'), { recursive: true });
   fs.writeFileSync(path.join(process.cwd(), 'artifacts', 'sorozatcc-vk-season3.json'), JSON.stringify(report, null, 2));
   if (process.env.GITHUB_STEP_SUMMARY) {
-    const rows = results.map(row => `| ${row.episode} | ${row.vkCount || 0} | ${row.vkDiagnostic?.apiStatus || 0} | ${row.vkDiagnostic?.apiCandidateCount || 0} | ${row.vkDiagnostic?.reason || row.error || ''} |`).join('\n');
-    fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `\n## Sorozat.cc VK – A visszatérők S03\n\n- Ellenőrzött epizódok: ${report.episodesChecked}\n- VK-streamet adó epizódok: ${found}\n- VK-stream-ek: ${total}\n\n| Epizód | VK stream | API HTTP | API találat | Hiba / állapot |\n|---:|---:|---:|---:|---|\n${rows}\n`);
+    const rows = results.map(row => `| ${row.episode} | ${row.vkCount || 0} | ${row.vkPlayableCount || 0} | ${(row.vkStreamHosts || []).join(', ')} | ${(row.vkProbes || []).map(p => p.status).join(', ')} | ${row.vkDiagnostic?.reason || row.error || ''} |`).join('\n');
+    fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `\n## Sorozat.cc VK – A visszatérők S03\n\n- Ellenőrzött epizódok: ${report.episodesChecked}\n- VK-streamet adó epizódok: ${found}\n- Elérhető média-URL-t adó epizódok (HTTP 200/206): ${playableEpisodes}\n- Elérhető VK média-URL-ek: ${totalPlayable}\n\n| Epizód | VK stream | Elérhető | CDN host | HTTP | Resolver hiba |\n|---:|---:|---:|---|---:|---|\n${rows}\n`);
   }
 })().catch(error => {
   console.error('[VK-SEASON-FATAL]', error);
