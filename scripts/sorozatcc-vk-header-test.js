@@ -1,5 +1,5 @@
 const assert = require('node:assert/strict');
-const { mapVkStream, extractVkMediaCandidates } = require('../src/scrapers/sorozat_cc');
+const { mapVkStream, extractVkMediaCandidates, extractVkApiCandidates } = require('../src/scrapers/sorozat_cc');
 const resolved = {
   url: 'https://vkvd345.okcdn.ru/video.m3u8?token=redacted',
   quality: '720p', height: 720, format: 'dash_ondemand',
@@ -34,5 +34,26 @@ assert.ok(dashSepStream);
 assert.equal(dashSepStream.embed.format, 'dash_sep');
 assert.equal(dashSepStream.embed.cdnHost, 'vkvd345.okcdn.ru');
 assert.equal(dashSepStream.quality, '720p');
+
+
+const encodedApiCandidates = extractVkApiCandidates(JSON.stringify({
+  player: {
+    params: JSON.stringify({
+      url720: 'https://vkvd345.okcdn.ru/video720.mp4?token=fixture\\u0026expires=123',
+      dash_sep: 'https://vkvd345.okcdn.ru/?token=separate'
+    })
+  }
+}), 'https://vk.com/video_ext.php?oid=-1&id=15727395612767');
+assert.equal(encodedApiCandidates.length, 2);
+assert.equal(encodedApiCandidates[0].format, 'url720');
+assert.equal(encodedApiCandidates[0].height, 720);
+assert.match(encodedApiCandidates[0].url, /token=fixture&expires=123/);
+assert.equal(encodedApiCandidates[1].format, 'dash_sep');
+
+// Reject unrelated third-party MP4 URLs even if they are embedded in VK HTML.
+const unrelatedCandidates = extractVkMediaCandidates(JSON.stringify({
+  url1080: 'https://unrelated.example/video.mp4'
+}), 'https://vk.com/video_ext.php?oid=-1&id=15727395612767');
+assert.equal(unrelatedCandidates.length, 0);
 
 console.log('Sorozat.cc VK playback-header tests passed');
