@@ -956,12 +956,15 @@ function extractVkApiCandidates(responseText, pageUrl) {
   return [...unique.values()].sort((a, b) => b.height - a.height);
 }
 
-async function resolveVkPlayerPage(url) {
+async function resolveVkPlayerPage(url, debugCollector = null) {
   const debug = { stage: 'request', inputHost: '' };
   try { debug.inputHost = new URL(url).hostname.toLowerCase(); } catch {}
   const recordDebug = () => {
-    if (!globalThis.__sorozatResolverDebug) globalThis.__sorozatResolverDebug = [];
-    globalThis.__sorozatResolverDebug.push(debug);
+    if (Array.isArray(debugCollector)) debugCollector.push({ ...debug });
+    else {
+      if (!globalThis.__sorozatVkResolverDebug) globalThis.__sorozatVkResolverDebug = [];
+      globalThis.__sorozatVkResolverDebug.push({ ...debug });
+    }
   };
   const fail = reason => { debug.reason = reason; recordDebug(); return null; };
   if (!isVkPlayerUrl(url)) return fail('unsupported_vk_player_url');
@@ -1187,6 +1190,7 @@ async function scrapeSorozatCC(meta) {
   const startedAt=Date.now();
   if (!meta || !['movie', 'series'].includes(meta.type)) return [];
   if (meta.type === 'series' && (!meta.season || !meta.episode)) return [];
+  const vkDiagnostics = [];
   logSorozat('scrape_start',{type:meta.type,hungarianTitle:meta.hungarianTitle||'',englishTitle:meta.englishTitle||'',year:meta.year||null,season:meta.season||null,episode:meta.episode||null});
   const titleKey = [
     meta.type,
@@ -1275,7 +1279,7 @@ async function scrapeSorozatCC(meta) {
         }]);
         const playerUrl = String(playbackResult?.data?.iframeVideo || '').trim();
         if (isVkPlayerUrl(playerUrl)) {
-          const vkResolved = await resolveVkPlayerPage(playerUrl);
+          const vkResolved = await resolveVkPlayerPage(playerUrl, vkDiagnostics);
           const vkStream = mapVkStream(vkResolved, meta, sourceContext);
           if (vkStream && !seenPlaybackUrls.has(vkStream.url)) {
             seenPlaybackUrls.add(vkStream.url);
@@ -1287,7 +1291,8 @@ async function scrapeSorozatCC(meta) {
             playerHost: 'vk.com',
             resolved: Boolean(vkStream),
             quality: vkStream?.quality || '',
-            reason: globalThis.__sorozatResolverDebug?.slice(-1)[0]?.reason || ''
+            streamHost: (() => { try { return new URL(vkStream?.url || '').hostname.toLowerCase(); } catch { return ''; } })(),
+            reason: vkDiagnostics.slice(-1)[0]?.reason || ''
           });
           continue;
         }
@@ -1372,6 +1377,7 @@ async function scrapeSorozatCC(meta) {
       episode: meta.episode || null,
       collectedCount: records.length,
       uniqueCount: uniqueRecords.length,
+      vkDiagnostics,
       records: uniqueRecords.slice(0, 40).map(record => {
         let hostname = '';
         try { hostname = new URL(record.link).hostname.toLowerCase(); } catch {}
