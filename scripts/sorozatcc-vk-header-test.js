@@ -119,6 +119,6 @@ assert.ok(targetedPlayerScript.targetedFindings.some(item => item.category === '
 assert.ok(targetedPlayerScript.requestContexts.some(item => item.category === 'audio_related_request'));
 assert.ok(!JSON.stringify(targetedPlayerScript).includes('token=secret'));
 assert.ok(targetedPlayerScript.symbolContexts.some(item => item.category === 'set_audio_stream_call'));
-assert.ok(targetedPlayerScript.symbolContexts.some(item => item.category === 'audio_stream_state'));
+assert.ok(targetedPlayerScript.symbolContexts.some(item => item.category === 'audio_stream_state_symbol'));
 
 console.log('Sorozat.cc VK playback-header tests passed');
