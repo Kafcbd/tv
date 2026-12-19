@@ -1327,42 +1327,82 @@ async function inspectVkVideoGetEmbed(url, videoId, bootstrapText = '', playerHt
           scopes: 'audio_anonymous,video_anonymous,photos_anonymous,profile_anonymous',
           isApiOauthAnonymEnabled: 'false',
           version: '1',
-          app_id: clientId
+          app_id: clientId,
+          device_id: crypto.randomUUID()
         }).toString();
-        const tokenUrl = 'https://' + parsedUrl.hostname + '/al_video.php?act=get_anonym_token';
-        const tokenResponse = await cfRequest(tokenUrl, {
-          method: 'POST',
-          body: tokenBody,
-          timeoutMs: 15000,
-          headers: {
-            'Content-Type': 'application/x-www-form-urlencoded',
-            Accept: 'application/json, text/plain, */*',
-            Origin: parsedUrl.origin,
-            Referer: url,
-            'X-Requested-With': 'XMLHttpRequest',
-            'User-Agent': SOROZATCC_RESOLVER_UA
+        report.tokenAttempts = [];
+        const tokenTargets = [
+          { host: 'login.vk.com', path: '/?act=get_anonym_token', kind: 'legacy-login-com' },
+          { host: 'login.vk.ru', path: '/?act=get_anonym_token', kind: 'legacy-login-ru' },
+          { host: 'api.vk.com', path: '/method/auth.getAnonymToken', kind: 'api-gateway-com' },
+          { host: 'api.vk.ru', path: '/method/auth.getAnonymToken', kind: 'api-gateway-ru' }
+        ];
+        for (const target of tokenTargets) {
+          const gateway = target.kind.startsWith('api-gateway');
+          const body = gateway
+            ? new URLSearchParams({
+                client_secret: clientSecret,
+                scopes: 'audio_anonymous,video_anonymous,photos_anonymous,profile_anonymous',
+                device_id: crypto.randomUUID(),
+                app_id: clientId,
+                v: apiVersion
+              }).toString()
+            : tokenBody;
+          const tokenUrl = 'https://' + target.host + target.path;
+          const tokenResponse = await cfRequest(tokenUrl, {
+            method: 'POST',
+            body,
+            timeoutMs: 12000,
+            headers: {
+              'Content-Type': 'application/x-www-form-urlencoded',
+              Accept: 'application/json, text/plain, */*',
+              Origin: parsedUrl.origin,
+              Referer: url,
+              'X-Requested-With': 'XMLHttpRequest',
+              'User-Agent': SOROZATCC_RESOLVER_UA
+            }
+          });
+          const responseText = String(tokenResponse?.text || '');
+          let tokenPayload = null;
+          try { tokenPayload = JSON.parse(responseText); } catch {}
+          const attempt = {
+            kind: target.kind,
+            status: tokenResponse?.status || 0,
+            contentType: String(tokenResponse?.headers?.['content-type'] || ''),
+            bodyLength: responseText.length,
+            payloadType: Array.isArray(tokenPayload) ? 'array' : tokenPayload === null ? 'unparsed_or_null' : typeof tokenPayload,
+            responseKeys: tokenPayload && typeof tokenPayload === 'object' ? Object.keys(tokenPayload).slice(0, 20) : [],
+            nestedResponseKeys: tokenPayload?.response && typeof tokenPayload.response === 'object' ? Object.keys(tokenPayload.response).slice(0, 20) : [],
+            profileCount: Array.isArray(tokenPayload?.response?.profiles) ? tokenPayload.response.profiles.length : 0,
+            profileKeys: tokenPayload?.response?.profiles?.[0] && typeof tokenPayload.response.profiles[0] === 'object' ? Object.keys(tokenPayload.response.profiles[0]).slice(0, 20) : [],
+            error: String(tokenPayload?.error?.error_msg || tokenPayload?.error?.error_code || tokenPayload?.error_description || ''),
+            preview: responseText.slice(0, 260)
+              .replace(/("(?:access_token|token|client_secret|secret|hash)"\s*:\s*")[^"]+/gi, '$1[redacted]')
+              .replace(/(access_token|token|client_secret|secret|hash)=([^&\s"]+)/gi, '$1=[redacted]')
+          };
+          report.tokenAttempts.push(attempt);
+          report.webTokenStatus = attempt.status;
+          report.webTokenContentType = attempt.contentType;
+          report.webTokenBodyLength = attempt.bodyLength;
+          report.webTokenPayloadType = attempt.payloadType;
+          report.webTokenResponseKeys = attempt.responseKeys;
+          report.webTokenNestedResponseKeys = attempt.nestedResponseKeys;
+          report.webTokenError = attempt.error;
+          const candidates = [
+            tokenPayload,
+            tokenPayload?.response,
+            tokenPayload?.data,
+            ...(Array.isArray(tokenPayload?.response?.profiles) ? tokenPayload.response.profiles : [])
+          ];
+          for (const candidate of candidates) {
+            if (!candidate || typeof candidate !== 'object') continue;
+            apiAccessToken = String(candidate.token || candidate.access_token || '');
+            if (apiAccessToken) break;
           }
-        });
-        report.webTokenPath = 'al_video.php?act=get_anonym_token';
-        report.webTokenStatus = tokenResponse?.status || 0;
-        report.webTokenContentType = String(tokenResponse?.headers?.['content-type'] || '');
-        const tokenBodyText = String(tokenResponse?.text || '');
-        report.webTokenBodyLength = tokenBodyText.length;
-        let tokenPayload = null;
-        try { tokenPayload = JSON.parse(tokenBodyText); } catch {}
-        report.webTokenPayloadType = Array.isArray(tokenPayload) ? 'array' : tokenPayload === null ? 'unparsed_or_null' : typeof tokenPayload;
-        report.webTokenResponseKeys = tokenPayload && typeof tokenPayload === 'object' ? Object.keys(tokenPayload).slice(0, 30) : [];
-        report.webTokenArrayItemKeys = Array.isArray(tokenPayload) && tokenPayload[0] && typeof tokenPayload[0] === 'object' ? Object.keys(tokenPayload[0]).slice(0, 30) : [];
-        report.webTokenNestedResponseKeys = tokenPayload?.response && typeof tokenPayload.response === 'object' ? Object.keys(tokenPayload.response).slice(0, 30) : [];
-        report.webTokenError = String(tokenPayload?.error?.error_msg || tokenPayload?.error?.error_code || tokenPayload?.error_description || '');
-        report.webTokenBodyPreview = tokenBodyText.slice(0, 600)
-          .replace(/("(?:access_token|token|client_secret|secret|hash)"\s*:\s*")[^"]+/gi, '$1[redacted]')
-          .replace(/(access_token|token|client_secret|secret|hash)=([^&\s"]+)/gi, '$1=[redacted]');
-        const tokenCandidates = Array.isArray(tokenPayload) ? tokenPayload : [tokenPayload, tokenPayload?.response, tokenPayload?.data];
-        for (const candidate of tokenCandidates) {
-          if (!candidate || typeof candidate !== 'object') continue;
-          apiAccessToken = String(candidate.token || candidate.access_token || '');
-          if (apiAccessToken) break;
+          if (apiAccessToken) {
+            report.webTokenPath = target.kind;
+            break;
+          }
         }
       }
     } catch (error) {
