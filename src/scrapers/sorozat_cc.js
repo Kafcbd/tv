@@ -892,11 +892,11 @@ function extractVkMediaCandidates(html, pageUrl) {
       const key = String(label || '').toLowerCase();
       const qualityMatch = key.match(/(?:^|[^0-9])(2160|1440|1080|720|480|360)(?:p)?(?:$|[^0-9])/i);
       const extensionMatch = url.href.match(/\.(?:m3u8|mp4|mpd)(?:$|[?#])/i);
-      const knownCdn = /(?:^|\.)(?:okcdn\.ru|vkuservideo\.net|vkuserlive\.net|userapi\.com)$/i.test(host);
+      const knownCdn = /(?:^|\.)(?:okcdn\.ru|vkuservideo\.net|vkuserlive\.net|vkuser\.net|userapi\.com)$/i.test(host);
       // Do not mistake unrelated third-party URLs embedded in player HTML for VK media.
       if (!knownCdn) return;
       const knownFormat = /^(?:mp4|url|cache)[_-]?(?:2160|1440|1080|720|480|360)$/.test(key) ||
-        /^(?:hls|hls_live|hls_ondemand|dash|dash_live|dash_ondemand|dash_sep)$/.test(key);
+        /^(?:hls|hls_live|hls_ondemand|dash|dash_live|dash_ondemand|dash_sep|dash_streams)$/.test(key);
       if (!extensionMatch && !(knownCdn && knownFormat)) return;
       const height = Number(qualityMatch?.[1]) ||
         (/(?:2160|1440|1080)/.test(key) ? Number(key.match(/2160|1440|1080/)[0]) : 0) ||
@@ -910,7 +910,7 @@ function extractVkMediaCandidates(html, pageUrl) {
 
   const inspectObject = root => walkVkObjects(root, object => {
     for (const [key, value] of Object.entries(object)) {
-      if (typeof value === 'string' && /^(?:mp4|url|cache)[_-]?(?:2160|1440|1080|720|480|360)$|^(?:hls|hls_live|hls_ondemand|dash|dash_live|dash_ondemand|dash_sep)$/i.test(key)) {
+      if (typeof value === 'string' && /^(?:mp4|url|cache)[_-]?(?:2160|1440|1080|720|480|360)$|^(?:hls|hls_live|hls_ondemand|dash|dash_live|dash_ondemand|dash_sep|dash_streams)$/i.test(key)) {
         add(value, key);
       }
     }
@@ -948,10 +948,14 @@ function extractVkMediaCandidates(html, pageUrl) {
 
 function vkCandidatePlaybackRank(candidate) {
   const format = String(candidate?.format || '').toLowerCase();
+  // DASH_SEP is VK's separate audio/video DASH representation. Prefer it over
+  // a progressive MP4 when available so the player can discover the MPD's
+  // language-tagged audio AdaptationSets instead of being locked to one muxed track.
+  if (format === 'dash_streams') return 6;
+  if (format === 'dash_sep') return 5;
   if (/^(?:mp4|url|cache)(?:[_-]?(?:2160|1440|1080|720|480|360))?$/.test(format)) return 4;
   if (/^hls(?:_|$)/.test(format) || /\.m3u8(?:$|[?#])/i.test(String(candidate?.url || ''))) return 3;
   if (/^dash(?:_|$)/.test(format) || /\.mpd(?:$|[?#])/i.test(String(candidate?.url || ''))) return 2;
-  if (format === 'dash_sep') return 1;
   return 0;
 }
 
@@ -980,6 +984,71 @@ function parseVkJsonValue(value) {
   try { return JSON.parse(text); } catch { return value; }
 }
 
+
+function summarizeVkAudioMetadata(responseText) {
+  let text = String(responseText || '').trim();
+  if (text.startsWith('<!--')) text = text.slice(4).trim();
+  let payload = null;
+  try { payload = JSON.parse(text); } catch {}
+  const findings = [];
+  const visited = new Set();
+  const sensitiveKey = /token|cookie|secret|signature|(^|[_-])sig($|[_-])|auth|expires|session|csrf|track[_-]?code|web[_-]?token/i;
+  const relevantKey = /audio|lang|track|label|subtitle|caption|preselect|media.?type|mime.?type|codec/i;
+  const safeValue = (key, value) => {
+    if (sensitiveKey.test(key)) return '[redacted]';
+    if (typeof value === 'string') {
+      const trimmed = value.trim();
+      if (/^https?:\/\//i.test(trimmed)) {
+        try {
+          const parsed = new URL(trimmed);
+          return parsed.origin + parsed.pathname + (parsed.search ? '?[query-redacted]' : '');
+        } catch { return '[url-redacted]'; }
+      }
+      return trimmed.replace(/([?&](?:token|tkn|auth|sig|signature|key|expires?|session|csrf)=)[^&\s"'<>]+/gi, '$1[redacted]').slice(0, 180);
+    }
+    if (value == null || typeof value === 'number' || typeof value === 'boolean') return value;
+    return Array.isArray(value) ? '[array:' + value.length + ']' : '[object]';
+  };
+  const walk = (value, currentPath, depth) => {
+    if (!value || typeof value !== 'object' || depth > 12 || findings.length >= 80 || visited.has(value)) return;
+    visited.add(value);
+    const entries = Array.isArray(value) ? value.map((item, index) => [String(index), item]) : Object.entries(value);
+    const keys = entries.map(([key]) => key);
+    if (keys.some(key => relevantKey.test(key))) {
+      const fields = {};
+      for (const [key, child] of entries.slice(0, 35)) {
+        if (relevantKey.test(key) || sensitiveKey.test(key) || ['id','type','name','value','default','selected','enabled','available'].includes(key.toLowerCase())) {
+          fields[key] = safeValue(key, child);
+        }
+      }
+      findings.push({ path: currentPath.slice(0, 240), fields });
+    }
+    for (const [key, child] of entries) {
+      if (child && typeof child === 'object') walk(child, currentPath + '.' + key, depth + 1);
+      else if (typeof child === 'string' && /^[\s]*[\[{]/.test(child)) {
+        try { walk(JSON.parse(child), currentPath + '.' + key + ' [json]', depth + 1); } catch {}
+      }
+    }
+  };
+  if (payload) walk(payload, '$', 0);
+  const rawContexts = [];
+  const raw = String(responseText || '');
+  const pattern = /audio|language|lang(?:uage)?|track|subtitle|caption/ig;
+  for (const match of raw.matchAll(pattern)) {
+    if (rawContexts.length >= 16) break;
+    const start = Math.max(0, match.index - 180);
+    const end = Math.min(raw.length, match.index + 300);
+    const snippet = raw.slice(start, end)
+      .replace(/https?:\\?\/\\?\/[^\s"'<>\\]+/gi, '[url-redacted]')
+      .replace(/(["']?(?:token|tkn|auth|sig|signature|key|expires?|session|csrf|track[_-]?code|web[_-]?token)["']?\s*[:=]\s*["'])[^"']*(["'])/gi, '$1[redacted]$2')
+      .replace(/([?&](?:token|tkn|auth|sig|signature|key|expires?|session|csrf)=)[^&\s"'<>\\]+/gi, '$1[redacted]')
+      .replace(/\s+/g, ' ')
+      .slice(0, 420);
+    if (!rawContexts.includes(snippet)) rawContexts.push(snippet);
+  }
+  return { findings, rawContexts };
+}
+
 function extractVkApiCandidates(responseText, pageUrl) {
   let text = String(responseText || '').trim();
   if (text.startsWith('<!--')) text = text.slice(4).trim();
@@ -999,6 +1068,492 @@ function extractVkApiCandidates(responseText, pageUrl) {
   const unique = new Map();
   for (const item of found) if (!unique.has(item.url)) unique.set(item.url, item);
   return sortVkMediaCandidates([...unique.values()]);
+}
+
+
+function summarizeVkPlayerScripts(html, pageUrl) {
+  const found = new Map();
+  for (const match of String(html || '').matchAll(/<script\b[^>]*\bsrc\s*=\s*(["'])(.*?)\1/gi)) {
+    try {
+      const parsed = new URL(match[2].replace(/&amp;/g, '&'), pageUrl);
+      if (parsed.protocol !== 'https:' || !/(^|\.)vk\.com$/i.test(parsed.hostname)) continue;
+      if (!found.has(parsed.href)) found.set(parsed.href, {
+        host: parsed.hostname.toLowerCase(),
+        path: parsed.pathname,
+        safeQuery: [...parsed.searchParams.entries()].filter(([key]) => !/token|sig|auth|key|hash|expires|session|csrf|cookie/i.test(key)).slice(0, 8)
+      });
+    } catch {}
+    if (found.size >= 12) break;
+  }
+  return [...found.values()];
+}
+
+function summarizeVkPlayerScriptText(scriptText) {
+  const text = String(scriptText || '');
+  const findings = [];
+  const targetedFindings = [];
+  const requestContexts = [];
+  const symbolContexts = [];
+  const seen = new Set();
+  const targetedPatterns = [
+    ['audio_language_config', /\baudioLanguages\b/ig],
+    ['default_audio_selection', /\bchooseFirstAudioStreamFromAdaptationSet\b/ig],
+    ['audio_track_collection', /\baudio(?:Tracks|_tracks|Track|_track)\b/ig],
+    ['audio_track_selection', /\b(?:set|select|choose|switch|change)(?:Current)?Audio(?:Track|Language|Stream)\b/ig],
+    ['audio_stream_state', /\b(?:desiredState\.audioStream|audioStream\.getState|audioStream\.startTransitionTo|availableAudioStreams|currentAudioStream)\b/ig],
+    ['track_identifier', /\b(?:audio|track)(?:Id|ID|_id|_key)\b/ig],
+    ['audio_language_fields', /\b(?:audioLang|audio_language|languageCode|langCode)\b/ig],
+    ['dash_representation', /\b(?:DASH_SEP|dash_sep|AdaptationSet|ContentComponent|Preselection)\b/ig],
+    ['video_api', /\b(?:al_video\.php|video\.get|apiPrefetchCache)\b/ig],
+    ['manifest_handling', /\b(?:manifest|mpd|Period|Representation)\b/ig]
+  ];
+  const redactSnippet = value => String(value || '')
+    .replace(/https?:\/\/[^\s"'<>\\]+/gi, value => {
+      try {
+        const parsed = new URL(value);
+        return parsed.origin + parsed.pathname + (parsed.search ? '?[query-redacted]' : '');
+      } catch { return '[url-redacted]'; }
+    })
+    .replace(/(["']?(?:token|tkn|auth|sig|signature|key|expires?|session|csrf|cookie|track[_-]?code|web[_-]?token)["']?\s*[:=]\s*["'])[^"']*(["'])/gi, '$1[redacted]$2')
+    .replace(/([?&](?:token|tkn|auth|sig|signature|key|expires?|session|csrf)=)[^&\s"'<>]+/gi, '$1[redacted]')
+    .replace(/\s+/g, ' ')
+    .slice(0, 620);
+  const addContext = (target, match, category) => {
+    const start = Math.max(0, match.index - 260);
+    const end = Math.min(text.length, match.index + 520);
+    const snippet = redactSnippet(text.slice(start, end));
+    const key = category + ':' + snippet;
+    if (seen.has(key)) return;
+    seen.add(key);
+    const prefix = text.slice(Math.max(0, match.index - 1200), match.index);
+    const functionMatches = [...prefix.matchAll(/(?:function\s*([$\w]+)\s*\(|(?:^|[;,{}])\s*([$\w]+)\s*:\s*function\s*\(|(?:^|[;,{}])\s*([$\w]+)\s*=\s*(?:async\s*)?\([^)]*\)\s*=>)/g)];
+    const nearestFunction = functionMatches.length ? functionMatches[functionMatches.length - 1] : null;
+    const functionHint = nearestFunction
+      ? String(nearestFunction[1] || nearestFunction[2] || nearestFunction[3] || '').slice(0, 100)
+      : '';
+    target.push({
+      category,
+      offset: match.index,
+      functionHint,
+      context: snippet
+    });
+  };
+  const keywordCounts = {};
+  for (const [category, pattern] of targetedPatterns) {
+    pattern.lastIndex = 0;
+    let count = 0;
+    for (const match of text.matchAll(pattern)) {
+      count++;
+      if (targetedFindings.length < 48) addContext(targetedFindings, match, category);
+    }
+    keywordCounts[category] = count;
+  }
+  // Capture the exact audio-selection state and setter call sites separately.
+  const symbolPatterns = [
+    ['set_audio_stream_call', /\bsetAudioStream\s*\(/ig],
+    ['audio_stream_state_symbol', /(?:desiredState\.audioStream|audioStream\.getState|audioStream\.startTransitionTo)/ig],
+    ['available_audio_streams', /(?:availableAudioStreams|currentAudioStream)\$?/ig],
+    ['audio_variant_selection', /(?:kind\s*===?\s*["']audio|trackId\s*===?|language\s*===?)/ig]
+  ];
+  for (const [category, pattern] of symbolPatterns) {
+    for (const match of text.matchAll(pattern)) {
+      if (symbolContexts.length >= 40) break;
+      addContext(symbolContexts, match, category);
+    }
+  }
+  // Inspect request construction only when it is close to audio/track logic.
+  const requestPattern = /(?:fetch\s*\(|XMLHttpRequest|\.open\s*\(|axios\.(?:get|post)|\.ajax\s*\()/ig;
+  for (const match of text.matchAll(requestPattern)) {
+    const nearby = text.slice(Math.max(0, match.index - 900), Math.min(text.length, match.index + 1500));
+    if (!/(?:audio|track|manifest|dash|video\.get|al_video)/i.test(nearby)) continue;
+    addContext(requestContexts, match, 'audio_related_request');
+    if (requestContexts.length >= 24) break;
+  }
+  // Preserve the old generic findings for compatibility, but keep them after
+  // the audio-specific evidence so generic "lang" matches cannot crowd it out.
+  const genericPattern = /(?:audio|language|lang(?:uage)?|track|subtitle|caption|apiPrefetchCache|video\.get|al_video\.php|manifest|dash_sep)/ig;
+  for (const match of text.matchAll(genericPattern)) {
+    if (findings.length >= 24) break;
+    const start = Math.max(0, match.index - 220);
+    const end = Math.min(text.length, match.index + 420);
+    const snippet = redactSnippet(text.slice(start, end));
+    if (!seen.has('generic:' + snippet)) {
+      seen.add('generic:' + snippet);
+      findings.push(snippet);
+    }
+  }
+  return {
+    bytes: Buffer.byteLength(text),
+    keywordCounts,
+    targetedFindings,
+    requestContexts,
+    symbolContexts,
+    findings
+  };
+}
+
+async function inspectVkPlayerScripts(html, pageUrl, headers) {
+  const scripts = summarizeVkPlayerScripts(html, pageUrl);
+  const inspected = [];
+  for (const script of scripts.slice(0, 8)) {
+    let fullUrl = '';
+    try {
+      const parsed = new URL(script.path, pageUrl);
+      for (const [key, value] of (script.safeQuery || [])) parsed.searchParams.set(key, value);
+      fullUrl = parsed.href;
+    } catch {}
+    if (!fullUrl) continue;
+    let response = null;
+    try {
+      response = await cfRequest(fullUrl, {
+        timeoutMs: 9000,
+        headers: { ...headers, Referer: pageUrl, Accept: '*/*' }
+      });
+    } catch {}
+    const body = response?.status === 200 ? String(response.text || '') : '';
+    const summary = body ? summarizeVkPlayerScriptText(body) : null;
+    inspected.push({
+      host: script.host,
+      path: script.path,
+      status: response?.status || 0,
+      bodyLength: body.length,
+      keywordCounts: summary?.keywordCounts || {},
+      targetedFindings: summary?.targetedFindings || [],
+      requestContexts: summary?.requestContexts || [],
+      symbolContexts: summary?.symbolContexts || [],
+      audioContexts: summary?.findings || []
+    });
+  }
+  return { discoveredCount: scripts.length, inspected };
+}
+
+
+function extractVkApiBootstrap(pageText) {
+  const source = String(pageText || '');
+  const marker = source.search(/(?:vkApi|window\.vk)\s*\.\s*setApiConfig|setApiConfig\s*\(/i);
+  const scope = marker >= 0 ? source.slice(Math.max(0, marker - 500), marker + 8000) : source;
+  const tokenMatch = scope.match(/(?:accessToken|access_token)\s*[:=]\s*(["'])([^"']{8,})\1/i);
+  const versionMatch = scope.match(/(?:apiVersion|version|\bv)\s*[:=]\s*(["'])([^"']{1,20})\1/i);
+  const authorizationHeader = /authorizationHeader\s*:\s*true/i.test(scope);
+  return {
+    accessToken: tokenMatch?.[2] || '',
+    version: versionMatch?.[2] || '',
+    authorizationHeader,
+    configMarkerFound: marker >= 0
+  };
+}
+
+async function inspectVkVideoGetEmbed(url, videoId, bootstrapText = '', playerHtml = '', pageCookies = '', options = {}) {
+  const report = { attempted: false, host: '', status: 0, contentType: '', bodyLength: 0, requestFields: [], authTokenFound: false, apiVersion: '', authorizationHeader: false, configMarkerFound: false, responseKeys: [], videoKeys: [], videoDataKeys: [], filesKeys: [], directAudioTracks: [], dashManifests: [], apiError: '' };
+  const deadlineAt = Date.now() + Math.max(1000, Number(options.maxDurationMs) || 10000);
+  const remainingMs = () => Math.max(0, deadlineAt - Date.now());
+  const boundedTimeout = maximum => Math.max(500, Math.min(maximum, remainingMs()));
+  const [ownerId, numericVideoId] = String(videoId || '').split('_');
+  if (!/^-?\d+$/.test(ownerId || '') || !/^\d+$/.test(numericVideoId || '')) {
+    report.reason = 'owner_or_video_id_missing';
+    return report;
+  }
+  let parsedUrl;
+  try { parsedUrl = new URL(url); } catch { report.reason = 'invalid_player_url'; return report; }
+  const getParam = (...names) => {
+    for (const name of names) {
+      const value = parsedUrl.searchParams.get(name);
+      if (value) return value;
+    }
+    return '';
+  };
+  let bootstrapHash = '';
+  let bootstrapTrackCode = '';
+  let bootstrapAccessToken = '';
+  let playerParamsKeys = [];
+  let playerApiConfigKeys = [];
+  try {
+    let source = String(bootstrapText || '').trim();
+    if (source.startsWith('<!--')) source = source.slice(4).trim();
+    const root = JSON.parse(source);
+    walkVkObjects(root, object => {
+      if (String(object?.id ?? '') !== numericVideoId) return;
+      if (String(object?.owner_id ?? '') !== ownerId) return;
+      if (!bootstrapHash && typeof object.access_key === 'string') bootstrapHash = object.access_key;
+      if (!bootstrapTrackCode && typeof object.track_code === 'string') bootstrapTrackCode = object.track_code;
+      for (const [key, value] of Object.entries(object || {})) {
+        if (/^(?:access_token|accessToken)$/i.test(key) && typeof value === 'string' && !bootstrapAccessToken) bootstrapAccessToken = value;
+      }
+      const player = parseVkJsonValue(object?.player);
+      const rawParams = parseVkJsonValue(player?.params);
+      const paramItems = Array.isArray(rawParams) ? rawParams : rawParams && typeof rawParams === 'object' ? [rawParams] : [];
+      for (const item of paramItems) {
+        if (!item || typeof item !== 'object') continue;
+        if (!playerParamsKeys.length) playerParamsKeys = Object.keys(item).slice(0, 100);
+        const apiConfig = item.apiConfig || item.api_config || item.api;
+        if (apiConfig && typeof apiConfig === 'object') {
+          if (!playerApiConfigKeys.length) playerApiConfigKeys = Object.keys(apiConfig).slice(0, 60);
+          if (!bootstrapAccessToken) bootstrapAccessToken = String(apiConfig.accessToken || apiConfig.access_token || '');
+        }
+      }
+    });
+  } catch {}
+  const apiBootstrap = extractVkApiBootstrap(playerHtml);
+  let apiAccessToken = apiBootstrap.accessToken || bootstrapAccessToken;
+  report.authTokenFound = Boolean(apiAccessToken);
+  report.playerParamsKeys = playerParamsKeys;
+  report.playerApiConfigKeys = playerApiConfigKeys;
+  report.apiVersion = apiBootstrap.version || '5.293';
+  report.authorizationHeader = apiBootstrap.authorizationHeader;
+  report.configMarkerFound = apiBootstrap.configMarkerFound;
+  report.authConfigFound = false;
+  report.webTokenAttempted = false;
+  report.webTokenStatus = 0;
+  report.webTokenResponseKeys = [];
+  report.webTokenError = '';
+  report.playerHost = parsedUrl.hostname;
+  if (!apiAccessToken) {
+    try {
+      if (remainingMs() < 700) throw new Error('embed_deadline_exhausted_before_auth_bundle');
+      const coreBundleResponse = await fetch('https://st.vk.com/dist/projects/vkvideo-embed/entrypoints/core_spa.773b8f46.js', {
+        headers: { Accept: '*/*', 'User-Agent': SOROZATCC_RESOLVER_UA },
+        signal: AbortSignal.timeout(boundedTimeout(6000))
+      });
+      const bundleText = coreBundleResponse.ok ? await coreBundleResponse.text() : '';
+      report.coreBundleStatus = coreBundleResponse.status || 0;
+      report.coreBundleBytes = bundleText.length;
+      const authConfigMatch = bundleText.match(/let a=\d+,d=\d+,\{clientSecret:c,clientId:l,authClientId:h\}=\(r=\d+,s="([^"]+)",n=(\d+)/);
+      const clientIdMatch = bundleText.match(/let a=\d+,d=\d+,\{clientSecret:c,clientId:l,authClientId:h\}=\(r=(\d+),s="[^"]+",n=\d+/);
+      const clientSecret = authConfigMatch?.[1] || '';
+      const clientId = clientIdMatch?.[1] || '';
+      const apiVersion = bundleText.match(/u="(5\.\d+)"/)?.[1] || report.apiVersion;
+      report.authConfigFound = Boolean(clientId && clientSecret);
+      report.apiVersion = apiVersion;
+      if (clientId && clientSecret) {
+        report.webTokenAttempted = true;
+        const tokenBody = new URLSearchParams({
+          client_secret: clientSecret,
+          client_id: clientId,
+          scopes: 'audio_anonymous,video_anonymous,photos_anonymous,profile_anonymous',
+          isApiOauthAnonymEnabled: 'false',
+          version: '1',
+          app_id: clientId,
+          device_id: crypto.randomUUID()
+        }).toString();
+        report.tokenAttempts = [];
+        const tokenTargets = [
+          { host: 'login.vk.com', path: '/?act=get_anonym_token', kind: 'legacy-login-com' },
+          { host: 'login.vk.ru', path: '/?act=get_anonym_token', kind: 'legacy-login-ru' },
+          { host: 'api.vk.com', path: '/method/auth.getAnonymToken', kind: 'api-gateway-com' },
+          { host: 'api.vk.ru', path: '/method/auth.getAnonymToken', kind: 'api-gateway-ru' }
+        ];
+        for (const target of tokenTargets) {
+          if (remainingMs() < 700) break;
+          const gateway = target.kind.startsWith('api-gateway');
+          const body = gateway
+            ? new URLSearchParams({
+                client_secret: clientSecret,
+                scopes: 'audio_anonymous,video_anonymous,photos_anonymous,profile_anonymous',
+                device_id: crypto.randomUUID(),
+                app_id: clientId,
+                v: apiVersion
+              }).toString()
+            : tokenBody;
+          const tokenUrl = 'https://' + target.host + target.path;
+          const tokenResponse = await cfRequest(tokenUrl, {
+            method: 'POST',
+            body,
+            timeoutMs: boundedTimeout(5000),
+            headers: {
+              'Content-Type': 'application/x-www-form-urlencoded',
+              Accept: 'application/json, text/plain, */*',
+              Origin: parsedUrl.origin,
+              Referer: url,
+              'X-Requested-With': 'XMLHttpRequest',
+              'User-Agent': SOROZATCC_RESOLVER_UA
+            }
+          });
+          const responseText = String(tokenResponse?.text || '');
+          let tokenPayload = null;
+          try { tokenPayload = JSON.parse(responseText); } catch {}
+          const attempt = {
+            kind: target.kind,
+            status: tokenResponse?.status || 0,
+            contentType: String(tokenResponse?.headers?.['content-type'] || ''),
+            bodyLength: responseText.length,
+            payloadType: Array.isArray(tokenPayload) ? 'array' : tokenPayload === null ? 'unparsed_or_null' : typeof tokenPayload,
+            responseKeys: tokenPayload && typeof tokenPayload === 'object' ? Object.keys(tokenPayload).slice(0, 20) : [],
+            nestedResponseKeys: tokenPayload?.response && typeof tokenPayload.response === 'object' ? Object.keys(tokenPayload.response).slice(0, 20) : [],
+            profileCount: Array.isArray(tokenPayload?.response?.profiles) ? tokenPayload.response.profiles.length : 0,
+            profileKeys: tokenPayload?.response?.profiles?.[0] && typeof tokenPayload.response.profiles[0] === 'object' ? Object.keys(tokenPayload.response.profiles[0]).slice(0, 20) : [],
+            error: String(tokenPayload?.error?.error_msg || tokenPayload?.error?.error_code || tokenPayload?.error_description || ''),
+            preview: responseText.slice(0, 260)
+              .replace(/("(?:access_token|token|client_secret|secret|hash)"\s*:\s*")[^"]+/gi, '$1[redacted]')
+              .replace(/(access_token|token|client_secret|secret|hash)=([^&\s"]+)/gi, '$1=[redacted]')
+          };
+          report.tokenAttempts.push(attempt);
+          report.webTokenStatus = attempt.status;
+          report.webTokenContentType = attempt.contentType;
+          report.webTokenBodyLength = attempt.bodyLength;
+          report.webTokenPayloadType = attempt.payloadType;
+          report.webTokenResponseKeys = attempt.responseKeys;
+          report.webTokenNestedResponseKeys = attempt.nestedResponseKeys;
+          report.webTokenError = attempt.error;
+          const candidates = [
+            tokenPayload,
+            tokenPayload?.response,
+            tokenPayload?.data,
+            ...(Array.isArray(tokenPayload?.response?.profiles) ? tokenPayload.response.profiles : [])
+          ];
+          for (const candidate of candidates) {
+            if (!candidate || typeof candidate !== 'object') continue;
+            apiAccessToken = String(candidate.token || candidate.access_token || '');
+            if (apiAccessToken) break;
+          }
+          if (apiAccessToken) {
+            report.webTokenPath = target.kind;
+            break;
+          }
+        }
+      }
+    } catch (error) {
+      report.webTokenError = String(error?.message || error).slice(0, 240);
+    }
+  }
+  report.authTokenFound = Boolean(apiAccessToken);
+  report.accessTokenReceived = Boolean(apiAccessToken);
+  const params = {
+    owner_id: ownerId,
+    video_id: numericVideoId,
+    ref_url: getParam('ref_url') || 'https://sorozat.cc/',
+    v: report.apiVersion
+  };
+  const hash = getParam('hash', 'h', 'access_key') || bootstrapHash;
+  const partnerName = getParam('partner_name', 'partnerName');
+  const trackCode = getParam('track_code', 'trackCode') || bootstrapTrackCode;
+  if (hash) params.hash = hash;
+  if (partnerName) params.partner_name = partnerName;
+  if (trackCode) params.track_code = trackCode;
+  if (apiAccessToken && !apiBootstrap.authorizationHeader) params.access_token = apiAccessToken;
+  report.requestFields = Object.keys(params);
+  const headers = {
+    'Content-Type': 'application/x-www-form-urlencoded',
+    Accept: 'application/json, text/plain, */*',
+    Origin: parsedUrl.origin,
+    Referer: url,
+    'User-Agent': SOROZATCC_RESOLVER_UA
+  };
+  if (pageCookies) headers.Cookie = pageCookies;
+  if (apiAccessToken && apiBootstrap.authorizationHeader) headers.Authorization = 'Bearer ' + apiAccessToken;
+  let payload = null;
+  let video = null;
+  let videoData = null;
+  let files = null;
+  for (const domain of ['api.vk.ru', 'api.vk.com']) {
+    if (remainingMs() < 700) break;
+    report.attempted = true;
+    report.host = domain;
+    const response = await cfRequest('https://' + domain + '/method/video.getEmbed', {
+      method: 'POST',
+      body: new URLSearchParams(params).toString(),
+      timeoutMs: boundedTimeout(6000),
+      headers
+    });
+    report.status = response?.status || 0;
+    report.contentType = String(response?.headers?.['content-type'] || '');
+    report.bodyLength = String(response?.text || '').length;
+    if (!response?.text) continue;
+    try { payload = JSON.parse(response.text); } catch { payload = null; }
+    if (payload && typeof payload === 'object') {
+      report.responseKeys = Object.keys(payload).slice(0, 40);
+      report.apiError = String(payload.error?.error_msg || payload.error?.error_code || '');
+      video = payload.video || payload.response?.video || null;
+      videoData = video?.data || video || null;
+      files = parseVkJsonValue(videoData?.files || video?.files || null);
+      if (video) break;
+    }
+  }
+  if (!video) {
+    report.reason = report.apiError ? 'video_get_embed_api_error' : 'video_get_embed_video_missing';
+    return report;
+  }
+  report.videoKeys = Object.keys(video || {}).slice(0, 60);
+  report.videoDataKeys = Object.keys(videoData || {}).slice(0, 80);
+  report.filesKeys = files && typeof files === 'object' ? Object.keys(files).slice(0, 40) : [];
+  report.videoHeight = Number(video?.height || videoData?.height || 0);
+  Object.defineProperty(report, '_files', { value: files && typeof files === 'object' ? files : {}, enumerable: false });
+  const audioKeys = /^(?:audio|audio_tracks|audioTracks|audio_streams|audioStreams|availableAudioStreams)$/i;
+  walkVkObjects(videoData, object => {
+    for (const [key, value] of Object.entries(object || {})) {
+      if (!audioKeys.test(key) || !Array.isArray(value)) continue;
+      for (const item of value.slice(0, 20)) {
+        if (!item || typeof item !== 'object') continue;
+        report.directAudioTracks.push({
+          id: String(item.trackId ?? item.track_id ?? item.id ?? ''),
+          language: String(item.language ?? item.lang ?? ''),
+          label: String(item.label ?? item.name ?? ''),
+          codec: String(item.codec ?? item.codecs ?? ''),
+          isDefault: Boolean(item.isDefault ?? item.is_default ?? item.default)
+        });
+      }
+    }
+  });
+  const fileEntries = files && typeof files === 'object' ? Object.entries(files) : [];
+  if (options.probeManifests === false) return report;
+  const dashEntries = fileEntries.filter(([key, value]) => /dash/i.test(key) && (options.probeManifests !== 'dash_streams' || key === 'dash_streams') && typeof value === 'string' && /^https:\/\//i.test(value)).slice(0, 4);
+  for (const [key, manifestUrl] of dashEntries) {
+    const item = { fileKey: key, host: '', status: 0, contentType: '', bytes: 0, audioAdaptationSets: [] };
+    try { item.host = new URL(manifestUrl).hostname.toLowerCase(); } catch {}
+    let manifest = await cfRequest(manifestUrl, {
+      timeoutMs: 15000,
+      headers: {
+        Referer: url,
+        Origin: parsedUrl.origin,
+        'User-Agent': SOROZATCC_RESOLVER_UA,
+        Accept: 'application/dash+xml,application/xml,text/xml,*/*;q=0.8'
+      }
+    });
+    if (!manifest?.status) {
+      try {
+        const response = await fetch(manifestUrl, {
+          headers: {
+            Referer: url,
+            Origin: parsedUrl.origin,
+            'User-Agent': SOROZATCC_RESOLVER_UA,
+            Accept: 'application/dash+xml,application/xml,text/xml,*/*;q=0.8'
+          },
+          signal: AbortSignal.timeout(boundedTimeout(5000))
+        });
+        manifest = { status: response.status, text: await response.text(), headers: Object.fromEntries(response.headers.entries()) };
+      } catch (error) {
+        item.fetchError = String(error?.message || error).slice(0, 240);
+      }
+    }
+    item.status = manifest?.status || 0;
+    item.contentType = String(manifest?.headers?.['content-type'] || '');
+    const xml = String(manifest?.text || '');
+    item.bytes = Buffer.byteLength(xml);
+    const parseAttrs = source => Object.fromEntries([...String(source || '').matchAll(/([\w:.-]+)\s*=\s*(["'])(.*?)\2/g)].map(match => [match[1], match[3]]));
+    for (const match of xml.matchAll(/<(?:[\w.-]+:)?AdaptationSet\b([^>]*)>([\s\S]*?)<\/(?:[\w.-]+:)?AdaptationSet\s*>/gi)) {
+      const attributes = parseAttrs(match[1]);
+      const body = match[2] || '';
+      const mimeType = attributes.mimeType || '';
+      const contentType = attributes.contentType || (/^audio\//i.test(mimeType) ? 'audio' : '');
+      const codecs = attributes.codecs || '';
+      if (contentType.toLowerCase() !== 'audio' && !/^audio\//i.test(mimeType) && !/mp4a|opus|ac-3|ec-3/i.test(codecs)) continue;
+      const label = body.match(/<(?:[\w.-]+:)?Label\b[^>]*>([\s\S]*?)<\/(?:[\w.-]+:)?Label\s*>/i)?.[1] || '';
+      const representations = [...body.matchAll(/<(?:[\w.-]+:)?Representation\b([^>]*?)\/?\s*>/gi)].map(m => {
+        const rep = parseAttrs(m[1]);
+        return { id: rep.id || '', bandwidth: rep.bandwidth || '', codecs: rep.codecs || '' };
+      });
+      item.audioAdaptationSets.push({
+        id: attributes.id || '',
+        language: attributes.lang || attributes['xml:lang'] || '',
+        label: label.replace(/<[^>]+>/g, '').trim(),
+        mimeType,
+        codecs,
+        representationCount: representations.length,
+        representations
+      });
+    }
+    report.dashManifests.push(item);
+  }
+  return report;
 }
 
 async function resolveVkPlayerPage(url, debugCollector = null) {
@@ -1028,7 +1583,8 @@ async function resolveVkPlayerPage(url, debugCollector = null) {
 
   let candidates = extractVkMediaCandidates(page.text, page.finalUrl || url);
   debug.htmlCandidateCount = candidates.length;
-
+  // Avoid downloading multiple player bundles in the live resolver. The
+  // video.getEmbed response and its DASH manifest provide the actual audio tracks.
   // The page cache can be incomplete or stale. Supplement it with the
   // canonical al_video.php response whenever a VK video ID is available.
   const videoId = extractVkVideoId(page.finalUrl || url) || extractVkVideoId(url);
@@ -1048,9 +1604,36 @@ async function resolveVkPlayerPage(url, debugCollector = null) {
     });
     debug.apiStatus = api?.status || 0;
     debug.apiBodyLength = String(api?.text || '').length;
+    debug.apiAudioMetadata = summarizeVkAudioMetadata(api?.text || '');
+    debug.pageAudioMetadata = summarizeVkAudioMetadata(page.text);
+    const embedData = await inspectVkVideoGetEmbed(
+      page.finalUrl || url,
+      videoId,
+      api?.text || '',
+      page.text,
+      page.headers?.['set-cookie'] || '',
+      { probeManifests: 'dash_streams', maxDurationMs: 9000 }
+    );
+    if (process.env.SOROZATCC_VK_EMBED_DIAGNOSTIC === '1') debug.videoGetEmbed = embedData;
     const apiCandidates = api?.status === 200
       ? extractVkApiCandidates(api.text, page.finalUrl || url)
       : [];
+    const dashStreamsUrl = embedData?._files?.dash_streams;
+    const dashStreamsManifest = (embedData?.dashManifests || []).find(item => item.fileKey === 'dash_streams');
+    const hasHungarianDashAudio = dashStreamsManifest?.status >= 200 &&
+      dashStreamsManifest?.status < 300 &&
+      (dashStreamsManifest.audioAdaptationSets || []).some(item => /^(?:hu|hun)(?:-|$)/i.test(item.language));
+    if (typeof dashStreamsUrl === 'string' && hasHungarianDashAudio) {
+      try {
+        const parsedDash = new URL(dashStreamsUrl);
+        candidates.push({
+          url: dashStreamsUrl,
+          height: Math.min(1080, Math.max(144, Number(embedData.videoHeight) || 720)),
+          format: 'dash_streams',
+          host: parsedDash.hostname.toLowerCase()
+        });
+      } catch {}
+    }
     debug.apiCandidateCount = apiCandidates.length;
     const merged = new Map();
     for (const item of [...candidates, ...apiCandidates]) {
@@ -1095,8 +1678,8 @@ function mapVkStream(resolved, meta, sourceContext = null) {
   if (!url || !Number.isFinite(height) || height <= 0 || height > 1080) return null;
   try {
     const parsed = new URL(url);
-    const knownCdn = /(?:^|\.)(?:okcdn\.ru|vkuservideo\.net|vkuserlive\.net|userapi\.com)$/i.test(parsed.hostname); 
-    const knownFormat = /^(?:mp4|url|cache)[_-]?(?:2160|1440|1080|720|480|360)$|^(?:hls|hls_live|hls_ondemand|dash|dash_live|dash_ondemand|dash_sep)$/i.test(String(resolved?.format || ''));
+    const knownCdn = /(?:^|\.)(?:okcdn\.ru|vkuservideo\.net|vkuserlive\.net|vkuser\.net|userapi\.com)$/i.test(parsed.hostname); 
+    const knownFormat = /^(?:mp4|url|cache)[_-]?(?:2160|1440|1080|720|480|360)$|^(?:hls|hls_live|hls_ondemand|dash|dash_live|dash_ondemand|dash_sep|dash_streams)$/i.test(String(resolved?.format || ''));
     if (parsed.protocol !== 'https:' || (!/\.(?:m3u8|mp4|mpd)(?:$|[?#])/i.test(parsed.href) && !(knownCdn && knownFormat))) return null;
   } catch { return null; }
   const title = String(meta.hungarianTitle || meta.englishTitle || 'Sorozat');
@@ -1108,6 +1691,7 @@ function mapVkStream(resolved, meta, sourceContext = null) {
     name: '[HU] Sorozat.cc VK ' + quality,
     title: title + (episodeTag ? '\n' + episodeTag + ' • ' : '\n') + '🇭🇺 Sorozat.cc • VK • ' + quality,
     url,
+    ...(String(resolved?.format || '').toLowerCase().startsWith('dash') ? { type: 'dash' } : {}),
     quality,
     height,
     source: 'sorozatcc-vk',
@@ -1119,7 +1703,7 @@ function mapVkStream(resolved, meta, sourceContext = null) {
     },
     yearVerified: true,
     behaviorHints: {
-      notWebReady: false,
+      notWebReady: true,
       bingeGroup: 'hu-sorozatcc-vk-' + height,
       proxyHeaders: { request: {
         Referer: resolved.requestHeaders?.Referer || 'https://vk.com/',
@@ -1557,6 +2141,9 @@ module.exports = {
   isVkPlayerUrl,
   extractVkMediaCandidates,
   extractVkApiCandidates,
+  summarizeVkAudioMetadata,
+  summarizeVkPlayerScripts,
+  summarizeVkPlayerScriptText,
   resolveVkPlayerPage,
   mapVkStream,
   getLastSorozatCcDebug,
