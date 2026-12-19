@@ -1068,6 +1068,75 @@ function extractVkApiCandidates(responseText, pageUrl) {
   return sortVkMediaCandidates([...unique.values()]);
 }
 
+
+function summarizeVkPlayerScripts(html, pageUrl) {
+  const found = new Map();
+  for (const match of String(html || '').matchAll(/<script\b[^>]*\bsrc\s*=\s*(["'])(.*?)\1/gi)) {
+    try {
+      const parsed = new URL(match[2].replace(/&amp;/g, '&'), pageUrl);
+      if (parsed.protocol !== 'https:' || !/(^|\.)vk\.com$/i.test(parsed.hostname)) continue;
+      if (!found.has(parsed.href)) found.set(parsed.href, {
+        host: parsed.hostname.toLowerCase(),
+        path: parsed.pathname,
+        queryKeys: [...parsed.searchParams.keys()].filter(key => !/token|sig|auth|key|hash|expires|session/i.test(key)).slice(0, 12)
+      });
+    } catch {}
+    if (found.size >= 12) break;
+  }
+  return [...found.values()];
+}
+
+function summarizeVkPlayerScriptText(scriptText) {
+  const text = String(scriptText || '');
+  const findings = [];
+  const seen = new Set();
+  const pattern = /(?:audio|language|lang(?:uage)?|track|subtitle|caption|apiPrefetchCache|video\.get|al_video\.php|manifest|dash_sep)/ig;
+  for (const match of text.matchAll(pattern)) {
+    if (findings.length >= 30) break;
+    const start = Math.max(0, match.index - 220);
+    const end = Math.min(text.length, match.index + 420);
+    let snippet = text.slice(start, end)
+      .replace(/https?:\/\/[^\s"'<>\\]+/gi, value => {
+        try {
+          const parsed = new URL(value);
+          return parsed.origin + parsed.pathname + (parsed.search ? '?[query-redacted]' : '');
+        } catch { return '[url-redacted]'; }
+      })
+      .replace(/(["']?(?:token|auth|sig|signature|key|expires?|session|csrf|cookie)["']?\s*[:=]\s*["'])[^"']*(["'])/gi, '$1[redacted]$2')
+      .replace(/([?&](?:token|auth|sig|signature|key|expires?|session|csrf)=)[^&\s"'<>]+/gi, '$1[redacted]')
+      .replace(/\s+/g, ' ')
+      .slice(0, 520);
+    if (!seen.has(snippet)) { seen.add(snippet); findings.push(snippet); }
+  }
+  return { bytes: Buffer.byteLength(text), findings };
+}
+
+async function inspectVkPlayerScripts(html, pageUrl, headers) {
+  const scripts = summarizeVkPlayerScripts(html, pageUrl);
+  const inspected = [];
+  for (const script of scripts.slice(0, 8)) {
+    let fullUrl = '';
+    try {
+      const parsed = new URL(script.path, pageUrl);
+      parsed.search = '';
+      fullUrl = parsed.href;
+    } catch {}
+    if (!fullUrl) continue;
+    const response = await cfRequest(fullUrl, {
+      timeoutMs: 9000,
+      headers: { ...headers, Referer: pageUrl, Accept: '*/*' }
+    });
+    const body = response?.status === 200 ? String(response.text || '') : '';
+    inspected.push({
+      ...script,
+      status: response?.status || 0,
+      bodyLength: body.length,
+      audioContexts: body ? summarizeVkPlayerScriptText(body).findings : []
+    });
+  }
+  return { discoveredCount: scripts.length, inspected };
+}
+
 async function resolveVkPlayerPage(url, debugCollector = null) {
   const debug = { stage: 'request', inputHost: '' };
   try { debug.inputHost = new URL(url).hostname.toLowerCase(); } catch {}
@@ -1095,6 +1164,12 @@ async function resolveVkPlayerPage(url, debugCollector = null) {
 
   let candidates = extractVkMediaCandidates(page.text, page.finalUrl || url);
   debug.htmlCandidateCount = candidates.length;
+  debug.playerScriptInspection = await inspectVkPlayerScripts(
+    page.text,
+    page.finalUrl || url,
+    { ...headers, Referer: page.finalUrl || url }
+  );
+  debug.pagePlayerConfig = summarizeVkAudioMetadata(page.text);
 
   // The page cache can be incomplete or stale. Supplement it with the
   // canonical al_video.php response whenever a VK video ID is available.
