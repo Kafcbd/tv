@@ -886,7 +886,7 @@ function extractVkMediaCandidates(html, pageUrl) {
       const extensionMatch = url.href.match(/\.(?:m3u8|mp4|mpd)(?:$|[?#])/i);
       const knownCdn = /(?:^|\.)(?:okcdn\.ru|vkuservideo\.net|vkuserlive\.net|userapi\.com)$/i.test(host);
       const knownFormat = /^(?:mp4|url|cache)[_-]?(?:2160|1440|1080|720|480|360)$/.test(key) ||
-        /^(?:hls|hls_live|hls_ondemand|dash|dash_live|dash_ondemand)$/.test(key);
+        /^(?:hls|hls_live|hls_ondemand|dash|dash_live|dash_ondemand|dash_sep)$/.test(key);
       if (!extensionMatch && !(knownCdn && knownFormat)) return;
       const height = Number(qualityMatch?.[1]) ||
         (/(?:2160|1440|1080)/.test(key) ? Number(key.match(/2160|1440|1080/)[0]) : 0) ||
@@ -900,7 +900,7 @@ function extractVkMediaCandidates(html, pageUrl) {
 
   const inspectObject = root => walkVkObjects(root, object => {
     for (const [key, value] of Object.entries(object)) {
-      if (typeof value === 'string' && /^(?:mp4|url|cache)[_-]?(?:2160|1440|1080|720|480|360)$|^(?:hls|hls_live|hls_ondemand|dash|dash_live|dash_ondemand)$/i.test(key)) {
+      if (typeof value === 'string' && /^(?:mp4|url|cache)[_-]?(?:2160|1440|1080|720|480|360)$|^(?:hls|hls_live|hls_ondemand|dash|dash_live|dash_ondemand|dash_sep)$/i.test(key)) {
         add(value, key);
       }
     }
@@ -1043,7 +1043,7 @@ function mapVkStream(resolved, meta, sourceContext = null) {
   try {
     const parsed = new URL(url);
     const knownCdn = /(?:^|\.)(?:okcdn\.ru|vkuservideo\.net|vkuserlive\.net|userapi\.com)$/i.test(parsed.hostname); 
-    const knownFormat = /^(?:mp4|url|cache)[_-]?(?:2160|1440|1080|720|480|360)$|^(?:hls|hls_live|hls_ondemand|dash|dash_live|dash_ondemand)$/i.test(String(resolved?.format || ''));
+    const knownFormat = /^(?:mp4|url|cache)[_-]?(?:2160|1440|1080|720|480|360)$|^(?:hls|hls_live|hls_ondemand|dash|dash_live|dash_ondemand|dash_sep)$/i.test(String(resolved?.format || ''));
     if (parsed.protocol !== 'https:' || (!/\.(?:m3u8|mp4|mpd)(?:$|[?#])/i.test(parsed.href) && !(knownCdn && knownFormat))) return null;
   } catch { return null; }
   const title = String(meta.hungarianTitle || meta.englishTitle || 'Sorozat');
@@ -1503,6 +1503,7 @@ module.exports = {
   resolveSourceUrl,
   isVkPlayerUrl,
   extractVkMediaCandidates,
+  extractVkApiCandidates,
   resolveVkPlayerPage,
   mapVkStream,
   getLastSorozatCcDebug,
