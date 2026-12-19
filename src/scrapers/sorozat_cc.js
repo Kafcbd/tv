@@ -1702,6 +1702,8 @@ module.exports = {
   extractVkMediaCandidates,
   extractVkApiCandidates,
   summarizeVkAudioMetadata,
+  summarizeVkPlayerScripts,
+  summarizeVkPlayerScriptText,
   resolveVkPlayerPage,
   mapVkStream,
   getLastSorozatCcDebug,
