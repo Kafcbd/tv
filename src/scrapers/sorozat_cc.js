@@ -936,8 +936,13 @@ function extractVkMediaCandidates(html, pageUrl) {
     try { inspectObject(JSON.parse(match[1])); } catch {}
   }
 
-  // Legacy direct media URLs remain supported.
-  for (const match of source.matchAll(/https?:\/\/[^\s"'<>\\]+/gi)) add(match[0], '');
+  // Legacy direct media URLs remain supported in HTML/player pages. For a
+  // valid JSON payload, scanning serialized nested JSON strings can truncate
+  // escaped query separators (\\u0026) and create duplicate partial URLs;
+  // structured media keys have already been inspected above.
+  if (!parsedJson) {
+    for (const match of source.matchAll(/https?:\/\/[^\s"'<>\\]+/gi)) add(match[0], '');
+  }
   return sortVkMediaCandidates([...found.values()]);
 }
 
