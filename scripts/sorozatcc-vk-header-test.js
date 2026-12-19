@@ -109,6 +109,7 @@ assert.ok(scriptSummary.targetedFindings.every(item => !JSON.stringify(item).inc
 const targetedPlayerScript = summarizeVkPlayerScriptText(
   'function chooseTrack(){const audioLanguages=true;const chooseFirstAudioStreamFromAdaptationSet=true;' +
   'const audioTracks=[{id:"hu-track",lang:"hu"}];selectAudioTrack("hu-track");' +
+  'player.setAudioStream({id:"hu-track",language:"hu"});this.desiredState.audioStream.startTransitionTo(track);' +
   'fetch("/audio/track/select?token=secret");}'
 );
 assert.ok(targetedPlayerScript.keywordCounts.audio_language_config > 0);
