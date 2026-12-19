@@ -210,6 +210,7 @@ async function probeDashManifest(stream) {
               keywordCounts: script.keywordCounts || {},
               targetedFindings: (script.targetedFindings || []).slice(0, 48),
               requestContexts: (script.requestContexts || []).slice(0, 24),
+              symbolContexts: (script.symbolContexts || []).slice(0, 40),
               audioContexts: (script.audioContexts || []).slice(0, 12)
             }))
           } : null,
