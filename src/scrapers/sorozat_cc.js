@@ -1078,7 +1078,7 @@ function summarizeVkPlayerScripts(html, pageUrl) {
       if (!found.has(parsed.href)) found.set(parsed.href, {
         host: parsed.hostname.toLowerCase(),
         path: parsed.pathname,
-        queryKeys: [...parsed.searchParams.keys()].filter(key => !/token|sig|auth|key|hash|expires|session/i.test(key)).slice(0, 12)
+        safeQuery: [...parsed.searchParams.entries()].filter(([key]) => !/token|sig|auth|key|hash|expires|session|csrf|cookie/i.test(key)).slice(0, 8)
       });
     } catch {}
     if (found.size >= 12) break;
@@ -1118,17 +1118,21 @@ async function inspectVkPlayerScripts(html, pageUrl, headers) {
     let fullUrl = '';
     try {
       const parsed = new URL(script.path, pageUrl);
-      parsed.search = '';
+      for (const [key, value] of (script.safeQuery || [])) parsed.searchParams.set(key, value);
       fullUrl = parsed.href;
     } catch {}
     if (!fullUrl) continue;
-    const response = await cfRequest(fullUrl, {
-      timeoutMs: 9000,
-      headers: { ...headers, Referer: pageUrl, Accept: '*/*' }
-    });
+    let response = null;
+    try {
+      response = await cfRequest(fullUrl, {
+        timeoutMs: 9000,
+        headers: { ...headers, Referer: pageUrl, Accept: '*/*' }
+      });
+    } catch {}
     const body = response?.status === 200 ? String(response.text || '') : '';
     inspected.push({
-      ...script,
+      host: script.host,
+      path: script.path,
       status: response?.status || 0,
       bodyLength: body.length,
       audioContexts: body ? summarizeVkPlayerScriptText(body).findings : []
