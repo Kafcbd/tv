@@ -1260,6 +1260,9 @@ async function inspectVkVideoGetEmbed(url, videoId, bootstrapText = '', playerHt
   };
   let bootstrapHash = '';
   let bootstrapTrackCode = '';
+  let bootstrapAccessToken = '';
+  let playerParamsKeys = [];
+  let playerApiConfigKeys = [];
   try {
     let source = String(bootstrapText || '').trim();
     if (source.startsWith('<!--')) source = source.slice(4).trim();
@@ -1269,10 +1272,28 @@ async function inspectVkVideoGetEmbed(url, videoId, bootstrapText = '', playerHt
       if (String(object?.owner_id ?? '') !== ownerId) return;
       if (!bootstrapHash && typeof object.access_key === 'string') bootstrapHash = object.access_key;
       if (!bootstrapTrackCode && typeof object.track_code === 'string') bootstrapTrackCode = object.track_code;
+      for (const [key, value] of Object.entries(object || {})) {
+        if (/^(?:access_token|accessToken)$/i.test(key) && typeof value === 'string' && !bootstrapAccessToken) bootstrapAccessToken = value;
+      }
+      const player = parseVkJsonValue(object?.player);
+      const rawParams = parseVkJsonValue(player?.params);
+      const paramItems = Array.isArray(rawParams) ? rawParams : rawParams && typeof rawParams === 'object' ? [rawParams] : [];
+      for (const item of paramItems) {
+        if (!item || typeof item !== 'object') continue;
+        if (!playerParamsKeys.length) playerParamsKeys = Object.keys(item).slice(0, 100);
+        const apiConfig = item.apiConfig || item.api_config || item.api;
+        if (apiConfig && typeof apiConfig === 'object') {
+          if (!playerApiConfigKeys.length) playerApiConfigKeys = Object.keys(apiConfig).slice(0, 60);
+          if (!bootstrapAccessToken) bootstrapAccessToken = String(apiConfig.accessToken || apiConfig.access_token || '');
+        }
+      }
     });
   } catch {}
   const apiBootstrap = extractVkApiBootstrap(playerHtml);
-  report.authTokenFound = Boolean(apiBootstrap.accessToken);
+  const apiAccessToken = apiBootstrap.accessToken || bootstrapAccessToken;
+  report.authTokenFound = Boolean(apiAccessToken);
+  report.playerParamsKeys = playerParamsKeys;
+  report.playerApiConfigKeys = playerApiConfigKeys;
   report.apiVersion = apiBootstrap.version || '5.199';
   report.authorizationHeader = apiBootstrap.authorizationHeader;
   report.configMarkerFound = apiBootstrap.configMarkerFound;
@@ -1288,7 +1309,7 @@ async function inspectVkVideoGetEmbed(url, videoId, bootstrapText = '', playerHt
   if (hash) params.hash = hash;
   if (partnerName) params.partner_name = partnerName;
   if (trackCode) params.track_code = trackCode;
-  if (apiBootstrap.accessToken && !apiBootstrap.authorizationHeader) params.access_token = apiBootstrap.accessToken;
+  if (apiAccessToken && !apiBootstrap.authorizationHeader) params.access_token = apiAccessToken;
   report.requestFields = Object.keys(params);
   const headers = {
     'Content-Type': 'application/x-www-form-urlencoded',
@@ -1298,7 +1319,7 @@ async function inspectVkVideoGetEmbed(url, videoId, bootstrapText = '', playerHt
     'User-Agent': SOROZATCC_RESOLVER_UA
   };
   if (pageCookies) headers.Cookie = pageCookies;
-  if (apiBootstrap.accessToken && apiBootstrap.authorizationHeader) headers.Authorization = 'Bearer ' + apiBootstrap.accessToken;
+  if (apiAccessToken && apiBootstrap.authorizationHeader) headers.Authorization = 'Bearer ' + apiAccessToken;
   let payload = null;
   let video = null;
   let videoData = null;
