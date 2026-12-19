@@ -21,19 +21,19 @@ const TERMS = [
   'web_token', 'onTokenRegenerate', 'auth.getToken', 'new eu({token', 'baseUrl', 'filteredParams', 'credentials:');,
   'webpackChunk', 'chunkFilename', 'chunks/', '__webpack_require__.u', 'i.u=', 'script.src'
 ];
-const REDACT = value => String(value || '')
+const REDACT = (value, maxLength = 1800) => String(value || '')
   .replace(/https?:\/\/[^\s"'<>]+/g, value => { try { const u = new URL(value); return u.origin + u.pathname + (u.search ? '?[query-redacted]' : ''); } catch { return '[URL]'; } })
   .replace(/([?&](?:token|auth|sig|signature|hash|access_token|key|expires?|tkn)=)[^&"'\s]+/gi, '$1[REDACTED]')
   .replace(/(["'](?:hash|token|access_token|track_code)["']\s*:\s*["'])[^"']+(["'])/gi, '$1[REDACTED]$2')
   .replace(/\s+/g, ' ')
-  .slice(0, 1800);
+  .slice(0, maxLength);
 function contexts(source, term, radius = 420, limit = 12) {
   const out = [];
   let from = 0;
   while (out.length < limit) {
     const at = source.indexOf(term, from);
     if (at < 0) break;
-    out.push({ offset: at, text: REDACT(source.slice(Math.max(0, at-radius), Math.min(source.length, at+radius))) });
+    out.push({ offset: at, text: REDACT(source.slice(Math.max(0, at-radius), Math.min(source.length, at+radius)), radius > 1000 ? 18000 : 1800) });
     from = at + term.length;
   }
   return out;
