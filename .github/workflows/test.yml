@@ -7,10 +7,12 @@ on:
       - test
       - merge/optimized-magyar-addon
       - fix/sorozatcc-vk-dash-sep
+      - fix/sorozatcc-vk-hungarian-audio
   pull_request:
     branches:
       - main
       - test
+      - merge/optimized-magyar-addon
   workflow_dispatch:
 
 jobs:
@@ -55,5 +57,7 @@ jobs:
         run: node scripts/aggregator-context-phase4-test.js
       - name: Run final aggregator context regressions
         run: node scripts/aggregator-context-phase5-test.js
+      - name: Run focused Sorozat.cc VK playback and DASH_SEP regressions
+        run: node scripts/sorozatcc-vk-header-test.js
       - name: Run complete project test suite
         run: npm test
