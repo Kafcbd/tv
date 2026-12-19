@@ -9,7 +9,10 @@ const TERMS = [
   'getEmbedFetchService', 'video.getEmbed', 'getEmbed', 'videoGetEmbed',
   'fetchOptions', 'track_code', 'owner_id', 'partner_name', 'ref_url',
   'video.data', 'playerOptions', 'DASH_SEP', 'availableAudioStreams',
-  'audioTracksMap', 'audioStreamsMap'
+  'audioTracksMap', 'audioStreamsMap', '/method/${this.method}',
+  'bodyParams', 'apiConfig', 'apiConfig.accessToken', 'access_token',
+  'getEmbed(e', 'callApi(e,t)', 'videoApi.getEmbed', 'refDomain', 'partnerName',
+  'api.vk.ru', 'api.vk.com', 'fetchOptions.method', 'URLSearchParams'
 ];
 const REDACT = value => String(value || '')
   .replace(/https?:\/\/[^\s"'<>]+/g, '[URL]')
