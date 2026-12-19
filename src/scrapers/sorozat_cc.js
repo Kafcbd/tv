@@ -1015,7 +1015,13 @@ async function resolveVkPlayerPage(url, debugCollector = null) {
   debug.candidateHeights = candidates.map(item => item.height);
   if (!candidates.length) return fail('vk_media_url_not_found');
   const selected = candidates[0];
+  const selectedUrl = new URL(selected.url);
   debug.stage = 'resolved';
+  debug.selectedHost = selectedUrl.hostname.toLowerCase();
+  debug.selectedFormat = selected.format;
+  debug.selectedHeight = selected.height;
+  debug.selectedPath = selectedUrl.pathname;
+  debug.selectedQueryKeys = [...selectedUrl.searchParams.keys()];
   recordDebug();
   return {
     url: selected.url,
@@ -1053,14 +1059,19 @@ function mapVkStream(resolved, meta, sourceContext = null) {
     height,
     source: 'sorozatcc-vk',
     ...(sourceContext?.sourcePage ? { sourcePage: { ...sourceContext.sourcePage } } : {}),
-    embed: { provider: 'vk.com' },
+    embed: {
+      provider: 'vk.com',
+      format: String(resolved?.format || ''),
+      cdnHost: (() => { try { return new URL(url).hostname.toLowerCase(); } catch { return ''; } })()
+    },
     yearVerified: true,
     behaviorHints: {
       notWebReady: false,
       bingeGroup: 'hu-sorozatcc-vk-' + height,
       proxyHeaders: { request: {
         Referer: resolved.requestHeaders?.Referer || 'https://vk.com/',
-        'User-Agent': SOROZATCC_RESOLVER_UA
+        Origin: resolved.requestHeaders?.Origin || 'https://vk.com',
+        'User-Agent': resolved.requestHeaders?.['User-Agent'] || SOROZATCC_RESOLVER_UA
       } }
     }
   };
@@ -1493,6 +1504,7 @@ module.exports = {
   isVkPlayerUrl,
   extractVkMediaCandidates,
   resolveVkPlayerPage,
+  mapVkStream,
   getLastSorozatCcDebug,
   getLastVidaraDebug: () => lastVidaraDebug,
   decodeVoePayload,

@@ -71,7 +71,12 @@ const { cfRequest } = require('../src/utils/http');
         totalStreams: streams.length,
         vkCount: vk.length,
         vkQualities: vk.map(stream => stream.quality),
+        vkFormats: vk.map(stream => stream.embed?.format || ''),
         vkStreamHosts: vk.map(stream => { try { return new URL(stream.url).hostname.toLowerCase(); } catch { return ''; } }),
+        vkPlaybackHeaders: vk.map(stream => {
+          const headers = stream.behaviorHints?.proxyHeaders?.request || {};
+          return { hasReferer: Boolean(headers.Referer), hasOrigin: Boolean(headers.Origin), hasUserAgent: Boolean(headers['User-Agent']) };
+        }),
         vkProbes,
         vkPlayableCount: vkProbes.filter(probe => probe.reachable).length,
         otherSources: [...new Set(other.map(stream => stream.source || 'unknown'))],
@@ -83,6 +88,11 @@ const { cfRequest } = require('../src/utils/http');
           apiBodyLength: vkDebug.apiBodyLength || 0,
           apiCandidateCount: vkDebug.apiCandidateCount || 0,
           candidateCount: vkDebug.candidateCount || 0,
+          selectedHost: vkDebug.selectedHost || '',
+          selectedFormat: vkDebug.selectedFormat || '',
+          selectedHeight: vkDebug.selectedHeight || 0,
+          selectedPath: vkDebug.selectedPath || '',
+          selectedQueryKeys: vkDebug.selectedQueryKeys || [],
           finalHost: vkDebug.finalHost || '',
           reason: vkDebug.reason || ''
         } : null
