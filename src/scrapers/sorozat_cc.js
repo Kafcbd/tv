@@ -813,6 +813,134 @@ async function resolveDoodPage(url) {
   }
 }
 
+
+function isVkPlayerUrl(value) {
+  try {
+    const url = new URL(String(value || ''));
+    const host = url.hostname.toLowerCase();
+    return url.protocol === 'https:' && !url.username && !url.password &&
+      (host === 'vk.com' || host.endsWith('.vk.com') ||
+       host === 'vkvideo.ru' || host.endsWith('.vkvideo.ru')) &&
+      /\/(?:video_ext\.php|video(?:\/|$))/i.test(url.pathname);
+  } catch { return false; }
+}
+
+function extractVkMediaCandidates(html, pageUrl) {
+  const source = decodeEntities(String(html || ''))
+    .replace(/\\u0026/gi, '&')
+    .replace(/\\u003d/gi, '=')
+    .replace(/\\\//g, '/')
+    .replace(/&amp;/gi, '&');
+  const found = new Map();
+  const add = (raw, label = '') => {
+    let candidate = String(raw || '').replace(/\\u0026/gi, '&').replace(/\\\//g, '/').trim();
+    candidate = candidate.replace(/\\u003d/gi, '=').replace(/\\u002f/gi, '/');
+    try {
+      const url = new URL(candidate, pageUrl);
+      if (url.protocol !== 'https:' || url.username || url.password) return;
+      const host = url.hostname.toLowerCase();
+      if (host === 'vk.com' || host.endsWith('.vk.com') ||
+          host === 'vkvideo.ru' || host.endsWith('.vkvideo.ru')) return;
+      if (!/\\.(?:m3u8|mp4|mpd)(?:$|[?#])/i.test(url.href)) return;
+      if (url.href.length > 8192) return;
+      const quality = String(label || '').match(/(?:^|[^0-9])(2160|1440|1080|720|480|360)(?:p)?(?:$|[^0-9])/i)?.[1] || '';
+      const height = Number(quality) || (/\\.m3u8/i.test(url.pathname) ? 1080 : 720);
+      const old = found.get(url.href);
+      if (!old || height > old.height) found.set(url.href, { url: url.href, height });
+    } catch {}
+  };
+
+  // VK player configuration commonly exposes quality-specific URL fields.
+  for (const match of source.matchAll(/["'](?:url|file|src|hls|dash|manifest)(?:_?(2160|1440|1080|720|480|360))?["']\\s*:\\s*["']([^"']+)["']/gi)) {
+    add(match[2], match[1] || match[0]);
+  }
+  // Also inspect literal media URLs in scripts/configuration payloads.
+  for (const match of source.matchAll(/https?:\\/\\/[^\\s"'<>\\\\]+/gi)) {
+    add(match[0]);
+  }
+  return [...found.values()].sort((a, b) => b.height - a.height);
+}
+
+async function resolveVkPlayerPage(url) {
+  const debug = { stage: 'request', inputHost: '' };
+  try { debug.inputHost = new URL(url).hostname.toLowerCase(); } catch {}
+  const fail = reason => {
+    debug.reason = reason;
+    if (!globalThis.__sorozatResolverDebug) globalThis.__sorozatResolverDebug = [];
+    globalThis.__sorozatResolverDebug.push(debug);
+    return null;
+  };
+  if (!isVkPlayerUrl(url)) return fail('unsupported_vk_player_url');
+  const page = await cfRequest(url, {
+    timeoutMs: 12000,
+    headers: {
+      Referer: BASE_URL + '/',
+      Origin: 'https://vk.com',
+      'User-Agent': SOROZATCC_RESOLVER_UA,
+      Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8'
+    }
+  });
+  if (!page) return fail('vk_player_request_failed');
+  debug.status = page.status;
+  debug.bodyLength = String(page.text || '').length;
+  try { debug.finalHost = new URL(page.finalUrl || url).hostname.toLowerCase(); } catch {}
+  if (page.status !== 200 || !page.text) return fail('vk_player_http_not_200');
+  const candidates = extractVkMediaCandidates(page.text, page.finalUrl || url)
+    .filter(item => item.height <= 1080);
+  debug.candidateCount = candidates.length;
+  debug.candidateHeights = candidates.map(item => item.height);
+  if (!candidates.length) return fail('vk_media_url_not_found');
+  const selected = candidates[0];
+  debug.stage = 'resolved';
+  if (!globalThis.__sorozatResolverDebug) globalThis.__sorozatResolverDebug = [];
+  globalThis.__sorozatResolverDebug.push(debug);
+  return {
+    url: selected.url,
+    quality: selected.height + 'p',
+    requestHeaders: {
+      Referer: page.finalUrl || url,
+      Origin: (() => { try { return new URL(page.finalUrl || url).origin; } catch { return 'https://vk.com'; } })(),
+      'User-Agent': SOROZATCC_RESOLVER_UA
+    }
+  };
+}
+
+function mapVkStream(resolved, meta, sourceContext = null) {
+  const url = String(resolved?.url || '').trim();
+  const height = Number(resolved?.height || String(resolved?.quality || '').match(/\\d+/)?.[0] || 0);
+  if (!url || !Number.isFinite(height) || height <= 0 || height > 1080) return null;
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol !== 'https:' || !/\\.(?:m3u8|mp4|mpd)(?:$|[?#])/i.test(parsed.href)) return null;
+  } catch { return null; }
+  const title = String(meta.hungarianTitle || meta.englishTitle || 'Sorozat');
+  const episodeTag = meta.type === 'series'
+    ? 'S' + String(meta.season || 1).padStart(2, '0') + 'E' + String(meta.episode || 1).padStart(2, '0')
+    : '';
+  const quality = height >= 1080 ? '1080p' : height >= 720 ? '720p' : height + 'p';
+  return {
+    name: '[HU] Sorozat.cc VK ' + quality,
+    title: title + (episodeTag ? '\\n' + episodeTag + ' • ' : '\\n') + '🇭🇺 Sorozat.cc • VK • ' + quality,
+    url,
+    quality,
+    height,
+    source: 'sorozatcc-vk',
+    ...(sourceContext?.sourcePage ? { sourcePage: { ...sourceContext.sourcePage } } : {}),
+    embed: { provider: 'vk.com' },
+    yearVerified: true,
+    behaviorHints: {
+      notWebReady: false,
+      bingeGroup: 'hu-sorozatcc-vk-' + height,
+      proxyHeaders: {
+        request: {
+          Referer: resolved.requestHeaders?.Referer || 'https://vk.com/',
+          'User-Agent': SOROZATCC_RESOLVER_UA
+        }
+      }
+    }
+  };
+}
+
 async function resolveSourceUrl(record) {
   const sourceUrl = String(record.link || '').trim();
   let host = '';
@@ -1024,6 +1152,23 @@ async function scrapeSorozatCC(meta) {
           params
         }]);
         const playerUrl = String(playbackResult?.data?.iframeVideo || '').trim();
+        if (isVkPlayerUrl(playerUrl)) {
+          const vkResolved = await resolveVkPlayerPage(playerUrl);
+          const vkStream = mapVkStream(vkResolved, meta, sourceContext);
+          if (vkStream && !seenPlaybackUrls.has(vkStream.url)) {
+            seenPlaybackUrls.add(vkStream.url);
+            playbackStreams.push(vkStream);
+          }
+          logSorozat('vk_playback_resolved', {
+            episodeId,
+            embedId: params[1],
+            playerHost: 'vk.com',
+            resolved: Boolean(vkStream),
+            quality: vkStream?.quality || '',
+            reason: globalThis.__sorozatResolverDebug?.slice(-1)[0]?.reason || ''
+          });
+          continue;
+        }
         if (!/^https:\/\/(?:www\.)?videa\.hu\/player\?/i.test(playerUrl)) continue;
 
         const extracted = await extractVideaStreams(playerUrl, { ...sourceContext, sourceId: 'sorozatcc', clientIp: meta.clientIp || null });
@@ -1217,6 +1362,9 @@ module.exports = {
   scrapeSorozatCCEmbeds,
   findTitlePath,
   resolveSourceUrl,
+  isVkPlayerUrl,
+  extractVkMediaCandidates,
+  resolveVkPlayerPage,
   getLastSorozatCcDebug,
   getLastVidaraDebug: () => lastVidaraDebug,
   decodeVoePayload,
