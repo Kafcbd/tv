@@ -1102,8 +1102,8 @@ function summarizeVkPlayerScriptText(scriptText) {
           return parsed.origin + parsed.pathname + (parsed.search ? '?[query-redacted]' : '');
         } catch { return '[url-redacted]'; }
       })
-      .replace(/(["']?(?:token|auth|sig|signature|key|expires?|session|csrf|cookie)["']?\s*[:=]\s*["'])[^"']*(["'])/gi, '$1[redacted]$2')
-      .replace(/([?&](?:token|auth|sig|signature|key|expires?|session|csrf)=)[^&\s"'<>]+/gi, '$1[redacted]')
+      .replace(/(["']?(?:token|tkn|auth|sig|signature|key|expires?|session|csrf|cookie|track[_-]?code|web[_-]?token)["']?\s*[:=]\s*["'])[^"']*(["'])/gi, '$1[redacted]$2')
+      .replace(/([?&](?:token|tkn|auth|sig|signature|key|expires?|session|csrf)=)[^&\s"'<>]+/gi, '$1[redacted]')
       .replace(/\s+/g, ' ')
       .slice(0, 520);
     if (!seen.has(snippet)) { seen.add(snippet); findings.push(snippet); }
