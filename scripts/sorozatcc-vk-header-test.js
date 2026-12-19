@@ -58,13 +58,15 @@ const audioMetadata = summarizeVkAudioMetadata(JSON.stringify({
     { id: 1, lang: 'en', label: 'English', codec: 'mp4a.40.2', url: 'https://vkvd345.okcdn.ru/audio.m4a?token=secret' },
     { id: 2, lang: 'hu', label: 'Magyar', codec: 'mp4a.40.2', url: 'https://vkvd345.okcdn.ru/hu.m4a?sig=secret' }
   ] },
-  auth_token: 'must-not-leak'
+  auth_token: 'must-not-leak',
+  track_code: 'video_private_track_code'
 }));
 assert.ok(audioMetadata.findings.some(item => JSON.stringify(item).includes('Magyar')));
 assert.ok(audioMetadata.findings.some(item => JSON.stringify(item).includes('"lang":"hu"')));
 assert.ok(!JSON.stringify(audioMetadata).includes('must-not-leak'));
 assert.ok(!JSON.stringify(audioMetadata).includes('token=secret'));
 assert.ok(!JSON.stringify(audioMetadata).includes('sig=secret'));
+assert.ok(!JSON.stringify(audioMetadata).includes('video_private_track_code'));
 
 // Reject unrelated third-party MP4 URLs even if they are embedded in VK HTML.
 const unrelatedCandidates = extractVkMediaCandidates(JSON.stringify({
