@@ -71,9 +71,6 @@ async function main() {
   console.log('[VK-EMBED-TRANSPORT]', JSON.stringify(report));
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });
-, 'client_secret', 'client_id', 'video.getWebToken', 'auth.getAnonymToken', 'get_anonym_token', 'login.vk.ru', 'oauth.vk.ru',
-  'webpackChunk', 'chunkFilename', 'chunks/', '__webpack_require__.u', 'i.u=', 'script.src'
-];
 const REDACT = (value, maxLength = 1800) => String(value || '')
   .replace(/https?:\/\/[^\s"'<>]+/g, value => { try { const u = new URL(value); return u.origin + u.pathname + (u.search ? '?[query-redacted]' : ''); } catch { return '[URL]'; } })
   .replace(/([?&](?:token|auth|sig|signature|hash|access_token|key|expires?|tkn)=)[^&"'\s]+/gi, '$1[REDACTED]')
