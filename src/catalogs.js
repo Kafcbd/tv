@@ -298,6 +298,14 @@ const CATALOG_DEFINITIONS = [
     defaultEnabled: false
   },
 
+  // Dedicated child-safe catalogs (independent of adult popularity shelves).
+  ...[
+    { id: 'kids-popular-movies', name: 'Népszerű gyerekfilmek', type: 'movie' },
+    { id: 'kids-popular-series', name: 'Népszerű gyereksorozatok', type: 'series' },
+    { id: 'kids-animation-movies', name: 'Animációs filmek', type: 'movie' },
+    { id: 'kids-family-movies', name: 'Családi filmek', type: 'movie' }
+  ].map(item => ({ ...item, category: 'kids', description: 'Gyerekbarát, alacsony korhatárú magyar katalógus.', defaultEnabled: true })),
+
   // 3. Streaming provider catalogs: 6 providers × 4 variants.
   ...STREAMING_PROVIDER_DEFINITIONS,
   {
@@ -429,6 +437,43 @@ function buildStreamingDiscoverQuery(catalogId, type, { today = getHungarianToda
   if (genreIds.length) params.set('with_genres', genreIds.join(','));
   return { endpoint: isSeries ? 'discover/tv' : 'discover/movie', params, page, isSeries,
     minVotes: isTop ? (isSeries ? 150 : 300) : (isNew ? (isSeries ? 3 : 5) : (isSeries ? 15 : 25)) };
+}
+
+const KIDS_CATALOG_SPECS = {
+  'kids-popular-movies': { mediaType: 'movie', genres: '10751|16', certification: 'PG' },
+  'kids-popular-series': { mediaType: 'series', genres: '10762|16|10751', certification: 'TV-PG' },
+  'kids-animation-movies': { mediaType: 'movie', genres: '16', certification: 'PG' },
+  'kids-family-movies': { mediaType: 'movie', genres: '10751', certification: 'PG' }
+};
+
+async function fetchKidsCatalogItems(catalogId, type, skip = 0) {
+  const spec = KIDS_CATALOG_SPECS[catalogId];
+  if (!spec || (type && type !== spec.mediaType)) return [];
+  const isSeries = spec.mediaType === 'series';
+  const page = Math.floor(Math.max(0, skip) / 20) + 1;
+  const dateField = isSeries ? 'first_air_date' : 'primary_release_date';
+  const params = new URLSearchParams({
+    api_key: TMDB_API_KEY,
+    language: 'hu-HU',
+    watch_region: 'HU',
+    include_adult: 'false',
+    with_genres: spec.genres,
+    certification_country: 'US',
+    'certification.lte': spec.certification,
+    sort_by: 'popularity.desc',
+    [dateField + '.lte']: getHungarianTodayDate(),
+    'vote_count.gte': isSeries ? '3' : '5',
+    page: String(page)
+  });
+  const url = `${TMDB_BASE_URL}/discover/${isSeries ? 'tv' : 'movie'}?${params.toString()}`;
+  try {
+    const response = await fetch(url, { signal: AbortSignal.timeout(3500) });
+    if (!response.ok) return [];
+    const data = await response.json();
+    return enrichTmdbItems(data.results || [], isSeries, 0);
+  } catch {
+    return [];
+  }
 }
 
 async function fetchStreamingCatalogItems(catalogId, type, { skip = 0, genre = '' } = {}) {
@@ -686,6 +731,7 @@ async function fetchCatalogItems(catalogId, type, { search = '', skip = 0, hostU
 
   const isSeries = type === 'series' || catalogId.includes('series');
   const streamingSpec = getStreamingCatalogSpec(catalogId, type);
+  const kidsSpec = KIDS_CATALOG_SPECS[catalogId];
   const page = Math.floor(skip / 20) + 1;
   const weekSeed = getWeeklyRotationSeed();
   const normSearch = String(search || '').trim().toLowerCase();
@@ -699,7 +745,9 @@ async function fetchCatalogItems(catalogId, type, { search = '', skip = 0, hostU
 
       // Official TMDB + Verified MédiaKlikk/Mafab catalog with guaranteed posters, VOD availability, and weekly rotation
       try {
-        if (streamingSpec) {
+        if (kidsSpec) {
+          items = await fetchKidsCatalogItems(catalogId, type, skip);
+        } else if (streamingSpec) {
           items = await fetchStreamingCatalogItems(catalogId, type, { skip, genre });
         } else {
         switch (catalogId) {
