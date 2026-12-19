@@ -5,7 +5,8 @@ const { cfRequest } = require('../src/utils/http');
 
 (async () => {
   const results = [];
-  for (let episode = 1; episode <= 16; episode++) {
+  // Focused regression probe: episode 4 is the known DASH_SEP reference case.
+  for (const episode of [4]) {
     const meta = {
       type: 'series',
       hungarianTitle: 'A visszatérők',
