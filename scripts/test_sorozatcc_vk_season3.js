@@ -33,6 +33,7 @@ const { cfRequest } = require('../src/utils/http');
         if (episode === 1 && streamIndex === 0) {
           profiles.push(
             { variant: 'nuvio_headers_no_range', headers: { ...playbackHeaders, Accept: '*/*' } },
+            { variant: 'nuvio_headers_origin_range', headers: { ...playbackHeaders, Origin: 'https://vk.com', Range: 'bytes=0-1', Accept: '*/*' } },
             { variant: 'vk_root_referer_range', headers: { ...playbackHeaders, Referer: 'https://vk.com/', Origin: 'https://vk.com', Range: 'bytes=0-1', Accept: '*/*' } }
           );
         }
@@ -52,7 +53,7 @@ const { cfRequest } = require('../src/utils/http');
               contentRange: response?.headers?.['content-range'] || '',
               contentLength: response?.headers?.['content-length'] || '',
               server: response?.headers?.server || '',
-              bodyPreview: body.slice(0, 160).replace(/https?:\\/\\/[^\\s"'<>]+/g, '[url]'),
+              bodyPreview: body.slice(0, 160).replace(/https?:\/\/\S+/g, '[url]'),
               requestRefererHost: (() => { try { return new URL(profile.headers.Referer || '').hostname; } catch { return ''; } })(),
               urlPath: parsedUrl.pathname.slice(0, 180),
               urlQueryKeys: [...parsedUrl.searchParams.keys()],
