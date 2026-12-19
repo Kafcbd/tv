@@ -12,10 +12,10 @@ const TERMS = [
   'audioTracksMap', 'audioStreamsMap'
 ];
 const REDACT = value => String(value || '')
-  .replace(/https?:\\/\\/[^\\s"'<>]+/g, '[URL]')
-  .replace(/([?&](?:token|auth|sig|signature|hash|access_token|key|expires?|tkn)=)[^&"'\\s]+/gi, '$1[REDACTED]')
-  .replace(/(["'](?:hash|token|access_token|track_code)["']\\s*:\\s*["'])[^"']+(["'])/gi, '$1[REDACTED]$2')
-  .replace(/\\s+/g, ' ')
+  .replace(/https?:\/\/[^\s"'<>]+/g, '[URL]')
+  .replace(/([?&](?:token|auth|sig|signature|hash|access_token|key|expires?|tkn)=)[^&"'\s]+/gi, '$1[REDACTED]')
+  .replace(/(["'](?:hash|token|access_token|track_code)["']\s*:\s*["'])[^"']+(["'])/gi, '$1[REDACTED]$2')
+  .replace(/\s+/g, ' ')
   .slice(0, 1800);
 function contexts(source, term, radius = 420, limit = 12) {
   const out = [];
@@ -42,12 +42,12 @@ async function main() {
           const hits = contexts(body, term);
           if (hits.length) item.terms[term] = hits;
         }
-        const endpointPattern = /(?:https?:\\/\\/[^"'\\s]{0,180}|\\/[^"'\\s]{0,180})(?:video\\.getEmbed|getEmbed|method|api|rpc)[^"'\\s]{0,180}/gi;
+        const endpointPattern = /(?:https?:\/\/[^"'\s]{0,180}|\/[^"'\s]{0,180})(?:video\.getEmbed|getEmbed|method|api|rpc)[^"'\s]{0,180}/gi;
         item.endpointHints = [...body.matchAll(endpointPattern)].slice(0, 30).map(m => REDACT(m[0]));
-        const chunkPattern = /(?:import\\s*\\(|__webpack_require__\\.e\\(|\.e\\()\\s*["'(]?([0-9]{2,8})/g;
+        const chunkPattern = /(?:import\s*\(|__webpack_require__\.e\(|\.e\()\s*["'(]?([0-9]{2,8})/g;
         item.chunkHints = [...body.matchAll(chunkPattern)].slice(0, 80).map(m => m[1]);
         item.uniqueChunkHints = [...new Set(item.chunkHints)];
-        const sourceMap = body.match(/sourceMappingURL=([^\\s*]+)/);
+        const sourceMap = body.match(/sourceMappingURL=([^\s*]+)/);
         item.sourceMap = sourceMap ? REDACT(sourceMap[1]) : '';
       } else item.error = 'HTTP_' + response.status;
     } catch (error) { item.error = String(error?.message || error).slice(0, 300); }
