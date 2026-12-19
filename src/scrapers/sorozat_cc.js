@@ -896,7 +896,7 @@ function extractVkMediaCandidates(html, pageUrl) {
       // Do not mistake unrelated third-party URLs embedded in player HTML for VK media.
       if (!knownCdn) return;
       const knownFormat = /^(?:mp4|url|cache)[_-]?(?:2160|1440|1080|720|480|360)$/.test(key) ||
-        /^(?:hls|hls_live|hls_ondemand|dash|dash_live|dash_ondemand|dash_sep)$/.test(key);
+        /^(?:hls|hls_live|hls_ondemand|dash|dash_live|dash_ondemand|dash_sep|dash_streams)$/.test(key);
       if (!extensionMatch && !(knownCdn && knownFormat)) return;
       const height = Number(qualityMatch?.[1]) ||
         (/(?:2160|1440|1080)/.test(key) ? Number(key.match(/2160|1440|1080/)[0]) : 0) ||
@@ -951,7 +951,7 @@ function vkCandidatePlaybackRank(candidate) {
   // DASH_SEP is VK's separate audio/video DASH representation. Prefer it over
   // a progressive MP4 when available so the player can discover the MPD's
   // language-tagged audio AdaptationSets instead of being locked to one muxed track.
-  if (format === 'dash_sep') return 5;
+  if (format === 'dash_streams') return 6;\n  if (format === 'dash_sep') return 5;
   if (/^(?:mp4|url|cache)(?:[_-]?(?:2160|1440|1080|720|480|360))?$/.test(format)) return 4;
   if (/^hls(?:_|$)/.test(format) || /\.m3u8(?:$|[?#])/i.test(String(candidate?.url || ''))) return 3;
   if (/^dash(?:_|$)/.test(format) || /\.mpd(?:$|[?#])/i.test(String(candidate?.url || ''))) return 2;
@@ -1242,7 +1242,7 @@ function extractVkApiBootstrap(pageText) {
   };
 }
 
-async function inspectVkVideoGetEmbed(url, videoId, bootstrapText = '', playerHtml = '', pageCookies = '') {
+async function inspectVkVideoGetEmbed(url, videoId, bootstrapText = '', playerHtml = '', pageCookies = '', options = {}) {
   const report = { attempted: false, host: '', status: 0, contentType: '', bodyLength: 0, requestFields: [], authTokenFound: false, apiVersion: '', authorizationHeader: false, configMarkerFound: false, responseKeys: [], videoKeys: [], videoDataKeys: [], filesKeys: [], directAudioTracks: [], dashManifests: [], apiError: '' };
   const [ownerId, numericVideoId] = String(videoId || '').split('_');
   if (!/^-?\d+$/.test(ownerId || '') || !/^\d+$/.test(numericVideoId || '')) {
@@ -1468,7 +1468,7 @@ async function inspectVkVideoGetEmbed(url, videoId, bootstrapText = '', playerHt
   report.videoKeys = Object.keys(video || {}).slice(0, 60);
   report.videoDataKeys = Object.keys(videoData || {}).slice(0, 80);
   report.filesKeys = files && typeof files === 'object' ? Object.keys(files).slice(0, 40) : [];
-  const audioKeys = /^(?:audio|audio_tracks|audioTracks|audio_streams|audioStreams|availableAudioStreams)$/i;
+  report.videoHeight = Number(video?.height || videoData?.height || 0);\n  Object.defineProperty(report, '_files', { value: files && typeof files === 'object' ? files : {}, enumerable: false });\n  const audioKeys = /^(?:audio|audio_tracks|audioTracks|audio_streams|audioStreams|availableAudioStreams)$/i;
   walkVkObjects(videoData, object => {
     for (const [key, value] of Object.entries(object || {})) {
       if (!audioKeys.test(key) || !Array.isArray(value)) continue;
@@ -1485,7 +1485,7 @@ async function inspectVkVideoGetEmbed(url, videoId, bootstrapText = '', playerHt
     }
   });
   const fileEntries = files && typeof files === 'object' ? Object.entries(files) : [];
-  const dashEntries = fileEntries.filter(([key, value]) => /dash/i.test(key) && typeof value === 'string' && /^https:\/\//i.test(value)).slice(0, 4);
+  if (options.probeManifests === false) return report;\n  const dashEntries = fileEntries.filter(([key, value]) => /dash/i.test(key) && (options.probeManifests !== 'dash_streams' || key === 'dash_streams') && typeof value === 'string' && /^https:\/\//i.test(value)).slice(0, 4);
   for (const [key, manifestUrl] of dashEntries) {
     const item = { fileKey: key, host: '', status: 0, contentType: '', bytes: 0, audioAdaptationSets: [] };
     try { item.host = new URL(manifestUrl).hostname.toLowerCase(); } catch {}
@@ -1600,12 +1600,34 @@ async function resolveVkPlayerPage(url, debugCollector = null) {
     debug.apiBodyLength = String(api?.text || '').length;
     debug.apiAudioMetadata = summarizeVkAudioMetadata(api?.text || '');
     debug.pageAudioMetadata = summarizeVkAudioMetadata(page.text);
-    if (process.env.SOROZATCC_VK_EMBED_DIAGNOSTIC === '1') {
-      debug.videoGetEmbed = await inspectVkVideoGetEmbed(page.finalUrl || url, videoId, api?.text || '', page.text, page.headers?.['set-cookie'] || '');
-    }
+    const embedData = await inspectVkVideoGetEmbed(
+      page.finalUrl || url,
+      videoId,
+      api?.text || '',
+      page.text,
+      page.headers?.['set-cookie'] || '',
+      { probeManifests: 'dash_streams' }
+    );
+    if (process.env.SOROZATCC_VK_EMBED_DIAGNOSTIC === '1') debug.videoGetEmbed = embedData;
     const apiCandidates = api?.status === 200
       ? extractVkApiCandidates(api.text, page.finalUrl || url)
       : [];
+    const dashStreamsUrl = embedData?._files?.dash_streams;
+    const dashStreamsManifest = (embedData?.dashManifests || []).find(item => item.fileKey === 'dash_streams');
+    const hasHungarianDashAudio = dashStreamsManifest?.status >= 200 &&
+      dashStreamsManifest?.status < 300 &&
+      (dashStreamsManifest.audioAdaptationSets || []).some(item => /^(?:hu|hun)(?:-|$)/i.test(item.language));
+    if (typeof dashStreamsUrl === 'string' && hasHungarianDashAudio) {
+      try {
+        const parsedDash = new URL(dashStreamsUrl);
+        candidates.push({
+          url: dashStreamsUrl,
+          height: Math.min(1080, Math.max(144, Number(embedData.videoHeight) || 720)),
+          format: 'dash_streams',
+          host: parsedDash.hostname.toLowerCase()
+        });
+      } catch {}
+    }
     debug.apiCandidateCount = apiCandidates.length;
     const merged = new Map();
     for (const item of [...candidates, ...apiCandidates]) {
