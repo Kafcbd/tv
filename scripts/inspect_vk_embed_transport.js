@@ -21,7 +21,7 @@ const TERMS = [
   'web_token', 'onTokenRegenerate', 'auth.getToken', 'new eu({token', 'baseUrl',
   'filteredParams', 'credentials:', 's$.L2', 's$.i$', 'client_secret', 'client_id',
   'video.getWebToken', 'auth.getAnonymToken', 'get_anonym_token', 'login.vk.ru',
-  'oauth.vk.ru', 'apiDomain'
+  'oauth.vk.ru', 'apiDomain', 'L2:', 'i$:', 'BM:', 'appId:', 'clientSecret:', 'clientId:'
 ];
 const REDACT = (value, maxLength = 1800) => String(value || '')
   .replace(/https?:\/\/[^\s"'<>]+/g, value => { try { const u = new URL(value); return u.origin + u.pathname + (u.search ? '?[query-redacted]' : ''); } catch { return '[URL]'; } })
@@ -45,13 +45,22 @@ async function main() {
   for (const url of SOURCES) {
     const item = { source: url.split('/').pop(), status: 0, bytes: 0, terms: {}, endpointHints: [], chunkHints: [] };
     try {
-      const response = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0', 'Accept': '*/*' }, signal: AbortSignal.timeout(25000) });
-      item.status = response.status;
-      const body = await response.text();
+      let response;
+      let fetchError = '';
+      for (let attempt = 0; attempt < 3; attempt++) {
+        try {
+          response = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0', 'Accept': '*/*' }, signal: AbortSignal.timeout(25000) });
+          if (response.ok || response.status < 500) break;
+        } catch (error) { fetchError = String(error?.message || error).slice(0, 300); }
+        if (attempt < 2) await new Promise(resolve => setTimeout(resolve, 1000 * (attempt + 1)));
+      }
+      item.status = response?.status || 0;
+      const body = response ? await response.text() : '';
+      if (!response) item.error = fetchError || 'FETCH_FAILED';
       item.bytes = Buffer.byteLength(body);
       if (response.ok) {
         for (const term of TERMS) {
-          const radius = /(?:window\.vkApi|setApiConfig|apiConfigDomains|setAccessToken)/.test(term) ? 14000 : /(?:web_token|onTokenRegenerate|auth\.getToken|s\$\.)/.test(term) ? 10000 : 420;
+          const radius = /(?:window\.vkApi|setApiConfig|apiConfigDomains|setAccessToken)/.test(term) ? 14000 : /(?:web_token|onTokenRegenerate|auth\.getToken|s\$\.|L2:|i\$:|BM:|appId:|clientSecret:)/.test(term) ? 10000 : 420;
           const hits = contexts(body, term, radius, 4);
           if (hits.length) item.terms[term] = hits;
         }
