@@ -892,7 +892,7 @@ function extractVkMediaCandidates(html, pageUrl) {
       const key = String(label || '').toLowerCase();
       const qualityMatch = key.match(/(?:^|[^0-9])(2160|1440|1080|720|480|360)(?:p)?(?:$|[^0-9])/i);
       const extensionMatch = url.href.match(/\.(?:m3u8|mp4|mpd)(?:$|[?#])/i);
-      const knownCdn = /(?:^|\.)(?:okcdn\.ru|vkuservideo\.net|vkuserlive\.net|userapi\.com)$/i.test(host);
+      const knownCdn = /(?:^|\.)(?:okcdn\.ru|vkuservideo\.net|vkuserlive\.net|vkuser\.net|userapi\.com)$/i.test(host);
       // Do not mistake unrelated third-party URLs embedded in player HTML for VK media.
       if (!knownCdn) return;
       const knownFormat = /^(?:mp4|url|cache)[_-]?(?:2160|1440|1080|720|480|360)$/.test(key) ||
@@ -1676,7 +1676,7 @@ function mapVkStream(resolved, meta, sourceContext = null) {
   if (!url || !Number.isFinite(height) || height <= 0 || height > 1080) return null;
   try {
     const parsed = new URL(url);
-    const knownCdn = /(?:^|\.)(?:okcdn\.ru|vkuservideo\.net|vkuserlive\.net|userapi\.com)$/i.test(parsed.hostname); 
+    const knownCdn = /(?:^|\.)(?:okcdn\.ru|vkuservideo\.net|vkuserlive\.net|vkuser\.net|userapi\.com)$/i.test(parsed.hostname); 
     const knownFormat = /^(?:mp4|url|cache)[_-]?(?:2160|1440|1080|720|480|360)$|^(?:hls|hls_live|hls_ondemand|dash|dash_live|dash_ondemand|dash_sep|dash_streams)$/i.test(String(resolved?.format || ''));
     if (parsed.protocol !== 'https:' || (!/\.(?:m3u8|mp4|mpd)(?:$|[?#])/i.test(parsed.href) && !(knownCdn && knownFormat))) return null;
   } catch { return null; }
