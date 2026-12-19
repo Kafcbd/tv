@@ -1320,29 +1320,33 @@ async function inspectVkVideoGetEmbed(url, videoId, bootstrapText = '', playerHt
         report.webTokenAttempted = true;
         const tokenBody = new URLSearchParams({
           version: '1',
-          app_id: clientId,
-          domain: parsedUrl.hostname,
-          path: 'al_video.php'
+          app_id: clientId
         }).toString();
-        const tokenResponse = await cfRequest('https://oauth.vk.ru/method/web_token', {
-          method: 'POST',
-          body: tokenBody,
-          timeoutMs: 15000,
-          headers: {
-            'Content-Type': 'application/x-www-form-urlencoded',
-            Accept: 'application/json, text/plain, */*',
-            Origin: parsedUrl.origin,
-            Referer: url,
-            'User-Agent': SOROZATCC_RESOLVER_UA
+        for (const tokenPath of ['al_video.php', 'video']) {
+          const tokenUrl = 'https://' + parsedUrl.hostname + '/' + tokenPath + '?act=web_token';
+          const tokenResponse = await cfRequest(tokenUrl, {
+            method: 'POST',
+            body: tokenBody,
+            timeoutMs: 15000,
+            headers: {
+              'Content-Type': 'application/x-www-form-urlencoded',
+              Accept: 'application/json, text/plain, */*',
+              Origin: parsedUrl.origin,
+              Referer: url,
+              'X-Requested-With': 'XMLHttpRequest',
+              'User-Agent': SOROZATCC_RESOLVER_UA
+            }
+          });
+          report.webTokenPath = tokenPath;
+          report.webTokenStatus = tokenResponse?.status || 0;
+          let tokenPayload = null;
+          try { tokenPayload = JSON.parse(String(tokenResponse?.text || '')); } catch {}
+          if (tokenPayload && typeof tokenPayload === 'object') {
+            report.webTokenResponseKeys = Object.keys(tokenPayload).slice(0, 30);
+            report.webTokenError = String(tokenPayload.error?.error_msg || tokenPayload.error?.error_code || '');
+            apiAccessToken = String(tokenPayload.token || tokenPayload.access_token || tokenPayload.response?.token || tokenPayload.response?.access_token || '');
           }
-        });
-        report.webTokenStatus = tokenResponse?.status || 0;
-        let tokenPayload = null;
-        try { tokenPayload = JSON.parse(String(tokenResponse?.text || '')); } catch {}
-        if (tokenPayload && typeof tokenPayload === 'object') {
-          report.webTokenResponseKeys = Object.keys(tokenPayload).slice(0, 30);
-          report.webTokenError = String(tokenPayload.error?.error_msg || tokenPayload.error?.error_code || '');
-          apiAccessToken = String(tokenPayload.token || tokenPayload.access_token || tokenPayload.response?.token || tokenPayload.response?.access_token || '');
+          if (apiAccessToken) break;
         }
       }
     } catch (error) {
