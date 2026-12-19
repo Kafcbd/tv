@@ -1092,12 +1092,14 @@ function summarizeVkPlayerScriptText(scriptText) {
   const findings = [];
   const targetedFindings = [];
   const requestContexts = [];
+  const symbolContexts = [];
   const seen = new Set();
   const targetedPatterns = [
     ['audio_language_config', /\baudioLanguages\b/ig],
     ['default_audio_selection', /\bchooseFirstAudioStreamFromAdaptationSet\b/ig],
     ['audio_track_collection', /\baudio(?:Tracks|_tracks|Track|_track)\b/ig],
     ['audio_track_selection', /\b(?:set|select|choose|switch|change)(?:Current)?Audio(?:Track|Language|Stream)\b/ig],
+    ['audio_stream_state', /\b(?:desiredState\.audioStream|audioStream\.getState|audioStream\.startTransitionTo|availableAudioStreams|currentAudioStream)\b/ig],
     ['track_identifier', /\b(?:audio|track)(?:Id|ID|_id|_key)\b/ig],
     ['audio_language_fields', /\b(?:audioLang|audio_language|languageCode|langCode)\b/ig],
     ['dash_representation', /\b(?:DASH_SEP|dash_sep|AdaptationSet|ContentComponent|Preselection)\b/ig],
@@ -1145,6 +1147,19 @@ function summarizeVkPlayerScriptText(scriptText) {
     }
     keywordCounts[category] = count;
   }
+  // Capture the exact audio-selection state and setter call sites separately.
+  const symbolPatterns = [
+    ['set_audio_stream_call', /\\bsetAudioStream\\s*\\(/ig],
+    ['audio_stream_state', /(?:desiredState\\.audioStream|audioStream\\.getState|audioStream\\.startTransitionTo)/ig],
+    ['available_audio_streams', /(?:availableAudioStreams|currentAudioStream)\\$?/ig],
+    ['audio_variant_selection', /(?:kind\\s*===?\\s*[\"']audio|trackId\\s*===?|language\\s*===?)/ig]
+  ];
+  for (const [category, pattern] of symbolPatterns) {
+    for (const match of text.matchAll(pattern)) {
+      if (symbolContexts.length >= 40) break;
+      addContext(symbolContexts, match, category);
+    }
+  }
   // Inspect request construction only when it is close to audio/track logic.
   const requestPattern = /(?:fetch\s*\(|XMLHttpRequest|\.open\s*\(|axios\.(?:get|post)|\.ajax\s*\()/ig;
   for (const match of text.matchAll(requestPattern)) {
@@ -1171,6 +1186,7 @@ function summarizeVkPlayerScriptText(scriptText) {
     keywordCounts,
     targetedFindings,
     requestContexts,
+    symbolContexts,
     findings
   };
 }
@@ -1203,6 +1219,7 @@ async function inspectVkPlayerScripts(html, pageUrl, headers) {
       keywordCounts: summary?.keywordCounts || {},
       targetedFindings: summary?.targetedFindings || [],
       requestContexts: summary?.requestContexts || [],
+      symbolContexts: summary?.symbolContexts || [],
       audioContexts: summary?.findings || []
     });
   }
