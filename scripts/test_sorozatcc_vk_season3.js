@@ -198,6 +198,8 @@ async function probeDashManifest(stream) {
           selectedHeight: vkDebug.selectedHeight || 0,
           selectedPath: vkDebug.selectedPath || '',
           selectedQueryKeys: vkDebug.selectedQueryKeys || [],
+          apiAudioMetadata: vkDebug.apiAudioMetadata || null,
+          pageAudioMetadata: vkDebug.pageAudioMetadata || null,
           reason: vkDebug.reason || ''
         } : null
       };
