@@ -1290,13 +1290,67 @@ async function inspectVkVideoGetEmbed(url, videoId, bootstrapText = '', playerHt
     });
   } catch {}
   const apiBootstrap = extractVkApiBootstrap(playerHtml);
-  const apiAccessToken = apiBootstrap.accessToken || bootstrapAccessToken;
+  let apiAccessToken = apiBootstrap.accessToken || bootstrapAccessToken;
   report.authTokenFound = Boolean(apiAccessToken);
   report.playerParamsKeys = playerParamsKeys;
   report.playerApiConfigKeys = playerApiConfigKeys;
-  report.apiVersion = apiBootstrap.version || '5.199';
+  report.apiVersion = apiBootstrap.version || '5.293';
   report.authorizationHeader = apiBootstrap.authorizationHeader;
   report.configMarkerFound = apiBootstrap.configMarkerFound;
+  report.authConfigFound = false;
+  report.webTokenAttempted = false;
+  report.webTokenStatus = 0;
+  report.webTokenResponseKeys = [];
+  report.webTokenError = '';
+  if (!apiAccessToken) {
+    try {
+      const coreBundle = await cfRequest('https://st.vk.com/dist/projects/vkvideo-embed/entrypoints/core_spa.773b8f46.js', {
+        timeoutMs: 15000,
+        headers: { Accept: '*/*', 'User-Agent': SOROZATCC_RESOLVER_UA }
+      });
+      const bundleText = String(coreBundle?.text || '');
+      const authConfigMatch = bundleText.match(/let a=\d+,d=\d+,\{clientSecret:c,clientId:l,authClientId:h\}=\(r=\d+,s="([^"]+)",n=(\d+)/);
+      const clientIdMatch = bundleText.match(/let a=\d+,d=\d+,\{clientSecret:c,clientId:l,authClientId:h\}=\(r=(\d+),s="[^"]+",n=\d+/);
+      const clientSecret = authConfigMatch?.[1] || '';
+      const clientId = clientIdMatch?.[1] || '';
+      const apiVersion = bundleText.match(/u="(5\.\d+)"/)?.[1] || report.apiVersion;
+      report.authConfigFound = Boolean(clientId && clientSecret);
+      report.apiVersion = apiVersion;
+      if (clientId && clientSecret) {
+        report.webTokenAttempted = true;
+        const tokenBody = new URLSearchParams({
+          version: '1',
+          app_id: clientId,
+          domain: parsedUrl.hostname,
+          path: 'al_video.php'
+        }).toString();
+        const tokenResponse = await cfRequest('https://oauth.vk.ru/method/web_token', {
+          method: 'POST',
+          body: tokenBody,
+          timeoutMs: 15000,
+          headers: {
+            'Content-Type': 'application/x-www-form-urlencoded',
+            Accept: 'application/json, text/plain, */*',
+            Origin: parsedUrl.origin,
+            Referer: url,
+            'User-Agent': SOROZATCC_RESOLVER_UA
+          }
+        });
+        report.webTokenStatus = tokenResponse?.status || 0;
+        let tokenPayload = null;
+        try { tokenPayload = JSON.parse(String(tokenResponse?.text || '')); } catch {}
+        if (tokenPayload && typeof tokenPayload === 'object') {
+          report.webTokenResponseKeys = Object.keys(tokenPayload).slice(0, 30);
+          report.webTokenError = String(tokenPayload.error?.error_msg || tokenPayload.error?.error_code || '');
+          apiAccessToken = String(tokenPayload.token || tokenPayload.access_token || tokenPayload.response?.token || tokenPayload.response?.access_token || '');
+        }
+      }
+    } catch (error) {
+      report.webTokenError = String(error?.message || error).slice(0, 240);
+    }
+  }
+  report.authTokenFound = Boolean(apiAccessToken);
+  report.accessTokenReceived = Boolean(apiAccessToken);
   const params = {
     owner_id: ownerId,
     video_id: numericVideoId,
