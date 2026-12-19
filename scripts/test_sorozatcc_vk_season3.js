@@ -200,6 +200,16 @@ async function probeDashManifest(stream) {
           selectedQueryKeys: vkDebug.selectedQueryKeys || [],
           apiAudioMetadata: vkDebug.apiAudioMetadata || null,
           pageAudioMetadata: vkDebug.pageAudioMetadata || null,
+          playerScriptInspection: vkDebug.playerScriptInspection ? {
+            discoveredCount: vkDebug.playerScriptInspection.discoveredCount || 0,
+            inspected: (vkDebug.playerScriptInspection.inspected || []).map(script => ({
+              host: script.host || '',
+              path: script.path || '',
+              status: script.status || 0,
+              bodyLength: script.bodyLength || 0,
+              audioContexts: (script.audioContexts || []).slice(0, 12)
+            }))
+          } : null,
           reason: vkDebug.reason || ''
         } : null
       };
