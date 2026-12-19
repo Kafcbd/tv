@@ -865,7 +865,11 @@ function walkVkObjects(value, visit, seen = new Set()) {
 }
 
 function extractVkMediaCandidates(html, pageUrl) {
-  const source = decodeEntities(String(html || ''))
+  // Keep the original JSON escapes intact until JSON.parse has decoded the
+  // document. Replacing \\u0026 before parsing can corrupt nested JSON strings
+  // (for example player.params) and silently drop otherwise valid CDN entries.
+  const rawSource = decodeEntities(String(html || '')).replace(/&amp;/gi, '&');
+  const source = rawSource
     .replace(/\\u0026/gi, '&')
     .replace(/\\u003d/gi, '=')
     .replace(/\\u002f/gi, '/')
@@ -873,8 +877,7 @@ function extractVkMediaCandidates(html, pageUrl) {
     .replace(/\\x3d/gi, '=')
     .replace(/\\x2f/gi, '/')
     .replace(/\\\//g, '/')
-    .replace(/&#x2f;/gi, '/')
-    .replace(/&amp;/gi, '&');
+    .replace(/&#x2f;/gi, '/');
   const found = new Map();
   const add = (raw, label = '') => {
     let candidate = String(raw || '').replace(/\\u0026/gi, '&').replace(/\\\//g, '/').trim();
@@ -913,8 +916,13 @@ function extractVkMediaCandidates(html, pageUrl) {
     }
   });
 
-  // Also accept a JSON fragment passed by the al_video.php API fallback.
-  try { inspectObject(JSON.parse(source)); } catch {}
+  // Parse the untouched JSON first so escaped backslashes inside nested
+  // player.params strings remain valid. Fall back to normalized HTML fragments.
+  let parsedJson = false;
+  try { inspectObject(JSON.parse(rawSource)); parsedJson = true; } catch {}
+  if (!parsedJson) {
+    try { inspectObject(JSON.parse(source)); } catch {}
+  }
 
   // New VK player pages prefetch video.get results into window.cur.apiPrefetchCache.
   const prefetchMarker = source.indexOf('"apiPrefetchCache"');
