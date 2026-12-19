@@ -1227,8 +1227,23 @@ async function inspectVkPlayerScripts(html, pageUrl, headers) {
 }
 
 
-async function inspectVkVideoGetEmbed(url, videoId, bootstrapText = '') {
-  const report = { attempted: false, host: '', status: 0, contentType: '', bodyLength: 0, requestFields: [], responseKeys: [], videoKeys: [], videoDataKeys: [], filesKeys: [], directAudioTracks: [], dashManifests: [], apiError: '' };
+function extractVkApiBootstrap(pageText) {
+  const source = String(pageText || '');
+  const marker = source.search(/(?:vkApi|window\.vk)\s*\.\s*setApiConfig|setApiConfig\s*\(/i);
+  const scope = marker >= 0 ? source.slice(Math.max(0, marker - 500), marker + 8000) : source;
+  const tokenMatch = scope.match(/(?:accessToken|access_token)\s*[:=]\s*(["'])([^"']{8,})\1/i);
+  const versionMatch = scope.match(/(?:apiVersion|version|\bv)\s*[:=]\s*(["'])([^"']{1,20})\1/i);
+  const authorizationHeader = /authorizationHeader\s*:\s*true/i.test(scope);
+  return {
+    accessToken: tokenMatch?.[2] || '',
+    version: versionMatch?.[2] || '',
+    authorizationHeader,
+    configMarkerFound: marker >= 0
+  };
+}
+
+async function inspectVkVideoGetEmbed(url, videoId, bootstrapText = '', playerHtml = '', pageCookies = '') {
+  const report = { attempted: false, host: '', status: 0, contentType: '', bodyLength: 0, requestFields: [], authTokenFound: false, apiVersion: '', authorizationHeader: false, configMarkerFound: false, responseKeys: [], videoKeys: [], videoDataKeys: [], filesKeys: [], directAudioTracks: [], dashManifests: [], apiError: '' };
   const [ownerId, numericVideoId] = String(videoId || '').split('_');
   if (!/^-?\d+$/.test(ownerId || '') || !/^\d+$/.test(numericVideoId || '')) {
     report.reason = 'owner_or_video_id_missing';
@@ -1256,11 +1271,16 @@ async function inspectVkVideoGetEmbed(url, videoId, bootstrapText = '') {
       if (!bootstrapTrackCode && typeof object.track_code === 'string') bootstrapTrackCode = object.track_code;
     });
   } catch {}
+  const apiBootstrap = extractVkApiBootstrap(playerHtml);
+  report.authTokenFound = Boolean(apiBootstrap.accessToken);
+  report.apiVersion = apiBootstrap.version || '5.199';
+  report.authorizationHeader = apiBootstrap.authorizationHeader;
+  report.configMarkerFound = apiBootstrap.configMarkerFound;
   const params = {
     owner_id: ownerId,
     video_id: numericVideoId,
     ref_url: getParam('ref_url') || 'https://sorozat.cc/',
-    v: '5.199'
+    v: report.apiVersion
   };
   const hash = getParam('hash', 'h', 'access_key') || bootstrapHash;
   const partnerName = getParam('partner_name', 'partnerName');
@@ -1268,6 +1288,7 @@ async function inspectVkVideoGetEmbed(url, videoId, bootstrapText = '') {
   if (hash) params.hash = hash;
   if (partnerName) params.partner_name = partnerName;
   if (trackCode) params.track_code = trackCode;
+  if (apiBootstrap.accessToken && !apiBootstrap.authorizationHeader) params.access_token = apiBootstrap.accessToken;
   report.requestFields = Object.keys(params);
   const headers = {
     'Content-Type': 'application/x-www-form-urlencoded',
@@ -1276,6 +1297,8 @@ async function inspectVkVideoGetEmbed(url, videoId, bootstrapText = '') {
     Referer: url,
     'User-Agent': SOROZATCC_RESOLVER_UA
   };
+  if (pageCookies) headers.Cookie = pageCookies;
+  if (apiBootstrap.accessToken && apiBootstrap.authorizationHeader) headers.Authorization = 'Bearer ' + apiBootstrap.accessToken;
   let payload = null;
   let video = null;
   let videoData = null;
@@ -1422,7 +1445,7 @@ async function resolveVkPlayerPage(url, debugCollector = null) {
     debug.apiAudioMetadata = summarizeVkAudioMetadata(api?.text || '');
     debug.pageAudioMetadata = summarizeVkAudioMetadata(page.text);
     if (process.env.SOROZATCC_VK_EMBED_DIAGNOSTIC === '1') {
-      debug.videoGetEmbed = await inspectVkVideoGetEmbed(page.finalUrl || url, videoId, api?.text || '');
+      debug.videoGetEmbed = await inspectVkVideoGetEmbed(page.finalUrl || url, videoId, api?.text || '', page.text, page.headers?.['set-cookie'] || '');
     }
     const apiCandidates = api?.status === 200
       ? extractVkApiCandidates(api.text, page.finalUrl || url)

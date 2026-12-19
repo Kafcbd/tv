@@ -14,7 +14,7 @@ const TERMS = [
   'getEmbed(e', 'callApi(e,t)', 'videoApi.getEmbed', 'refDomain', 'partnerName',
   'api.vk.ru', 'api.vk.com', 'fetchOptions.method', 'URLSearchParams',
   'async function eN', 'function eN', 'eN(e,t)', 'methodParams', 'apiConfig.domain',
-  'new URL', 'fetch(', 'requestUrl', 'method}', 'this.url'
+  'new URL', 'fetch(', 'requestUrl', 'method}', 'this.url', 'setApiConfig',\n  'setApiConfig:n1', 'accessToken', 'authorizationHeader', 'apiConfigDomains',\n  'window.vkApi', 'setLoginConfig', 'localStorage', 'getAccessToken'
 ];
 const REDACT = value => String(value || '')
   .replace(/https?:\/\/[^\s"'<>]+/g, value => { try { const u = new URL(value); return u.origin + u.pathname + (u.search ? '?[query-redacted]' : ''); } catch { return '[URL]'; } })
