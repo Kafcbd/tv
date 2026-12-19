@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const { mapVkStream, extractVkMediaCandidates, extractVkApiCandidates, summarizeVkAudioMetadata, summarizeVkPlayerScripts, summarizeVkPlayerScriptText } = require('../src/scrapers/sorozat_cc');
 const resolved = {
-  url: 'https://vkvd345.okcdn.ru/video.m3u8?token=redacted',
+  url: 'https://vkvd345.okcdn.ru/?token=redacted',
   quality: '720p', height: 720, format: 'dash_ondemand',
   requestHeaders: {
     Referer: 'https://vk.com/video_ext.php?oid=-1&id=15727395612767',
@@ -13,6 +13,8 @@ const stream = mapVkStream(resolved, {type:'series',hungarianTitle:'A visszatér
 assert.ok(stream);
 assert.equal(stream.embed.provider, 'vk.com');
 assert.equal(stream.embed.format, 'dash_ondemand');
+assert.equal(stream.type, 'dash');
+assert.equal(stream.behaviorHints.notWebReady, true);
 assert.equal(stream.embed.cdnHost, 'vkvd345.okcdn.ru');
 assert.equal(stream.behaviorHints.proxyHeaders.request.Referer, resolved.requestHeaders.Referer);
 assert.equal(stream.behaviorHints.proxyHeaders.request.Origin, 'https://vk.com');
@@ -32,12 +34,13 @@ const dashSepStream = mapVkStream({
 }, {type:'series',hungarianTitle:'A visszatérők',season:3,episode:4});
 assert.ok(dashSepStream);
 assert.equal(dashSepStream.embed.format, 'dash_sep');
+assert.equal(dashSepStream.type, 'dash');
 assert.equal(dashSepStream.embed.cdnHost, 'vkvd345.okcdn.ru');
 assert.equal(dashSepStream.quality, '720p');
 
 const multiAudioCandidates = extractVkMediaCandidates(JSON.stringify({
   dash_sep: 'https://vkvd345.okcdn.ru/?token=separate',
-  dash_streams: 'https://vk6-3.vkuser.net/manifest.mpd?token=multi'
+  dash_streams: 'https://vk6-3.vkuser.net/?token=multi'
 }), 'https://vk.com/video_ext.php?oid=-1&id=15727395612767');
 assert.equal(multiAudioCandidates.length, 2);
 assert.equal(multiAudioCandidates[0].format, 'dash_streams');
@@ -49,6 +52,7 @@ const multiAudioStream = mapVkStream({
 }, {type:'series',hungarianTitle:'A visszatérők',season:3,episode:4});
 assert.ok(multiAudioStream);
 assert.equal(multiAudioStream.embed.format, 'dash_streams');
+assert.equal(multiAudioStream.type, 'dash');
 
 
 const encodedApiCandidates = extractVkApiCandidates(JSON.stringify({
