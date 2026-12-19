@@ -41,6 +41,8 @@ jobs:
           if-no-files-found: warn
       - name: Run targeted Sorozat.cc VK season 3 live diagnostic
         run: node scripts/test_sorozatcc_vk_season3.js
+        env:
+          SOROZATCC_VK_EMBED_DIAGNOSTIC: '1'
         continue-on-error: true
       - name: Upload Sorozat.cc VK diagnostic report
         if: always()

@@ -1400,7 +1400,6 @@ async function resolveVkPlayerPage(url, debugCollector = null) {
     { ...headers, Referer: page.finalUrl || url }
   );
   debug.pagePlayerConfig = summarizeVkAudioMetadata(page.text);
-  if (process.env.SOROZATCC_VK_EMBED_DIAGNOSTIC === '1') {\n    debug.videoGetEmbed = await inspectVkVideoGetEmbed(page.finalUrl || url, extractVkVideoId(page.finalUrl || url) || extractVkVideoId(url), api?.text || '');\n  }\n
   // The page cache can be incomplete or stale. Supplement it with the
   // canonical al_video.php response whenever a VK video ID is available.
   const videoId = extractVkVideoId(page.finalUrl || url) || extractVkVideoId(url);
@@ -1422,6 +1421,9 @@ async function resolveVkPlayerPage(url, debugCollector = null) {
     debug.apiBodyLength = String(api?.text || '').length;
     debug.apiAudioMetadata = summarizeVkAudioMetadata(api?.text || '');
     debug.pageAudioMetadata = summarizeVkAudioMetadata(page.text);
+    if (process.env.SOROZATCC_VK_EMBED_DIAGNOSTIC === '1') {
+      debug.videoGetEmbed = await inspectVkVideoGetEmbed(page.finalUrl || url, videoId, api?.text || '');
+    }
     const apiCandidates = api?.status === 200
       ? extractVkApiCandidates(api.text, page.finalUrl || url)
       : [];
