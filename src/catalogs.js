@@ -134,11 +134,14 @@ const STREAMING_PROVIDERS = [
 ];
 
 const STREAMING_GENRES = [
-  { slug: 'action-adventure', name: 'Akció / Kaland', query: 'action adventure' },
-  { slug: 'comedy', name: 'Vígjáték', query: 'comedy' },
-  { slug: 'drama', name: 'Dráma', query: 'drama' },
-  { slug: 'thriller-scifi', name: 'Thriller / Sci-Fi', query: 'thriller scifi' },
-  { slug: 'family-animation', name: 'Családi / Animáció', query: 'family animation' }
+  { slug: 'action', name: 'Akció', query: 'Akció' },
+  { slug: 'scifi', name: 'Sci-Fi', query: 'Sci-Fi' },
+  { slug: 'fantasy', name: 'Fantasy', query: 'Fantasy' },
+  { slug: 'thriller', name: 'Thriller', query: 'Thriller' },
+  { slug: 'horror', name: 'Horror', query: 'Horror' },
+  { slug: 'comedy', name: 'Vígjáték', query: 'Vígjáték' },
+  { slug: 'animation', name: 'Animáció', query: 'Animáció' },
+  { slug: 'family', name: 'Családi', query: 'Családi' }
 ];
 
 const STREAMING_VARIANTS = [
@@ -295,7 +298,7 @@ const CATALOG_DEFINITIONS = [
     defaultEnabled: false
   },
 
-  // 3. Streaming provider catalogs: 6 providers × 4 variants.
+  // 3. Streaming provider catalogs: 6 providers × 22 shelves (6 standard + 16 genre).
   ...STREAMING_PROVIDER_DEFINITIONS,
   {
     id: 'hu-onianime-continue',
