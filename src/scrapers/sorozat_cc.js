@@ -1489,10 +1489,31 @@ async function inspectVkVideoGetEmbed(url, videoId, bootstrapText = '', playerHt
   for (const [key, manifestUrl] of dashEntries) {
     const item = { fileKey: key, host: '', status: 0, contentType: '', bytes: 0, audioAdaptationSets: [] };
     try { item.host = new URL(manifestUrl).hostname.toLowerCase(); } catch {}
-    const manifest = await cfRequest(manifestUrl, {
+    let manifest = await cfRequest(manifestUrl, {
       timeoutMs: 15000,
-      headers: { ...headers, Accept: 'application/dash+xml,application/xml,text/xml,*/*;q=0.8' }
+      headers: {
+        Referer: url,
+        Origin: parsedUrl.origin,
+        'User-Agent': SOROZATCC_RESOLVER_UA,
+        Accept: 'application/dash+xml,application/xml,text/xml,*/*;q=0.8'
+      }
     });
+    if (!manifest?.status) {
+      try {
+        const response = await fetch(manifestUrl, {
+          headers: {
+            Referer: url,
+            Origin: parsedUrl.origin,
+            'User-Agent': SOROZATCC_RESOLVER_UA,
+            Accept: 'application/dash+xml,application/xml,text/xml,*/*;q=0.8'
+          },
+          signal: AbortSignal.timeout(15000)
+        });
+        manifest = { status: response.status, text: await response.text(), headers: Object.fromEntries(response.headers.entries()) };
+      } catch (error) {
+        item.fetchError = String(error?.message || error).slice(0, 240);
+      }
+    }
     item.status = manifest?.status || 0;
     item.contentType = String(manifest?.headers?.['content-type'] || '');
     const xml = String(manifest?.text || '');
