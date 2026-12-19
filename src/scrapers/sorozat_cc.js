@@ -1227,10 +1227,10 @@ async function inspectVkPlayerScripts(html, pageUrl, headers) {
 }
 
 
-async function inspectVkVideoGetEmbed(url, videoId) {
+async function inspectVkVideoGetEmbed(url, videoId, bootstrapText = '') {
   const report = { attempted: false, host: '', status: 0, contentType: '', bodyLength: 0, requestFields: [], responseKeys: [], videoKeys: [], videoDataKeys: [], filesKeys: [], directAudioTracks: [], dashManifests: [], apiError: '' };
   const [ownerId, numericVideoId] = String(videoId || '').split('_');
-  if (!/^-?\\d+$/.test(ownerId || '') || !/^\\d+$/.test(numericVideoId || '')) {
+  if (!/^-?\d+$/.test(ownerId || '') || !/^\d+$/.test(numericVideoId || '')) {
     report.reason = 'owner_or_video_id_missing';
     return report;
   }
@@ -1243,15 +1243,28 @@ async function inspectVkVideoGetEmbed(url, videoId) {
     }
     return '';
   };
+  let bootstrapHash = '';
+  let bootstrapTrackCode = '';
+  try {
+    let source = String(bootstrapText || '').trim();
+    if (source.startsWith('<!--')) source = source.slice(4).trim();
+    const root = JSON.parse(source);
+    walkVkObjects(root, object => {
+      if (String(object?.id ?? '') !== numericVideoId) return;
+      if (String(object?.owner_id ?? '') !== ownerId) return;
+      if (!bootstrapHash && typeof object.access_key === 'string') bootstrapHash = object.access_key;
+      if (!bootstrapTrackCode && typeof object.track_code === 'string') bootstrapTrackCode = object.track_code;
+    });
+  } catch {}
   const params = {
     owner_id: ownerId,
     video_id: numericVideoId,
     ref_url: getParam('ref_url') || 'https://sorozat.cc/',
     v: '5.199'
   };
-  const hash = getParam('hash', 'h', 'access_key');
+  const hash = getParam('hash', 'h', 'access_key') || bootstrapHash;
   const partnerName = getParam('partner_name', 'partnerName');
-  const trackCode = getParam('track_code', 'trackCode');
+  const trackCode = getParam('track_code', 'trackCode') || bootstrapTrackCode;
   if (hash) params.hash = hash;
   if (partnerName) params.partner_name = partnerName;
   if (trackCode) params.track_code = trackCode;
@@ -1263,12 +1276,11 @@ async function inspectVkVideoGetEmbed(url, videoId) {
     Referer: url,
     'User-Agent': SOROZATCC_RESOLVER_UA
   };
-  const domains = ['api.vk.ru', 'api.vk.com'];
   let payload = null;
   let video = null;
   let videoData = null;
   let files = null;
-  for (const domain of domains) {
+  for (const domain of ['api.vk.ru', 'api.vk.com']) {
     report.attempted = true;
     report.host = domain;
     const response = await cfRequest('https://' + domain + '/method/video.getEmbed', {
@@ -1315,7 +1327,7 @@ async function inspectVkVideoGetEmbed(url, videoId) {
     }
   });
   const fileEntries = files && typeof files === 'object' ? Object.entries(files) : [];
-  const dashEntries = fileEntries.filter(([key, value]) => /dash/i.test(key) && typeof value === 'string' && /^https:\\/\\//i.test(value)).slice(0, 4);
+  const dashEntries = fileEntries.filter(([key, value]) => /dash/i.test(key) && typeof value === 'string' && /^https:\/\//i.test(value)).slice(0, 4);
   for (const [key, manifestUrl] of dashEntries) {
     const item = { fileKey: key, host: '', status: 0, contentType: '', bytes: 0, audioAdaptationSets: [] };
     try { item.host = new URL(manifestUrl).hostname.toLowerCase(); } catch {}
@@ -1327,23 +1339,22 @@ async function inspectVkVideoGetEmbed(url, videoId) {
     item.contentType = String(manifest?.headers?.['content-type'] || '');
     const xml = String(manifest?.text || '');
     item.bytes = Buffer.byteLength(xml);
-    const attr = (source, name) => source.match(new RegExp('(?:^|\\\\s)' + name + '=["\\\\']([^"\\\\']*)["\\\\']', 'i'))?.[1] || '';
-    for (const match of xml.matchAll(/<(?:[\\w.-]+:)?AdaptationSet\\b([^>]*)>([\\s\\S]*?)<\\/(?:[\\w.-]+:)?AdaptationSet\\s*>/gi)) {
-      const attributes = match[1] || '';
+    const parseAttrs = source => Object.fromEntries([...String(source || '').matchAll(/([\w:.-]+)\s*=\s*(["'])(.*?)\2/g)].map(match => [match[1], match[3]]));
+    for (const match of xml.matchAll(/<(?:[\w.-]+:)?AdaptationSet\b([^>]*)>([\s\S]*?)<\/(?:[\w.-]+:)?AdaptationSet\s*>/gi)) {
+      const attributes = parseAttrs(match[1]);
       const body = match[2] || '';
-      const mimeType = attr(attributes, 'mimeType') || '';
-      const contentType = attr(attributes, 'contentType') || (/^audio\\//i.test(mimeType) ? 'audio' : '');
-      const codecs = attr(attributes, 'codecs') || '';
-      if (contentType.toLowerCase() !== 'audio' && !/^audio\\//i.test(mimeType) && !/mp4a|opus|ac-3|ec-3/i.test(codecs)) continue;
-      const label = body.match(/<(?:[\\w.-]+:)?Label\\b[^>]*>([\\s\\S]*?)<\\/(?:[\\w.-]+:)?Label\\s*>/i)?.[1] || '';
-      const representations = [...body.matchAll(/<(?:[\\w.-]+:)?Representation\\b([^>]*?)\\/?\s*>/gi)].map(m => ({
-        id: attr(m[1], 'id'),
-        bandwidth: attr(m[1], 'bandwidth'),
-        codecs: attr(m[1], 'codecs')
-      }));
+      const mimeType = attributes.mimeType || '';
+      const contentType = attributes.contentType || (/^audio\//i.test(mimeType) ? 'audio' : '');
+      const codecs = attributes.codecs || '';
+      if (contentType.toLowerCase() !== 'audio' && !/^audio\//i.test(mimeType) && !/mp4a|opus|ac-3|ec-3/i.test(codecs)) continue;
+      const label = body.match(/<(?:[\w.-]+:)?Label\b[^>]*>([\s\S]*?)<\/(?:[\w.-]+:)?Label\s*>/i)?.[1] || '';
+      const representations = [...body.matchAll(/<(?:[\w.-]+:)?Representation\b([^>]*?)\/?\s*>/gi)].map(m => {
+        const rep = parseAttrs(m[1]);
+        return { id: rep.id || '', bandwidth: rep.bandwidth || '', codecs: rep.codecs || '' };
+      });
       item.audioAdaptationSets.push({
-        id: attr(attributes, 'id'),
-        language: attr(attributes, 'lang') || attr(attributes, 'xml:lang'),
+        id: attributes.id || '',
+        language: attributes.lang || attributes['xml:lang'] || '',
         label: label.replace(/<[^>]+>/g, '').trim(),
         mimeType,
         codecs,
@@ -1389,7 +1400,7 @@ async function resolveVkPlayerPage(url, debugCollector = null) {
     { ...headers, Referer: page.finalUrl || url }
   );
   debug.pagePlayerConfig = summarizeVkAudioMetadata(page.text);
-  if (process.env.SOROZATCC_VK_EMBED_DIAGNOSTIC === '1') {\n    debug.videoGetEmbed = await inspectVkVideoGetEmbed(page.finalUrl || url, extractVkVideoId(page.finalUrl || url) || extractVkVideoId(url));\n  }\n
+  if (process.env.SOROZATCC_VK_EMBED_DIAGNOSTIC === '1') {\n    debug.videoGetEmbed = await inspectVkVideoGetEmbed(page.finalUrl || url, extractVkVideoId(page.finalUrl || url) || extractVkVideoId(url), api?.text || '');\n  }\n
   // The page cache can be incomplete or stale. Supplement it with the
   // canonical al_video.php response whenever a VK video ID is available.
   const videoId = extractVkVideoId(page.finalUrl || url) || extractVkVideoId(url);
