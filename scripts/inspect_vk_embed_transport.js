@@ -18,6 +18,7 @@ const TERMS = [
   'setApiConfig:n1', 'accessToken', 'authorizationHeader', 'apiConfigDomains',
   'window.vkApi', 'setLoginConfig', 'localStorage', 'getAccessToken', 'setAccessToken',
   'window.vk', 'apiConfig.version', 'apiConfig.authorizationHeader', 'window.ajax',
+  'web_token', 'onTokenRegenerate', 'auth.getToken', 'new eu({token', 'baseUrl', 'filteredParams', 'credentials:');,
   'webpackChunk', 'chunkFilename', 'chunks/', '__webpack_require__.u', 'i.u=', 'script.src'
 ];
 const REDACT = value => String(value || '')
@@ -48,7 +49,7 @@ async function main() {
       item.bytes = Buffer.byteLength(body);
       if (response.ok) {
         for (const term of TERMS) {
-          const radius = /window\.vkApi|setApiConfig|apiConfigDomains|setAccessToken/.test(term) ? 14000 : 420;
+          const radius = /window\.vkApi|setApiConfig|apiConfigDomains|setAccessToken/.test(term) ? 14000 : /web_token|onTokenRegenerate|auth\.getToken/.test(term) ? 2400 : 420;
           const hits = contexts(body, term, radius, 4);
           if (hits.length) item.terms[term] = hits;
         }
