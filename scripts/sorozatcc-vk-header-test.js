@@ -100,5 +100,22 @@ assert.ok(!JSON.stringify(scriptSummary).includes('token=secret'));
 assert.ok(!JSON.stringify(scriptSummary).includes('sig=secret'));
 assert.ok(!JSON.stringify(scriptSummary).includes('tkn=private'));
 assert.ok(!JSON.stringify(scriptSummary).includes('video_private_track_code'));
+assert.ok(scriptSummary.keywordCounts.audio_language_config >= 0);
+assert.ok(Array.isArray(scriptSummary.targetedFindings));
+assert.ok(scriptSummary.targetedFindings.some(item => item.category === 'audio_track_collection'));
+assert.ok(scriptSummary.targetedFindings.some(item => item.category === 'video_api'));
+assert.ok(scriptSummary.targetedFindings.every(item => !JSON.stringify(item).includes('token=secret')));
+
+const targetedPlayerScript = summarizeVkPlayerScriptText(
+  'function chooseTrack(){const audioLanguages=true;const chooseFirstAudioStreamFromAdaptationSet=true;' +
+  'const audioTracks=[{id:"hu-track",lang:"hu"}];selectAudioTrack("hu-track");' +
+  'fetch("/audio/track/select?token=secret");}'
+);
+assert.ok(targetedPlayerScript.keywordCounts.audio_language_config > 0);
+assert.ok(targetedPlayerScript.keywordCounts.default_audio_selection > 0);
+assert.ok(targetedPlayerScript.keywordCounts.audio_track_collection > 0);
+assert.ok(targetedPlayerScript.targetedFindings.some(item => item.category === 'audio_track_selection'));
+assert.ok(targetedPlayerScript.requestContexts.some(item => item.category === 'audio_related_request'));
+assert.ok(!JSON.stringify(targetedPlayerScript).includes('token=secret'));
 
 console.log('Sorozat.cc VK playback-header tests passed');
