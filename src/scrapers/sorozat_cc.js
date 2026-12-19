@@ -868,7 +868,12 @@ function extractVkMediaCandidates(html, pageUrl) {
   const source = decodeEntities(String(html || ''))
     .replace(/\\u0026/gi, '&')
     .replace(/\\u003d/gi, '=')
+    .replace(/\\u002f/gi, '/')
+    .replace(/\\x26/gi, '&')
+    .replace(/\\x3d/gi, '=')
+    .replace(/\\x2f/gi, '/')
     .replace(/\\\//g, '/')
+    .replace(/&#x2f;/gi, '/')
     .replace(/&amp;/gi, '&');
   const found = new Map();
   const add = (raw, label = '') => {
@@ -885,6 +890,8 @@ function extractVkMediaCandidates(html, pageUrl) {
       const qualityMatch = key.match(/(?:^|[^0-9])(2160|1440|1080|720|480|360)(?:p)?(?:$|[^0-9])/i);
       const extensionMatch = url.href.match(/\.(?:m3u8|mp4|mpd)(?:$|[?#])/i);
       const knownCdn = /(?:^|\.)(?:okcdn\.ru|vkuservideo\.net|vkuserlive\.net|userapi\.com)$/i.test(host);
+      // Do not mistake unrelated third-party URLs embedded in player HTML for VK media.
+      if (!knownCdn) return;
       const knownFormat = /^(?:mp4|url|cache)[_-]?(?:2160|1440|1080|720|480|360)$/.test(key) ||
         /^(?:hls|hls_live|hls_ondemand|dash|dash_live|dash_ondemand|dash_sep)$/.test(key);
       if (!extensionMatch && !(knownCdn && knownFormat)) return;
@@ -923,7 +930,23 @@ function extractVkMediaCandidates(html, pageUrl) {
 
   // Legacy direct media URLs remain supported.
   for (const match of source.matchAll(/https?:\/\/[^\s"'<>\\]+/gi)) add(match[0], '');
-  return [...found.values()].sort((a, b) => b.height - a.height);
+  return sortVkMediaCandidates([...found.values()]);
+}
+
+function vkCandidatePlaybackRank(candidate) {
+  const format = String(candidate?.format || '').toLowerCase();
+  if (/^(?:mp4|url|cache)(?:[_-]?(?:2160|1440|1080|720|480|360))?$/.test(format)) return 4;
+  if (/^hls(?:_|$)/.test(format) || /\.m3u8(?:$|[?#])/i.test(String(candidate?.url || ''))) return 3;
+  if (/^dash(?:_|$)/.test(format) || /\.mpd(?:$|[?#])/i.test(String(candidate?.url || ''))) return 2;
+  if (format === 'dash_sep') return 1;
+  return 0;
+}
+
+function sortVkMediaCandidates(candidates) {
+  return [...candidates].sort((a, b) =>
+    vkCandidatePlaybackRank(b) - vkCandidatePlaybackRank(a) ||
+    Number(b.height || 0) - Number(a.height || 0)
+  );
 }
 
 function extractVkVideoId(url) {
@@ -937,23 +960,32 @@ function extractVkVideoId(url) {
   } catch { return ''; }
 }
 
+function parseVkJsonValue(value) {
+  if (typeof value !== 'string') return value;
+  const text = value.trim();
+  if (!text || (text[0] !== '{' && text[0] !== '[')) return value;
+  try { return JSON.parse(text); } catch { return value; }
+}
+
 function extractVkApiCandidates(responseText, pageUrl) {
   let text = String(responseText || '').trim();
   if (text.startsWith('<!--')) text = text.slice(4).trim();
   let payload;
   try { payload = JSON.parse(text); } catch { return []; }
-  const found = [];
+  // VK has returned player params both as objects and as JSON-encoded strings.
+  const found = [...extractVkMediaCandidates(JSON.stringify(payload), pageUrl)];
   walkVkObjects(payload, object => {
-    const player = object.player && typeof object.player === 'object' ? object.player : null;
-    const params = player?.params;
-    if (params) found.push(...extractVkMediaCandidates(JSON.stringify(params), pageUrl));
-    if (object.files && typeof object.files === 'object') {
-      found.push(...extractVkMediaCandidates(JSON.stringify(object.files), pageUrl));
-    }
+    const player = parseVkJsonValue(object.player);
+    const params = parseVkJsonValue(player?.params);
+    if (params && typeof params === 'object') found.push(...extractVkMediaCandidates(JSON.stringify(params), pageUrl));
+    const files = parseVkJsonValue(object.files);
+    if (files && typeof files === 'object') found.push(...extractVkMediaCandidates(JSON.stringify(files), pageUrl));
+    const directParams = parseVkJsonValue(object.playerParams || object.player_params);
+    if (directParams && typeof directParams === 'object') found.push(...extractVkMediaCandidates(JSON.stringify(directParams), pageUrl));
   });
   const unique = new Map();
   for (const item of found) if (!unique.has(item.url)) unique.set(item.url, item);
-  return [...unique.values()].sort((a, b) => b.height - a.height);
+  return sortVkMediaCandidates([...unique.values()]);
 }
 
 async function resolveVkPlayerPage(url, debugCollector = null) {
@@ -984,30 +1016,38 @@ async function resolveVkPlayerPage(url, debugCollector = null) {
   let candidates = extractVkMediaCandidates(page.text, page.finalUrl || url);
   debug.htmlCandidateCount = candidates.length;
 
-  // VK's current embed endpoint returns player params through al_video.php.
-  if (!candidates.length) {
-    const videoId = extractVkVideoId(page.finalUrl || url) || extractVkVideoId(url);
-    debug.videoIdFound = Boolean(videoId);
-    if (videoId) {
-      const api = await cfRequest('https://vk.com/al_video.php?act=show', {
-        method: 'POST',
-        body: new URLSearchParams({ act: 'show', al: '1', video: videoId }).toString(),
-        timeoutMs: 12000,
-        headers: {
-          ...headers,
-          Referer: page.finalUrl || url,
-          'Content-Type': 'application/x-www-form-urlencoded',
-          'X-Requested-With': 'XMLHttpRequest',
-          Accept: '*/*'
-        }
-      });
-      debug.apiStatus = api?.status || 0;
-      debug.apiBodyLength = String(api?.text || '').length;
-      candidates = api?.status === 200
-        ? extractVkApiCandidates(api.text, page.finalUrl || url)
-        : [];
-      debug.apiCandidateCount = candidates.length;
+  // The page cache can be incomplete or stale. Supplement it with the
+  // canonical al_video.php response whenever a VK video ID is available.
+  const videoId = extractVkVideoId(page.finalUrl || url) || extractVkVideoId(url);
+  debug.videoIdFound = Boolean(videoId);
+  if (videoId) {
+    const api = await cfRequest('https://vk.com/al_video.php?act=show', {
+      method: 'POST',
+      body: new URLSearchParams({ act: 'show', al: '1', video: videoId }).toString(),
+      timeoutMs: 12000,
+      headers: {
+        ...headers,
+        Referer: page.finalUrl || url,
+        'Content-Type': 'application/x-www-form-urlencoded',
+        'X-Requested-With': 'XMLHttpRequest',
+        Accept: '*/*'
+      }
+    });
+    debug.apiStatus = api?.status || 0;
+    debug.apiBodyLength = String(api?.text || '').length;
+    const apiCandidates = api?.status === 200
+      ? extractVkApiCandidates(api.text, page.finalUrl || url)
+      : [];
+    debug.apiCandidateCount = apiCandidates.length;
+    const merged = new Map();
+    for (const item of [...candidates, ...apiCandidates]) {
+      const previous = merged.get(item.url);
+      if (!previous || vkCandidatePlaybackRank(item) > vkCandidatePlaybackRank(previous) ||
+          (vkCandidatePlaybackRank(item) === vkCandidatePlaybackRank(previous) && item.height > previous.height)) {
+        merged.set(item.url, item);
+      }
     }
+    candidates = sortVkMediaCandidates([...merged.values()]);
   }
 
   candidates = candidates.filter(item => item.height <= 1080);
