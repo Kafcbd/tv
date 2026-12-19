@@ -16,7 +16,8 @@ const TERMS = [
   'async function eN', 'function eN', 'eN(e,t)', 'methodParams', 'apiConfig.domain',
   'new URL', 'fetch(', 'requestUrl', 'method}', 'this.url', 'setApiConfig',
   'setApiConfig:n1', 'accessToken', 'authorizationHeader', 'apiConfigDomains',
-  'window.vkApi', 'setLoginConfig', 'localStorage', 'getAccessToken',
+  'window.vkApi', 'setLoginConfig', 'localStorage', 'getAccessToken', 'setAccessToken',
+  'window.vk', 'apiConfig.version', 'apiConfig.authorizationHeader', 'window.ajax',
   'webpackChunk', 'chunkFilename', 'chunks/', '__webpack_require__.u', 'i.u=', 'script.src'
 ];
 const REDACT = value => String(value || '')
@@ -47,7 +48,8 @@ async function main() {
       item.bytes = Buffer.byteLength(body);
       if (response.ok) {
         for (const term of TERMS) {
-          const hits = contexts(body, term);
+          const radius = /window\\.vkApi|setApiConfig|apiConfigDomains|setAccessToken/.test(term) ? 14000 : 420;
+          const hits = contexts(body, term, radius, 4);
           if (hits.length) item.terms[term] = hits;
         }
         const endpointPattern = /(?:https?:\/\/[^"'\s]{0,180}|\/[^"'\s]{0,180})(?:video\.getEmbed|getEmbed|method|api|rpc)[^"'\s]{0,180}/gi;
