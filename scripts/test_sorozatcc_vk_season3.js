@@ -18,9 +18,11 @@ function parseAttributes(source) {
 function parseDashManifest(xml) {
   const source = String(xml || '');
   const mpdMatch = source.match(/<(?:[\w.-]+:)?MPD\b([^>]*)>/i);
-  if (!mpdMatch) return { isMpd: false, audioAdaptationSets: [], languages: [] };
+  if (!mpdMatch) return { isMpd: false, audioAdaptationSets: [], contentComponents: [], preselections: [], languages: [] };
   const mpd = parseAttributes(mpdMatch[1]);
   const audioAdaptationSets = [];
+  const contentComponents = [];
+  const preselections = [];
   const adaptationRegex = /<(?:[\w.-]+:)?AdaptationSet\b([^>]*)>([\s\S]*?)<\/(?:[\w.-]+:)?AdaptationSet\s*>/gi;
   for (const match of source.matchAll(adaptationRegex)) {
     const attrs = parseAttributes(match[1]);
@@ -44,15 +46,56 @@ function parseDashManifest(xml) {
       mimeType,
       codecs,
       representationCount: reps.length,
-      default: attrs['segmentAlignment'] || ''
+      representations: reps.map(rep => ({
+        id: rep.id || '',
+        lang: rep.lang || rep['xml:lang'] || '',
+        mimeType: rep.mimeType || '',
+        codecs: rep.codecs || '',
+        bandwidth: rep.bandwidth || ''
+      }))
     });
   }
+  const componentRegex = /<(?:[\w.-]+:)?ContentComponent\b([^>]*?)(?:\/>|>([\s\S]*?)<\/(?:[\w.-]+:)?ContentComponent\s*>)/gi;
+  for (const match of source.matchAll(componentRegex)) {
+    const attrs = parseAttributes(match[1]);
+    if (String(attrs.contentType || '').toLowerCase() === 'audio') {
+      contentComponents.push({
+        id: attrs.id || '',
+        lang: attrs.lang || attrs['xml:lang'] || '',
+        contentType: attrs.contentType || ''
+      });
+    }
+  }
+  const preselectionRegex = /<(?:[\w.-]+:)?Preselection\b([^>]*?)(?:\/>|>([\s\S]*?)<\/(?:[\w.-]+:)?Preselection\s*>)/gi;
+  for (const match of source.matchAll(preselectionRegex)) {
+    const attrs = parseAttributes(match[1]);
+    const body = match[2] || '';
+    const labelMatch = body.match(/<(?:[\w.-]+:)?Label\b[^>]*>([\s\S]*?)<\/(?:[\w.-]+:)?Label\s*>/i);
+    const roleMatch = body.match(/<(?:[\w.-]+:)?Role\b([^>]*)\/?>/i);
+    const role = roleMatch ? parseAttributes(roleMatch[1]) : {};
+    preselections.push({
+      id: attrs.id || '',
+      lang: attrs.lang || attrs['xml:lang'] || '',
+      label: labelMatch ? decodeXml(labelMatch[1].replace(/<[^>]+>/g, '').trim()) : '',
+      role: role.value || '',
+      codecs: attrs.codecs || '',
+      preselectionComponents: attrs.preselectionComponents || ''
+    });
+  }
+  const languages = [...new Set([
+    ...audioAdaptationSets.map(item => item.lang),
+    ...audioAdaptationSets.flatMap(item => item.representations.map(rep => rep.lang)),
+    ...contentComponents.map(item => item.lang),
+    ...preselections.map(item => item.lang)
+  ].filter(Boolean))];
   return {
     isMpd: true,
     mpdType: mpd.type || 'static',
     profiles: mpd.profiles || '',
     audioAdaptationSets,
-    languages: [...new Set(audioAdaptationSets.map(item => item.lang).filter(Boolean))]
+    contentComponents,
+    preselections,
+    languages
   };
 }
 
