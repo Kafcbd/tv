@@ -1689,6 +1689,7 @@ function mapVkStream(resolved, meta, sourceContext = null) {
     name: '[HU] Sorozat.cc VK ' + quality,
     title: title + (episodeTag ? '\n' + episodeTag + ' • ' : '\n') + '🇭🇺 Sorozat.cc • VK • ' + quality,
     url,
+    ...(String(resolved?.format || '').toLowerCase().startsWith('dash') ? { type: 'dash' } : {}),
     quality,
     height,
     source: 'sorozatcc-vk',
@@ -1700,7 +1701,7 @@ function mapVkStream(resolved, meta, sourceContext = null) {
     },
     yearVerified: true,
     behaviorHints: {
-      notWebReady: false,
+      notWebReady: true,
       bingeGroup: 'hu-sorozatcc-vk-' + height,
       proxyHeaders: { request: {
         Referer: resolved.requestHeaders?.Referer || 'https://vk.com/',
