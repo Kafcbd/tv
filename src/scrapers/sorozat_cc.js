@@ -1302,6 +1302,7 @@ async function inspectVkVideoGetEmbed(url, videoId, bootstrapText = '', playerHt
   report.webTokenStatus = 0;
   report.webTokenResponseKeys = [];
   report.webTokenError = '';
+  report.playerHost = parsedUrl.hostname;
   if (!apiAccessToken) {
     try {
       const coreBundle = await cfRequest('https://st.vk.com/dist/projects/vkvideo-embed/entrypoints/core_spa.773b8f46.js', {
@@ -1319,34 +1320,39 @@ async function inspectVkVideoGetEmbed(url, videoId, bootstrapText = '', playerHt
       if (clientId && clientSecret) {
         report.webTokenAttempted = true;
         const tokenBody = new URLSearchParams({
+          client_secret: clientSecret,
+          client_id: clientId,
+          scopes: 'audio_anonymous,video_anonymous,photos_anonymous,profile_anonymous',
+          isApiOauthAnonymEnabled: 'false',
           version: '1',
           app_id: clientId
         }).toString();
-        for (const tokenPath of ['al_video.php', 'video']) {
-          const tokenUrl = 'https://' + parsedUrl.hostname + '/' + tokenPath + '?act=web_token';
-          const tokenResponse = await cfRequest(tokenUrl, {
-            method: 'POST',
-            body: tokenBody,
-            timeoutMs: 15000,
-            headers: {
-              'Content-Type': 'application/x-www-form-urlencoded',
-              Accept: 'application/json, text/plain, */*',
-              Origin: parsedUrl.origin,
-              Referer: url,
-              'X-Requested-With': 'XMLHttpRequest',
-              'User-Agent': SOROZATCC_RESOLVER_UA
-            }
-          });
-          report.webTokenPath = tokenPath;
-          report.webTokenStatus = tokenResponse?.status || 0;
-          let tokenPayload = null;
-          try { tokenPayload = JSON.parse(String(tokenResponse?.text || '')); } catch {}
-          if (tokenPayload && typeof tokenPayload === 'object') {
-            report.webTokenResponseKeys = Object.keys(tokenPayload).slice(0, 30);
-            report.webTokenError = String(tokenPayload.error?.error_msg || tokenPayload.error?.error_code || '');
-            apiAccessToken = String(tokenPayload.token || tokenPayload.access_token || tokenPayload.response?.token || tokenPayload.response?.access_token || '');
+        const tokenUrl = 'https://' + parsedUrl.hostname + '/al_video.php?act=get_anonym_token';
+        const tokenResponse = await cfRequest(tokenUrl, {
+          method: 'POST',
+          body: tokenBody,
+          timeoutMs: 15000,
+          headers: {
+            'Content-Type': 'application/x-www-form-urlencoded',
+            Accept: 'application/json, text/plain, */*',
+            Origin: parsedUrl.origin,
+            Referer: url,
+            'X-Requested-With': 'XMLHttpRequest',
+            'User-Agent': SOROZATCC_RESOLVER_UA
           }
-          if (apiAccessToken) break;
+        });
+        report.webTokenPath = 'al_video.php?act=get_anonym_token';
+        report.webTokenStatus = tokenResponse?.status || 0;
+        let tokenPayload = null;
+        try { tokenPayload = JSON.parse(String(tokenResponse?.text || '')); } catch {}
+        if (tokenPayload && typeof tokenPayload === 'object') {
+          report.webTokenResponseKeys = Object.keys(tokenPayload).slice(0, 30);
+          report.webTokenError = String(tokenPayload.error?.error_msg || tokenPayload.error?.error_code || tokenPayload.error_description || '');
+          apiAccessToken = String(tokenPayload.token || tokenPayload.access_token || tokenPayload.response?.token || tokenPayload.response?.access_token || '');
+          if (!apiAccessToken && Array.isArray(tokenPayload)) {
+            const first = tokenPayload.find(item => item && typeof item === 'object' && (item.token || item.access_token));
+            apiAccessToken = String(first?.token || first?.access_token || '');
+          }
         }
       }
     } catch (error) {
