@@ -1115,6 +1115,8 @@ async function resolveVkPlayerPage(url, debugCollector = null) {
     });
     debug.apiStatus = api?.status || 0;
     debug.apiBodyLength = String(api?.text || '').length;
+    debug.apiAudioMetadata = summarizeVkAudioMetadata(api?.text || '');
+    debug.pageAudioMetadata = summarizeVkAudioMetadata(page.text);
     const apiCandidates = api?.status === 200
       ? extractVkApiCandidates(api.text, page.finalUrl || url)
       : [];
