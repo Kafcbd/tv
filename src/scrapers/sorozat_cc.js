@@ -1090,26 +1090,89 @@ function summarizeVkPlayerScripts(html, pageUrl) {
 function summarizeVkPlayerScriptText(scriptText) {
   const text = String(scriptText || '');
   const findings = [];
+  const targetedFindings = [];
+  const requestContexts = [];
   const seen = new Set();
-  const pattern = /(?:audio|language|lang(?:uage)?|track|subtitle|caption|apiPrefetchCache|video\.get|al_video\.php|manifest|dash_sep)/ig;
-  for (const match of text.matchAll(pattern)) {
-    if (findings.length >= 30) break;
+  const targetedPatterns = [
+    ['audio_language_config', /\baudioLanguages\b/ig],
+    ['default_audio_selection', /\bchooseFirstAudioStreamFromAdaptationSet\b/ig],
+    ['audio_track_collection', /\baudio(?:Tracks|_tracks|Track|_track)\b/ig],
+    ['audio_track_selection', /\b(?:set|select|choose|switch|change)(?:Current)?Audio(?:Track|Language|Stream)\b/ig],
+    ['track_identifier', /\b(?:audio|track)(?:Id|ID|_id|_key)\b/ig],
+    ['audio_language_fields', /\b(?:audioLang|audio_language|languageCode|langCode)\b/ig],
+    ['dash_representation', /\b(?:DASH_SEP|dash_sep|AdaptationSet|ContentComponent|Preselection)\b/ig],
+    ['video_api', /\b(?:al_video\.php|video\.get|apiPrefetchCache)\b/ig],
+    ['manifest_handling', /\b(?:manifest|mpd|Period|Representation)\b/ig]
+  ];
+  const redactSnippet = value => String(value || '')
+    .replace(/https?:\/\/[^\s"'<>\\]+/gi, value => {
+      try {
+        const parsed = new URL(value);
+        return parsed.origin + parsed.pathname + (parsed.search ? '?[query-redacted]' : '');
+      } catch { return '[url-redacted]'; }
+    })
+    .replace(/(["']?(?:token|tkn|auth|sig|signature|key|expires?|session|csrf|cookie|track[_-]?code|web[_-]?token)["']?\s*[:=]\s*["'])[^"']*(["'])/gi, '$1[redacted]$2')
+    .replace(/([?&](?:token|tkn|auth|sig|signature|key|expires?|session|csrf)=)[^&\s"'<>]+/gi, '$1[redacted]')
+    .replace(/\s+/g, ' ')
+    .slice(0, 620);
+  const addContext = (target, match, category) => {
+    const start = Math.max(0, match.index - 260);
+    const end = Math.min(text.length, match.index + 520);
+    const snippet = redactSnippet(text.slice(start, end));
+    const key = category + ':' + snippet;
+    if (seen.has(key)) return;
+    seen.add(key);
+    const prefix = text.slice(Math.max(0, match.index - 1200), match.index);
+    const functionMatches = [...prefix.matchAll(/(?:function\s*([$\w]+)\s*\(|(?:^|[;,{}])\s*([$\w]+)\s*:\s*function\s*\(|(?:^|[;,{}])\s*([$\w]+)\s*=\s*(?:async\s*)?\([^)]*\)\s*=>)/g)];
+    const nearestFunction = functionMatches.length ? functionMatches[functionMatches.length - 1] : null;
+    const functionHint = nearestFunction
+      ? String(nearestFunction[1] || nearestFunction[2] || nearestFunction[3] || '').slice(0, 100)
+      : '';
+    target.push({
+      category,
+      offset: match.index,
+      functionHint,
+      context: snippet
+    });
+  };
+  const keywordCounts = {};
+  for (const [category, pattern] of targetedPatterns) {
+    pattern.lastIndex = 0;
+    let count = 0;
+    for (const match of text.matchAll(pattern)) {
+      count++;
+      if (targetedFindings.length < 48) addContext(targetedFindings, match, category);
+    }
+    keywordCounts[category] = count;
+  }
+  // Inspect request construction only when it is close to audio/track logic.
+  const requestPattern = /(?:fetch\s*\(|XMLHttpRequest|\.open\s*\(|axios\.(?:get|post)|\.ajax\s*\()/ig;
+  for (const match of text.matchAll(requestPattern)) {
+    const nearby = text.slice(Math.max(0, match.index - 900), Math.min(text.length, match.index + 1500));
+    if (!/(?:audio|track|manifest|dash|video\.get|al_video)/i.test(nearby)) continue;
+    addContext(requestContexts, match, 'audio_related_request');
+    if (requestContexts.length >= 24) break;
+  }
+  // Preserve the old generic findings for compatibility, but keep them after
+  // the audio-specific evidence so generic "lang" matches cannot crowd it out.
+  const genericPattern = /(?:audio|language|lang(?:uage)?|track|subtitle|caption|apiPrefetchCache|video\.get|al_video\.php|manifest|dash_sep)/ig;
+  for (const match of text.matchAll(genericPattern)) {
+    if (findings.length >= 24) break;
     const start = Math.max(0, match.index - 220);
     const end = Math.min(text.length, match.index + 420);
-    let snippet = text.slice(start, end)
-      .replace(/https?:\/\/[^\s"'<>\\]+/gi, value => {
-        try {
-          const parsed = new URL(value);
-          return parsed.origin + parsed.pathname + (parsed.search ? '?[query-redacted]' : '');
-        } catch { return '[url-redacted]'; }
-      })
-      .replace(/(["']?(?:token|tkn|auth|sig|signature|key|expires?|session|csrf|cookie|track[_-]?code|web[_-]?token)["']?\s*[:=]\s*["'])[^"']*(["'])/gi, '$1[redacted]$2')
-      .replace(/([?&](?:token|tkn|auth|sig|signature|key|expires?|session|csrf)=)[^&\s"'<>]+/gi, '$1[redacted]')
-      .replace(/\s+/g, ' ')
-      .slice(0, 520);
-    if (!seen.has(snippet)) { seen.add(snippet); findings.push(snippet); }
+    const snippet = redactSnippet(text.slice(start, end));
+    if (!seen.has('generic:' + snippet)) {
+      seen.add('generic:' + snippet);
+      findings.push(snippet);
+    }
   }
-  return { bytes: Buffer.byteLength(text), findings };
+  return {
+    bytes: Buffer.byteLength(text),
+    keywordCounts,
+    targetedFindings,
+    requestContexts,
+    findings
+  };
 }
 
 async function inspectVkPlayerScripts(html, pageUrl, headers) {
