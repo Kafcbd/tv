@@ -6,6 +6,7 @@ on:
       - main
       - test
       - merge/optimized-magyar-addon
+      - fix/sorozatcc-vk-dash-sep
   pull_request:
     branches:
       - main
