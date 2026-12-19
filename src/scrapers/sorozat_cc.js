@@ -1345,16 +1345,24 @@ async function inspectVkVideoGetEmbed(url, videoId, bootstrapText = '', playerHt
         });
         report.webTokenPath = 'al_video.php?act=get_anonym_token';
         report.webTokenStatus = tokenResponse?.status || 0;
+        report.webTokenContentType = String(tokenResponse?.headers?.['content-type'] || '');
+        const tokenBodyText = String(tokenResponse?.text || '');
+        report.webTokenBodyLength = tokenBodyText.length;
         let tokenPayload = null;
-        try { tokenPayload = JSON.parse(String(tokenResponse?.text || '')); } catch {}
-        if (tokenPayload && typeof tokenPayload === 'object') {
-          report.webTokenResponseKeys = Object.keys(tokenPayload).slice(0, 30);
-          report.webTokenError = String(tokenPayload.error?.error_msg || tokenPayload.error?.error_code || tokenPayload.error_description || '');
-          apiAccessToken = String(tokenPayload.token || tokenPayload.access_token || tokenPayload.response?.token || tokenPayload.response?.access_token || '');
-          if (!apiAccessToken && Array.isArray(tokenPayload)) {
-            const first = tokenPayload.find(item => item && typeof item === 'object' && (item.token || item.access_token));
-            apiAccessToken = String(first?.token || first?.access_token || '');
-          }
+        try { tokenPayload = JSON.parse(tokenBodyText); } catch {}
+        report.webTokenPayloadType = Array.isArray(tokenPayload) ? 'array' : tokenPayload === null ? 'unparsed_or_null' : typeof tokenPayload;
+        report.webTokenResponseKeys = tokenPayload && typeof tokenPayload === 'object' ? Object.keys(tokenPayload).slice(0, 30) : [];
+        report.webTokenArrayItemKeys = Array.isArray(tokenPayload) && tokenPayload[0] && typeof tokenPayload[0] === 'object' ? Object.keys(tokenPayload[0]).slice(0, 30) : [];
+        report.webTokenNestedResponseKeys = tokenPayload?.response && typeof tokenPayload.response === 'object' ? Object.keys(tokenPayload.response).slice(0, 30) : [];
+        report.webTokenError = String(tokenPayload?.error?.error_msg || tokenPayload?.error?.error_code || tokenPayload?.error_description || '');
+        report.webTokenBodyPreview = tokenBodyText.slice(0, 600)
+          .replace(/("(?:access_token|token|client_secret|secret|hash)"\\s*:\\s*")[^"]+/gi, '$1[redacted]')
+          .replace(/(access_token|token|client_secret|secret|hash)=([^&\\s"]+)/gi, '$1=[redacted]');
+        const tokenCandidates = Array.isArray(tokenPayload) ? tokenPayload : [tokenPayload, tokenPayload?.response, tokenPayload?.data];
+        for (const candidate of tokenCandidates) {
+          if (!candidate || typeof candidate !== 'object') continue;
+          apiAccessToken = String(candidate.token || candidate.access_token || '');
+          if (apiAccessToken) break;
         }
       }
     } catch (error) {
