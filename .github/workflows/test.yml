@@ -39,7 +39,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: vk-embed-transport-inspection
-          path: artifacts/vk-embed-transport.json
+          path: artifacts/
           if-no-files-found: warn
       - name: Run targeted Sorozat.cc VK season 3 live diagnostic
         run: node scripts/test_sorozatcc_vk_season3.js

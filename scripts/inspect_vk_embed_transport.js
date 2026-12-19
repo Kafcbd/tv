@@ -42,6 +42,7 @@ function contexts(source, term, radius = 420, limit = 12) {
 }
 async function main() {
   const report = { inspectedAt: new Date().toISOString(), sources: [] };
+  fs.mkdirSync(path.join(process.cwd(), 'artifacts'), { recursive: true });
   for (const url of SOURCES) {
     const item = { source: url.split('/').pop(), status: 0, bytes: 0, terms: {}, endpointHints: [], chunkHints: [] };
     try {
@@ -58,6 +59,7 @@ async function main() {
       const body = response ? await response.text() : '';
       if (!response) item.error = fetchError || 'FETCH_FAILED';
       item.bytes = Buffer.byteLength(body);
+      if (response.ok) fs.writeFileSync(path.join(process.cwd(), 'artifacts', item.source), body);
       if (response.ok) {
         for (const term of TERMS) {
           const radius = /(?:window\.vkApi|setApiConfig|apiConfigDomains|setAccessToken)/.test(term) ? 14000 : /(?:web_token|onTokenRegenerate|auth\.getToken|s\$\.|s\$=|L2:|i\$:|BM:|appId:|clientSecret:)/.test(term) ? 22000 : 420;
