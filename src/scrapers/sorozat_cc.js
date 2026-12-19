@@ -1500,7 +1500,7 @@ async function inspectVkVideoGetEmbed(url, videoId, bootstrapText = '', playerHt
     const item = { fileKey: key, host: '', status: 0, contentType: '', bytes: 0, audioAdaptationSets: [] };
     try { item.host = new URL(manifestUrl).hostname.toLowerCase(); } catch {}
     let manifest = await cfRequest(manifestUrl, {
-      timeoutMs: 15000,
+      timeoutMs: boundedTimeout(5000),
       headers: {
         Referer: url,
         Origin: parsedUrl.origin,
