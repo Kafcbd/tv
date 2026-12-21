@@ -468,8 +468,8 @@ async function scrapeDMDAMedia(meta) {
         }
 
         // A movie slug must not win a series search merely because its title is similar.
-        if (isSeries && /_film(?:$|\\/)/i.test(item.url)) continue;
-        if (!isSeries && /_sorozat(?:$|\\/)/i.test(item.url)) continue;
+        if (isSeries && (item.url.endsWith('_film') || item.url.includes('_film/'))) continue;
+        if (!isSeries && (item.url.endsWith('_sorozat') || item.url.includes('_sorozat/'))) continue;
 
         let score = 0;
         const cleanCand = item.title
