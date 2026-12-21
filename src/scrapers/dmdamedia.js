@@ -314,11 +314,11 @@ async function extractByseStreams(embedUrl, diagnostics = null, parentPageUrl = 
       });
       if (settings?.captcha_required === true) {
         diag('byse_captcha_required', { videoCode, reason: 'Provider requires an interactive player check.' });
-        return { requiresExternalFallback: true, reason: 'captcha_required', videoCode, videoTitle: details?.title || null, embedUrl: raw, parentPageUrl: parentPageUrl || null };
+        return { nativePlaybackBlocked: true, reason: 'captcha_required', videoCode, videoTitle: details?.title || null, embedUrl: raw, parentPageUrl: parentPageUrl || null };
       }
       if (!detailsResponse.ok || !details) {
         diag('byse_modern_metadata_unavailable', { videoCode, detailsStatus: detailsResponse.status, settingsStatus: settingsResponse.status });
-        return { requiresExternalFallback: true, reason: 'modern_metadata_unavailable', videoCode, embedUrl: raw, parentPageUrl: parentPageUrl || null };
+        return { nativePlaybackBlocked: true, reason: 'modern_metadata_unavailable', videoCode, embedUrl: raw, parentPageUrl: parentPageUrl || null };
       }
       const playbackResponse = await fetch(`${modernBase}playback`, {
         headers: requestHeaders,
@@ -327,7 +327,7 @@ async function extractByseStreams(embedUrl, diagnostics = null, parentPageUrl = 
       });
       if (!playbackResponse.ok) {
         diag('byse_modern_playback_unavailable', { videoCode, status: playbackResponse.status });
-        return { requiresExternalFallback: true, reason: 'playback_unavailable', videoCode, videoTitle: details.title || null, embedUrl: raw, parentPageUrl: parentPageUrl || null };
+        return { nativePlaybackBlocked: true, reason: 'playback_unavailable', videoCode, videoTitle: details.title || null, embedUrl: raw, parentPageUrl: parentPageUrl || null };
       }
       const modernPlayback = await playbackResponse.json().catch(() => null);
       video = { title: details.title || 'Byse video', duration_seconds: Number(details.duration_seconds) || 0, playback: modernPlayback?.playback || modernPlayback };
@@ -404,7 +404,6 @@ async function extractByseStreams(embedUrl, diagnostics = null, parentPageUrl = 
 
 async function scrapeDMDAMedia(meta) {
   const streams = [];
-  const externalFallbacks = [];
   const hu = meta.hungarianTitle || meta.englishTitle;
   if (!hu) return streams;
   const clientIp = meta.clientIp || null;
@@ -660,21 +659,13 @@ async function scrapeDMDAMedia(meta) {
                   continue;
                 }
               }
-              if (isByseHosterUrl(iframeSrc)) {
-                // The hoster requires an interactive player check for this upload.
-                // Surface the verified DMDAMedia episode page externally, not the HTML iframe as a fake video URL.
-                const selectedTab = uniqueTabs.find(tab => /filemoon|byse/i.test(tab)) || '';
-                const externalUrl = `${targetUrl}${selectedTab}#lejatszo`;
-                const reason = byseData?.reason || 'playback_unavailable';
-                externalFallbacks.push({
-                  name: '[HU] DMDAMedia (Külső lejátszó)',
-                  title: `${cleanItemTitle}${isSeries ? ` ${Number(meta.season)}. évad ${Number(meta.episode)}. rész` : ''}\n🇭🇺 DMDAMedia / Byse • Külső lejátszó szükséges`,
-                  externalUrl,
-                  source: 'dmdamedia',
-                  sourcePage: { ...sourceContext.sourcePage },
-                  behaviorHints: { bingeGroup: `hu-dmdamedia-byse-external-${meta.season || 0}-${meta.episode || 0}` }
+              if (isByseHosterUrl(iframeSrc) && byseData?.nativePlaybackBlocked) {
+                diag('byse_native_playback_blocked', {
+                  requestedTitle: hu,
+                  videoCode: byseData.videoCode || null,
+                  reason: byseData.reason || 'playback_unavailable',
+                  interactiveCaptchaRequired: byseData.reason === 'captcha_required'
                 });
-                diag('byse_external_fallback_created', { reason, externalHost: 'dmdamedia.hu', url: externalUrl });
                 continue;
               }
 
@@ -734,13 +725,12 @@ async function scrapeDMDAMedia(meta) {
         }
       }));
 
-      if (streams.length > 0 || externalFallbacks.length > 0) break;
+      if (streams.length > 0) break;
     } catch (e) { diag('query_error', { error: e?.message || String(e) }); }
   }
 
-  const result = streams.length > 0 ? streams : externalFallbacks;
-  diag('scrape_finished', { streamCount: result.length, directStreamCount: streams.length, externalFallbackCount: externalFallbacks.length });
-  return result;
+  diag('scrape_finished', { streamCount: streams.length });
+  return streams;
 }
 
 module.exports = {

@@ -254,19 +254,6 @@ function hasEphemeralDMDAMediaStream(streams) {
   });
 }
 
-function isAllowedDMDAMediaExternalStream(stream) {
-  if (!stream || stream.source !== 'dmdamedia' || stream.url || typeof stream.externalUrl !== 'string') return false;
-  try {
-    const url = new URL(stream.externalUrl);
-    return url.protocol === 'https:' &&
-      (url.hostname === 'dmdamedia.hu' || url.hostname === 'www.dmdamedia.hu') &&
-      url.pathname.startsWith('/') &&
-      !url.username && !url.password;
-  } catch {
-    return false;
-  }
-}
-
 function setVodCacheEntry(key, value) {
   if (VOD_STREAM_CACHE.size >= MAX_VOD_CACHE) {
     const oldestKey = VOD_STREAM_CACHE.keys().next().value;
@@ -664,39 +651,36 @@ async function getStreams(type, rawId, config = {}) {
 
     const USER_UPLOAD_SOURCES = new Set(['videa', 'indavideo', 'videakid', 'onlinefilmek', 'filmvilag2', 'dmdamedia']);
     for (const s of allStreams) {
-      const externalOnly = isAllowedDMDAMediaExternalStream(s);
-      if (!s || (!s.url && !externalOnly)) continue;
+      if (!s || !s.url) continue;
       const streamKey = [
         String(s.source || '').toLowerCase(),
-        String(s.url || s.externalUrl).trim().replace(/\s+/g, '%20'),
+        String(s.url).trim().replace(/\s+/g, '%20'),
         Number(s.height) || 0,
         String(s.quality || '').toLowerCase()
       ].join('|');
       if (seenStreamKeys.has(streamKey)) continue;
-      const urlLower = externalOnly ? '' : String(s.url).toLowerCase();
+      const urlLower = String(s.url).toLowerCase();
       let parsedHost = '';
       let parsedPath = '';
       try {
-        const parsed = s.url ? new URL(s.url) : null;
-        if (parsed) {
-          parsedHost = parsed.hostname.toLowerCase();
-          parsedPath = parsed.pathname.toLowerCase();
-        }
+        const parsed = new URL(s.url);
+        parsedHost = parsed.hostname.toLowerCase();
+        parsedPath = parsed.pathname.toLowerCase();
       } catch {}
 
       const isInternalProxy = parsedPath.startsWith('/proxy/hls') || parsedPath.startsWith('/proxy/byse') || parsedPath.startsWith('/proxy/sorozatcc');
       const isDirectMediaFile = parsedPath.endsWith('.m3u8') || parsedPath.endsWith('.mp4');
 
-      if (!externalOnly && (
+      if (
         ALWAYS_REJECT_PATTERNS.some(pat => urlLower.includes(pat)) ||
         (!isInternalProxy && !isDirectMediaFile && (
           HTML_EMBED_PATTERNS.some(pat => parsedHost.includes(pat)) ||
           (!urlLower.includes('.mp4') && !urlLower.includes('.m3u8') && !urlLower.includes('videa.hu/static/video/') && !urlLower.includes('videakid.hu/static/video/') && !urlLower.includes('indavideo.hu/') && !urlLower.includes('okcdn.ru') && !urlLower.includes('vkuser') && (parsedPath.includes('/e/') || parsedPath.includes('/embed-')))
         ))
-      )) {
+      ) {
         continue;
       }
-      if (qualSet && !externalOnly) {
+      if (qualSet) {
         const h = s.height || 0;
         const qStr = String(s.quality || '').toLowerCase();
         const nameStr = String(s.name || '');
@@ -723,8 +707,7 @@ async function getStreams(type, rawId, config = {}) {
         s.title = cleanTitle;
       }
       delete s.description;
-      if (s.url) s.url = String(s.url).trim().replace(/\s+/g, '%20');
-      if (externalOnly) s.externalUrl = String(s.externalUrl).trim();
+      s.url = String(s.url).trim().replace(/\s+/g, '%20');
       const bingeGroup = `hu-stream-${String(s.source || 'vod').toLowerCase().replace(/[^a-z0-9_-]/g, '')}-${s.height || 0}`;
       s.behaviorHints = { notWebReady: false, bingeGroup, ...(s.behaviorHints || {}) };
 
@@ -804,7 +787,6 @@ async function getStreams(type, rawId, config = {}) {
 module.exports = {
   DEFAULT_CONFIG,
   parseConfig,
-  isAllowedDMDAMediaExternalStream,
   getManifest,
   getStreams,
   handleStreamRequest: getStreams,

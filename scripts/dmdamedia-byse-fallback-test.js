@@ -2,7 +2,6 @@
 
 const assert = require('node:assert/strict');
 const { extractByseStreams, isByseHosterUrl } = require('../src/scrapers/dmdamedia');
-const { isAllowedDMDAMediaExternalStream } = require('../src/addon');
 
 async function run() {
   assert.equal(isByseHosterUrl('https://bysefujedu.com/e/9ehec1ki6aed'), true);
@@ -22,11 +21,13 @@ async function run() {
     const diagnostics = [];
     const parentPage = 'https://dmdamedia.hu/a_visszaterok_the100/3.evad/4.resz';
     const result = await extractByseStreams('https://bysefujedu.com/e/testcode', diagnostics, parentPage);
-    assert.equal(result.requiresExternalFallback, true);
+    assert.equal(result.nativePlaybackBlocked, true);
+    assert.equal(result.requiresExternalFallback, undefined);
     assert.equal(result.reason, 'captcha_required');
     assert.equal(result.videoTitle, 'Visszaterok S03E04 - test');
     assert.ok(diagnostics.some(item => item.event === 'byse_captcha_required'));
     assert.equal(calls.length, 3, 'must stop after metadata/settings if an interactive CAPTCHA is required');
+    assert.equal(calls.some(item => item.url.endsWith('/embed/playback')), false, 'must not request a stream without the required player verification');
     assert.equal(calls.some(item => /\/captcha(?:\/|$)/.test(item.url)), false, 'must not attempt CAPTCHA automation');
     const modernCall = calls.find(item => item.url.endsWith('/embed/settings'));
     assert.equal(modernCall.headers['X-Embed-Origin'], 'https://dmdamedia.hu');
@@ -35,15 +36,7 @@ async function run() {
   } finally {
     global.fetch = originalFetch;
   }
-
-  const valid = { source: 'dmdamedia', externalUrl: 'https://dmdamedia.hu/a_visszaterok_the100/3.evad/4.resz?a=filemoon#lejatszo' };
-  assert.equal(isAllowedDMDAMediaExternalStream(valid), true);
-  assert.equal(isAllowedDMDAMediaExternalStream({ ...valid, externalUrl: 'https://bysefujedu.com/e/testcode' }), false);
-  assert.equal(isAllowedDMDAMediaExternalStream({ ...valid, externalUrl: 'http://dmdamedia.hu/a_visszaterok_the100' }), false);
-  assert.equal(isAllowedDMDAMediaExternalStream({ ...valid, source: 'other-scraper' }), false);
-  assert.equal(isAllowedDMDAMediaExternalStream({ ...valid, url: 'https://media.example/video.mp4' }), false);
-
-  console.log('DMDAMedia Byse fallback tests passed.');
+  console.log('DMDAMedia Byse native-playback guard tests passed.');
 }
 
 run().catch(error => { console.error(error); process.exitCode = 1; });
