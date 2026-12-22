@@ -23,6 +23,29 @@ async function main() {
     console.log('\n===== ' + name + ' @ ' + index + ' =====');
     console.log(index >= 0 ? source.slice(index, index + (name === 'sr' ? 14000 : name === 'cr' || name === 'fr' || name === 'Qn' ? 4000 : 2600)) : 'NOT_FOUND');
   }
+
+  const embedUrl = 'https://bysefujedu.com/e/9ehec1ki6aed';
+  const page = await fetch(embedUrl, {
+    headers: { 'User-Agent': userAgent, Referer: 'https://dmdamedia.hu/a_visszaterok_the100/3.evad/4.resz' },
+    signal: AbortSignal.timeout(20000)
+  });
+  const html = await page.text();
+  console.log('\n===== EMBED PAGE status=' + page.status + ' bytes=' + html.length + ' =====');
+  const scripts = [...html.matchAll(/<script[^>]+src=["']([^"']+)["']/gi)].map(match => match[1]);
+  console.log('script_urls=' + JSON.stringify(scripts));
+  for (const rawUrl of scripts) {
+    const scriptUrl = new URL(rawUrl, embedUrl).toString();
+    const jsResponse = await fetch(scriptUrl, {
+      headers: { 'User-Agent': userAgent, Referer: embedUrl },
+      signal: AbortSignal.timeout(20000)
+    });
+    const js = await jsResponse.text();
+    console.log('\n===== SCRIPT ' + scriptUrl + ' status=' + jsResponse.status + ' bytes=' + js.length + ' =====');
+    for (const marker of ['/captcha/verify', '/captcha', '/playback']) {
+      const index = js.indexOf(marker);
+      if (index >= 0) console.log('\n--- ' + marker + ' @ ' + index + ' ---\n' + js.slice(Math.max(0, index - 1400), index + 2200));
+    }
+  }
 }
 
 main().catch(error => {
