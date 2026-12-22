@@ -12,7 +12,7 @@ async function main() {
   console.log('asset_status=' + response.status + ' bytes=' + source.length);
   if (!response.ok) throw new Error('Byse bundle request failed: HTTP ' + response.status);
 
-  const names = ['Wn', 'Vn', 'Fn', 'Jn', 'Pt', 'Zt', 'Nn', 'Cn', 'ar', 'sr', 'cr', 'zn'];
+  const names = ['Wn', 'Vn', 'Fn', 'Jn', 'Pt', 'Qn', 'Zt', 'Nn', 'Cn', 'ar', 'fr', 'er', 'tr', 'qe', 'Yn', 'Gn', 'sr', 'cr', 'zn'];
   for (const name of names) {
     const markers = [name + '=async', name + '=(', name + '='];
     let index = -1;
@@ -21,7 +21,7 @@ async function main() {
       if (index >= 0) break;
     }
     console.log('\n===== ' + name + ' @ ' + index + ' =====');
-    console.log(index >= 0 ? source.slice(index, index + (name === 'sr' ? 5000 : 2200)) : 'NOT_FOUND');
+    console.log(index >= 0 ? source.slice(index, index + (name === 'sr' ? 14000 : name === 'cr' || name === 'fr' || name === 'Qn' ? 4000 : 2600)) : 'NOT_FOUND');
   }
 }
 
