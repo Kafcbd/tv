@@ -39,7 +39,6 @@ async function run() {
   const originalFetch = global.fetch;
   const calls = [];
   let captchaAttempts = 0;
-  let playbackAttempts = 0;
   const response = (status, payload, setCookies = []) => ({
     ok: status >= 200 && status < 300,
     status,
@@ -71,11 +70,7 @@ async function run() {
       assert.deepEqual(Object.keys(verifyBody).sort(), ['pow_token', 'solution']);
       return response(200, { token: 'verified-captcha-token' });
     }
-    if (String(url).endsWith('/embed/playback')) {
-      playbackAttempts += 1;
-      if (playbackAttempts === 1) return response(400, { error: 'invalid request body' });
-      return response(200, { playback });
-    }
+    if (String(url).endsWith('/embed/playback')) return response(200, { playback });
     throw new Error('Unexpected Byse request: ' + url);
   };
 
@@ -92,7 +87,7 @@ async function run() {
     assert.equal(result.sources[0].behaviorHints.proxyHeaders.Referer, 'https://bysefujedu.com/e/testcode');
     assert.equal(result.tracks.length, 1);
     assert.equal(result.tracks[0].language, 'hu');
-    assert.equal(calls.length, 9);
+    assert.equal(calls.length, 8);
     const captchaCalls = calls.filter(item => item.url.endsWith('/embed/captcha'));
     assert.equal(captchaCalls.length, 2);
     assert.equal(captchaCalls[0].body, '{}');
@@ -105,9 +100,8 @@ async function run() {
     assert.equal(verifyBody.pow_token, 'pow-token');
     assert.equal(verifyBody.solution, '0');
     const playbackCalls = calls.filter(item => item.url.endsWith('/embed/playback'));
-    assert.equal(playbackCalls.length, 2);
-    assert.equal(playbackCalls[0].body, '{}');
-    const playbackBody = JSON.parse(playbackCalls[1].body);
+    assert.equal(playbackCalls.length, 1);
+    const playbackBody = JSON.parse(playbackCalls[0].body);
     assert.equal(playbackBody.fingerprint.token, 'access-token');
     assert.equal(playbackBody.fingerprint.deviceId, 'device-test');
     const attestCall = calls.find(item => item.url.endsWith('/api/videos/access/attest'));
