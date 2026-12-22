@@ -11,21 +11,25 @@ function base64url(value) {
   return Buffer.from(value).toString('base64').replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_');
 }
 
-function makeClientFingerprint() {
+function makeClientFingerprint(userAgent) {
+  const ua = String(userAgent || 'Mozilla/5.0');
+  const isAndroid = /Android/i.test(ua);
+  const isWindows = /Windows/i.test(ua);
+  const version = (ua.match(/(?:Chrome|Chromium)\\/([0-9.]+)/i) || [])[1] || '';
   const hints = {
     architecture: '',
     bitness: '',
-    platform: 'Android',
-    platform_version: '15',
+    platform: isAndroid ? 'Android' : isWindows ? 'Windows' : '',
+    platform_version: isAndroid ? ((ua.match(/Android ([0-9.]+)/i) || [])[1] || '') : isWindows ? '10.0.0' : '',
     model: '',
-    ua_full_version: '131.0.0.0',
-    brand_full_versions: [
-      { brand: 'Google Chrome', version: '131.0.0.0' },
-      { brand: 'Chromium', version: '131.0.0.0' }
-    ]
+    ua_full_version: version,
+    brand_full_versions: version ? [
+      { brand: 'Google Chrome', version },
+      { brand: 'Chromium', version }
+    ] : []
   };
   return {
-    user_agent: USER_AGENT,
+    user_agent: ua,
     ...hints,
     pixel_ratio: 1,
     screen_width: 0,
@@ -45,7 +49,7 @@ function makeClientFingerprint() {
     codecs_hash: '',
     media_devices: [],
     pointer_type: 'touch',
-    extra: { vendor: 'Google Inc.', appVersion: APP_VERSION }
+    extra: { vendor: 'Google Inc.', appVersion: ua.replace(/^Mozilla\\//, '') }
   };
 }
 
@@ -62,7 +66,7 @@ function entropyLevel(client) {
   return signals < 3 || !client.brand_full_versions ? 'low' : 'medium';
 }
 
-async function createByseFingerprint(origin, request, diagnostic = () => {}) {
+async function createByseFingerprint(origin, request, diagnostic = () => {}, userAgent = '') {
   let state = sessions.get(origin);
   if (!state) {
     const pair = await webcrypto.subtle.generateKey(
@@ -82,7 +86,7 @@ async function createByseFingerprint(origin, request, diagnostic = () => {}) {
     throw new Error('Access challenge rejected (HTTP ' + challenge.status + ')');
   }
 
-  const client = makeClientFingerprint();
+  const client = makeClientFingerprint(userAgent);
   const storageId = state.viewerId + ':' + state.deviceId;
   const storage = {
     cookie: storageId,
