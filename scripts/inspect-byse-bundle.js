@@ -41,7 +41,7 @@ async function main() {
     });
     const js = await jsResponse.text();
     console.log('\n===== SCRIPT ' + scriptUrl + ' status=' + jsResponse.status + ' bytes=' + js.length + ' =====');
-    const chunks = [...js.matchAll(/["'](\\.?\\/[^"']+\\.js)["']/g)].map(match => match[1]);
+    const chunks = [...js.matchAll(/["'](\.?\/[^"']+\.js)["']/g)].map(match => match[1]);
     console.log('dynamic_chunks=' + JSON.stringify(chunks.slice(0, 60)));
     const resources = [{ url: scriptUrl, text: js }];
     for (const chunk of [...new Set(chunks)].slice(0, 40)) {
