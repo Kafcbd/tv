@@ -2,9 +2,6 @@
 
 const crypto = require('node:crypto');
 const { webcrypto } = crypto;
-
-const USER_AGENT = 'Mozilla/5.0 (Linux; Android 15; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36';
-const APP_VERSION = USER_AGENT.replace(/^Mozilla\//, '');
 const sessions = globalThis.__byseFingerprintSessions || (globalThis.__byseFingerprintSessions = new Map());
 
 function base64url(value) {
@@ -15,8 +12,10 @@ function makeClientFingerprint(userAgent) {
   const ua = String(userAgent || 'Mozilla/5.0');
   const isAndroid = /Android/i.test(ua);
   const isWindows = /Windows/i.test(ua);
-  const version = (ua.match(/(?:Chrome|Chromium)\\/([0-9.]+)/i) || [])[1] || '';
-  const hints = {
+  const marker = ua.match(/Chrome\/|Chromium\//i);
+  const version = marker ? ua.slice(marker.index + marker[0].length).split(/[ ;]/, 1)[0] : '';
+  return {
+    user_agent: ua,
     architecture: '',
     bitness: '',
     platform: isAndroid ? 'Android' : isWindows ? 'Windows' : '',
@@ -26,11 +25,7 @@ function makeClientFingerprint(userAgent) {
     brand_full_versions: version ? [
       { brand: 'Google Chrome', version },
       { brand: 'Chromium', version }
-    ] : []
-  };
-  return {
-    user_agent: ua,
-    ...hints,
+    ] : [],
     pixel_ratio: 1,
     screen_width: 0,
     screen_height: 0,
@@ -39,7 +34,7 @@ function makeClientFingerprint(userAgent) {
     timezone: 'Europe/Budapest',
     hardware_concurrency: 4,
     device_memory: 4,
-    touch_points: 5,
+    touch_points: isAndroid ? 5 : 0,
     webgl_vendor: '',
     webgl_renderer: '',
     webgl_params_hash: '',
@@ -48,8 +43,8 @@ function makeClientFingerprint(userAgent) {
     fonts_hash: '',
     codecs_hash: '',
     media_devices: [],
-    pointer_type: 'touch',
-    extra: { vendor: 'Google Inc.', appVersion: ua.replace(/^Mozilla\\//, '') }
+    pointer_type: isAndroid ? 'touch' : 'mouse',
+    extra: { vendor: 'Google Inc.', appVersion: ua.startsWith('Mozilla/') ? ua.slice(8) : ua }
   };
 }
 
@@ -63,7 +58,7 @@ function entropyLevel(client) {
     client.fonts_hash,
     client.webgl_vendor || client.webgl_renderer
   ].filter(Boolean).length;
-  return signals < 3 || !client.brand_full_versions ? 'low' : 'medium';
+  return signals < 3 || !client.brand_full_versions?.length ? 'low' : 'medium';
 }
 
 async function createByseFingerprint(origin, request, diagnostic = () => {}, userAgent = '') {
@@ -76,9 +71,16 @@ async function createByseFingerprint(origin, request, diagnostic = () => {}, use
       viewerId: crypto.randomUUID(),
       deviceId: crypto.randomUUID(),
       privateKey: pair.privateKey,
-      publicKey: await webcrypto.subtle.exportKey('jwk', pair.publicKey)
+      publicKey: await webcrypto.subtle.exportKey('jwk', pair.publicKey),
+      cachedFingerprint: null,
+      cachedExpiry: 0
     };
     sessions.set(origin, state);
+  }
+
+  if (state.cachedFingerprint && state.cachedExpiry > Date.now() + 30000) {
+    diagnostic('byse_attestation_cache_hit', { viewerId: state.cachedFingerprint.viewer_id });
+    return state.cachedFingerprint;
   }
 
   const challenge = await request('access_challenge', origin + '/api/videos/access/challenge', 'POST', {});
@@ -126,6 +128,12 @@ async function createByseFingerprint(origin, request, diagnostic = () => {}, use
     confidence: data.confidence ?? null,
     expires_at: data.expires_at ?? null
   };
+  const expiryValue = result.expires_at;
+  const expiryMs = typeof expiryValue === 'number'
+    ? (expiryValue < 1e12 ? expiryValue * 1000 : expiryValue)
+    : Date.parse(expiryValue || '');
+  state.cachedFingerprint = result;
+  state.cachedExpiry = Number.isFinite(expiryMs) ? expiryMs : 0;
   diagnostic('byse_attestation_complete', {
     viewerId: result.viewer_id,
     confidence: result.confidence,
