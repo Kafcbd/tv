@@ -38,6 +38,7 @@ async function run() {
 
   const originalFetch = global.fetch;
   const calls = [];
+  let captchaAttempts = 0;
   const response = (status, payload, setCookies = []) => ({
     ok: status >= 200 && status < 300,
     status,
@@ -57,9 +58,13 @@ async function run() {
       code: 'testcode', title: 'Visszatérők S03E04 - test', duration_seconds: 2400
     });
     if (String(url).endsWith('/embed/settings')) return response(200, { captcha_required: true });
-    if (String(url).endsWith('/embed/captcha')) return response(200, {
-      pow_nonce: 'test-nonce', pow_difficulty: 0, pow_token: 'pow-token', expires_in: 60
-    });
+    if (String(url).endsWith('/embed/captcha')) {
+      captchaAttempts += 1;
+      if (captchaAttempts === 1) return response(400, { error: 'invalid request body' });
+      return response(200, {
+        pow_nonce: 'test-nonce', pow_difficulty: 0, pow_token: 'pow-token', expires_in: 60
+      });
+    }
     if (String(url).endsWith('/embed/captcha/verify')) return response(200, { token: 'verified-captcha-token' });
     if (String(url).endsWith('/embed/playback')) return response(200, { playback });
     throw new Error('Unexpected Byse request: ' + url);
@@ -78,8 +83,11 @@ async function run() {
     assert.equal(result.sources[0].behaviorHints.proxyHeaders.Referer, 'https://bysefujedu.com/e/testcode');
     assert.equal(result.tracks.length, 1);
     assert.equal(result.tracks[0].language, 'hu');
-    assert.equal(calls.length, 7);
-    const captchaBody = JSON.parse(calls.find(item => item.url.endsWith('/embed/captcha')).body);
+    assert.equal(calls.length, 8);
+    const captchaCalls = calls.filter(item => item.url.endsWith('/embed/captcha'));
+    assert.equal(captchaCalls.length, 2);
+    assert.equal(captchaCalls[0].body, '{}');
+    const captchaBody = JSON.parse(captchaCalls[1].body);
     assert.equal(captchaBody.fingerprint.token, 'access-token');
     assert.equal(captchaBody.fingerprint.viewerId, 'viewer-test');
     assert.equal(calls.some(item => item.url.endsWith('/api/videos/access/challenge')), true);
