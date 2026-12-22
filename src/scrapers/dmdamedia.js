@@ -656,22 +656,15 @@ async function scrapeDMDAMedia(meta) {
                     streams.push({
                       name: `[HU] DMDAMedia (Byse HLS) ${qualLabel}`,
                       title: `${cleanItemTitle}\n🇭🇺 DMDAMedia (Byse HLS) • ${qualLabel} • Szinkron`,
-                      // Keep the signed CDN URL behind our server-side HLS proxy.
-                      // This avoids Android DNS/CDN quirks and applies the browser headers
-                      // required by Byse to both playlists and media segments.
-                      url: meta.hostUrl
-                        ? (() => {
-                            const proxyParams = new URLSearchParams({
-                              code: byseData.videoCode,
-                              quality: String(height),
-                              base: source.url,
-                              url: source.url,
-                              ref: byseData.embedUrl,
-                              headers: Buffer.from(JSON.stringify(source.headers || {})).toString('base64url')
-                            });
-                            return String(meta.hostUrl).replace(/\/+$/, '') + '/proxy/byse?' + proxyParams.toString();
-                          })()
-                        : source.url,
+                      // Use the decrypted media URL directly in Nuvio's native player.
+                      url: source.url,
+                      type: source.type,
+                      audioTracks: source.audioTracks,
+                      behaviorHints: {
+                        ...(source.behaviorHints || {}),
+                        bingeGroup: 'hu-dmdamedia-byse',
+                        proxyHeaders: source.behaviorHints?.proxyHeaders || source.headers || {}
+                      },
                       quality: height >= 1080 ? '1080p' : height >= 720 ? '720p' : '480p',
                       height,
                       source: 'dmdamedia',
