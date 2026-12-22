@@ -322,7 +322,9 @@ async function extractByseStreams(embedUrl, diagnostics = null, parentPageUrl = 
       ...(parentPageUrl ? { 'X-Embed-Referer': parentPageUrl, 'X-Embed-Parent': parentPageUrl } : {})
     };
     const base = origin + '/api/videos/' + encodeURIComponent(videoCode) + '/embed/';
-    const cookieJar = new Map();
+    const cookieJars = globalThis.__byseCookieJars || (globalThis.__byseCookieJars = new Map());
+    const cookieJar = cookieJars.get(origin) || new Map();
+    cookieJars.set(origin, cookieJar);
     const request = async (label, url, method = 'GET', body = undefined, extraHeaders = {}) => {
       const requestHeaders = { ...headers, ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}), ...extraHeaders };
       if (cookieJar.size) requestHeaders.Cookie = [...cookieJar.entries()].map(([name, value]) => name + '=' + value).join('; ');
