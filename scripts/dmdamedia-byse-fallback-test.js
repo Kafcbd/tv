@@ -97,13 +97,12 @@ async function run() {
     assert.equal(attestBody.public_key.crv, 'P-256');
     assert.equal(attestBody.public_key.kty, 'EC');
     assert.equal(typeof attestBody.signature, 'string');
-    assert.equal(attestBody.attributes.entropy, 'high');
-    assert.equal(attestBody.storage.cookie, attestBody.viewer_id);
-    assert.equal(attestBody.storage.local_storage, attestBody.viewer_id);
-    assert.equal(attestBody.storage.indexed_db, attestBody.viewer_id + ':' + attestBody.device_id);
-    assert.match(attestCall.headers.Cookie, /byse_viewer_id=/);
-    assert.match(attestCall.headers.Cookie, /byse_device_id=/);
+    assert.equal(attestBody.attributes.entropy, 'low');
+    assert.deepEqual(attestBody.storage, {});
+    assert.equal(attestBody.viewer_id, '');
+    assert.equal(attestBody.device_id, '');
     assert.match(attestCall.headers.Cookie, /byse_session=session-123/);
+    assert.doesNotMatch(attestCall.headers.Cookie, /byse_viewer_id=/);
     const publicKey = await webcrypto.subtle.importKey(
       'jwk', attestBody.public_key, { name: 'ECDSA', namedCurve: 'P-256' }, true, ['verify']
     );
