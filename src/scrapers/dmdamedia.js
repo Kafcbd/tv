@@ -669,8 +669,7 @@ async function scrapeDMDAMedia(meta) {
                       height,
                       source: 'dmdamedia',
                       sourcePage: { ...sourceContext.sourcePage },
-                      embed: { provider: 'byse', title: byseData.videoTitle || '', url: iframeSrc },
-                      behaviorHints: { bingeGroup: 'hu-dmdamedia-byse' }
+                      embed: { provider: 'byse', title: byseData.videoTitle || '', url: iframeSrc }
                     });
                   }
                   diag('byse_resolved', { requestedTitle: hu, foundTitle: byseData.videoTitle, sourceCount: byseData.sources.length });
