@@ -47,7 +47,7 @@ async function createByseFingerprint(origin, request, diagnostic = () => {}, use
   }
 
   if (state.cachedFingerprint && state.cachedExpiry > Date.now() + 30000) {
-    diagnostic('byse_attestation_cache_hit', { viewerId: state.cachedFingerprint.viewer_id });
+    diagnostic('byse_attestation_cache_hit', { viewerId: state.cachedFingerprint.viewerId });
     return state.cachedFingerprint;
   }
 
@@ -99,16 +99,16 @@ async function createByseFingerprint(origin, request, diagnostic = () => {}, use
     confidence: data.confidence ?? null,
     expiresAt: data.expires_at ?? null
   };
-  const expiryValue = result.expires_at;
+  const expiryValue = result.expiresAt;
   const expiryMs = typeof expiryValue === 'number'
     ? (expiryValue < 1e12 ? expiryValue * 1000 : expiryValue)
     : Date.parse(expiryValue || '');
   state.cachedFingerprint = result;
   state.cachedExpiry = Number.isFinite(expiryMs) ? expiryMs : 0;
   diagnostic('byse_attestation_complete', {
-    viewerId: result.viewer_id,
+    viewerId: result.viewerId,
     confidence: result.confidence,
-    expiresAt: result.expires_at
+    expiresAt: result.expiresAt
   });
   return result;
 }
