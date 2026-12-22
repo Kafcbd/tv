@@ -86,6 +86,8 @@ function isSupportedDMDAMediaHosterUrl(embedUrl) {
 function formatDMDAMediaHosterStream(embedUrl, cleanTitle) {
   if (!embedUrl) return null;
   const locLower = embedUrl.toLowerCase();
+  // Byse embeds are never valid native stream URLs; only extractByseStreams may emit media URLs.
+  if (locLower.includes('byse')) return null;
 
   let hosterName = 'Hoster';
   let height = 720;
