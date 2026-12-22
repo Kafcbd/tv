@@ -8,6 +8,7 @@ on:
       - merge/optimized-magyar-addon
       - fix/sorozatcc-vk-dash-sep
       - fix/sorozatcc-vk-hungarian-audio-working-base
+      - fix/dmdamedia-byse-external-fallback
   pull_request:
     branches:
       - main
