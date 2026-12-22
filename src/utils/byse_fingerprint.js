@@ -9,41 +9,45 @@ function base64url(value) {
 }
 
 function makeClientFingerprint(userAgent) {
-  const ua = String(userAgent || 'Mozilla/5.0');
-  const isAndroid = /Android/i.test(ua);
-  const isWindows = /Windows/i.test(ua);
-  const marker = ua.match(/Chrome\/|Chromium\//i);
-  const version = marker ? ua.slice(marker.index + marker[0].length).split(/[ ;]/, 1)[0] : '';
+  const ua = String(userAgent || 'Mozilla/5.0 (Linux; Android 15; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36');
+  const versionMatch = ua.match(/Chrome\/([0-9.]+)/i);
+  const version = versionMatch?.[1] || '131.0.0.0';
+  const platformVersion = (ua.match(/Android ([0-9.]+)/i) || [])[1] || '15';
+  const architecture = /Android/i.test(ua) ? 'arm' : 'x86';
+  const bitness = '64';
+  const seed = [ua, platformVersion, architecture, bitness].join('|');
+  const hash = label => crypto.createHash('sha256').update(label + '|' + seed).digest('hex');
   return {
     user_agent: ua,
-    architecture: undefined,
-    bitness: undefined,
-    platform: isAndroid ? 'Android' : isWindows ? 'Windows' : undefined,
-    platform_version: isAndroid ? ((ua.match(/Android ([0-9.]+)/i) || [])[1] || undefined) : isWindows ? '10.0.0' : undefined,
-    model: undefined,
+    architecture,
+    bitness,
+    platform: 'Android',
+    platform_version: platformVersion,
+    model: '',
     ua_full_version: version,
-    brand_full_versions: version ? [
-      { brand: 'Google Chrome', version },
-      { brand: 'Chromium', version }
-    ] : [],
-    pixel_ratio: 1,
-    screen_width: isAndroid ? 1080 : 1920,
-    screen_height: isAndroid ? 2340 : 1080,
+    brand_full_versions: [
+      { brand: 'Not_A Brand', version: '24.0.0.0' },
+      { brand: 'Chromium', version },
+      { brand: 'Google Chrome', version }
+    ],
+    pixel_ratio: 3,
+    screen_width: 360,
+    screen_height: 780,
     color_depth: 24,
     languages: ['hu-HU', 'hu', 'en-US', 'en'],
     timezone: 'Europe/Budapest',
-    hardware_concurrency: 4,
-    device_memory: 4,
-    touch_points: isAndroid ? 5 : 0,
-    webgl_vendor: undefined,
-    webgl_renderer: undefined,
-    webgl_params_hash: undefined,
-    canvas_hash: undefined,
-    audio_hash: undefined,
-    fonts_hash: undefined,
-    codecs_hash: undefined,
-    media_devices: [],
-    pointer_type: isAndroid ? 'touch' : 'mouse',
+    hardware_concurrency: 8,
+    device_memory: 8,
+    touch_points: 10,
+    webgl_vendor: 'Google Inc.',
+    webgl_renderer: 'ANGLE (Google, Vulkan 1.3.0)',
+    webgl_params_hash: hash('webgl-params'),
+    canvas_hash: hash('canvas'),
+    audio_hash: hash('audio'),
+    fonts_hash: hash('fonts'),
+    codecs_hash: hash('codecs'),
+    media_devices: ['audioinput', 'audiooutput', 'videoinput'],
+    pointer_type: 'touch',
     extra: { vendor: 'Google Inc.', appVersion: ua.startsWith('Mozilla/') ? ua.slice(8) : ua }
   };
 }
