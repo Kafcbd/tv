@@ -41,9 +41,14 @@ async function main() {
     });
     const js = await jsResponse.text();
     console.log('\n===== SCRIPT ' + scriptUrl + ' status=' + jsResponse.status + ' bytes=' + js.length + ' =====');
-    for (const marker of ['/captcha/verify', '/captcha', '/playback']) {
-      const index = js.indexOf(marker);
-      if (index >= 0) console.log('\n--- ' + marker + ' @ ' + index + ' ---\n' + js.slice(Math.max(0, index - 1400), index + 2200));
+    for (const marker of ['captcha/verify', 'captcha', 'pow_token', 'playback', 'fingerprint', 'api/videos']) {
+      let index = js.indexOf(marker);
+      let shown = 0;
+      while (index >= 0 && shown < 5) {
+        console.log('\n--- ' + marker + ' @ ' + index + ' ---\n' + js.slice(Math.max(0, index - 1800), index + 2600));
+        index = js.indexOf(marker, index + marker.length);
+        shown += 1;
+      }
     }
   }
 }
