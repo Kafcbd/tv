@@ -15,6 +15,7 @@ const {
 const { extractIndavideoStreams } = require('./indavideo');
 const { netmoziFetchWithRedirects } = require('./netmozi');
 const { webcrypto } = require('node:crypto');
+const { createByseFingerprint } = require('../utils/byse_fingerprint');
 const { resolveAnyEmbed } = require('../utils/hosters');
 const { createSourcePageContext } = require('../matching/source-page');
 
@@ -321,14 +322,26 @@ async function extractByseStreams(embedUrl, diagnostics = null, parentPageUrl = 
       ...(parentPageUrl ? { 'X-Embed-Referer': parentPageUrl, 'X-Embed-Parent': parentPageUrl } : {})
     };
     const base = origin + '/api/videos/' + encodeURIComponent(videoCode) + '/embed/';
+    const cookieJar = new Map();
     const request = async (label, url, method = 'GET', body = undefined, extraHeaders = {}) => {
+      const requestHeaders = { ...headers, ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}), ...extraHeaders };
+      if (cookieJar.size) requestHeaders.Cookie = [...cookieJar.entries()].map(([name, value]) => name + '=' + value).join('; ');
       const response = await fetch(url, {
         method,
-        headers: { ...headers, ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}), ...extraHeaders },
+        headers: requestHeaders,
         ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
         redirect: 'follow',
+        credentials: 'include',
         signal: AbortSignal.timeout(9000)
       });
+      const setCookies = typeof response.headers?.getSetCookie === 'function'
+        ? response.headers.getSetCookie()
+        : [response.headers?.get?.('set-cookie')].filter(Boolean);
+      for (const cookie of setCookies) {
+        const pair = String(cookie).split(';', 1)[0];
+        const separator = pair.indexOf('=');
+        if (separator > 0) cookieJar.set(pair.slice(0, separator).trim(), pair.slice(separator + 1).trim());
+      }
       const result = await parseResponse(response);
       diag('byse_http_response', { step: label, status: result.status, ok: result.ok,
         responseBody: result.ok ? undefined : result.body });
@@ -346,10 +359,19 @@ async function extractByseStreams(embedUrl, diagnostics = null, parentPageUrl = 
     const videoTitle = details.title || 'Byse video';
     const duration = Number(details.duration_seconds || details.duration) || 0;
     let captchaToken = null;
+    let fingerprint = null;
+
+    try {
+      fingerprint = await createByseFingerprint(origin, request, diag);
+      diag('byse_fingerprint_attested', { videoCode, viewerId: fingerprint.viewer_id, confidence: fingerprint.confidence });
+    } catch (error) {
+      diag('byse_fingerprint_failed', { videoCode, error: error?.message || String(error) });
+      return blocked('fingerprint_attestation_failed', { videoCode, reasonDetail: error?.message || String(error) });
+    }
 
     if (settings.captcha_required === true) {
       diag('byse_pow_start', { videoCode, difficulty: settings.pow_difficulty || null });
-      const captchaResult = await request('captcha', base + 'captcha', 'POST', {});
+      const captchaResult = await request('captcha', base + 'captcha', 'POST', { fingerprint });
       if (!captchaResult.ok || !captchaResult.json) {
         diag('byse_captcha_rejected', { videoCode, status: captchaResult.status, responseBody: captchaResult.body });
         return blocked('captcha_request_rejected', { videoCode, httpStatus: captchaResult.status, responseBody: captchaResult.body });
@@ -382,8 +404,13 @@ async function extractByseStreams(embedUrl, diagnostics = null, parentPageUrl = 
       diag('byse_verify_ok', { videoCode });
     }
 
-    const playbackResult = await request('playback', base + 'playback', 'POST', {},
-      captchaToken ? { 'X-Captcha-Token': captchaToken } : {});
+    const playbackHeaders = {
+      'X-Viewer-Id': fingerprint.viewer_id,
+      'X-Device-Id': fingerprint.device_id,
+      'X-Access-Token': fingerprint.token,
+      ...(captchaToken ? { 'X-Captcha-Token': captchaToken } : {})
+    };
+    const playbackResult = await request('playback', base + 'playback', 'POST', {}, playbackHeaders);
     if (!playbackResult.ok || !playbackResult.json) {
       diag('byse_playback_rejected', { videoCode, status: playbackResult.status, responseBody: playbackResult.body });
       return blocked('playback_rejected', { videoCode, httpStatus: playbackResult.status, responseBody: playbackResult.body });
