@@ -93,11 +93,11 @@ async function createByseFingerprint(origin, request, diagnostic = () => {}, use
   state.viewerId = data.viewer_id || state.viewerId || '';
   state.deviceId = data.device_id || state.deviceId || '';
   const result = {
+    viewerId: state.viewerId,
+    deviceId: state.deviceId,
     token,
-    viewer_id: state.viewerId,
-    device_id: state.deviceId,
     confidence: data.confidence ?? null,
-    expires_at: data.expires_at ?? null
+    expiresAt: data.expires_at ?? null
   };
   const expiryValue = result.expires_at;
   const expiryMs = typeof expiryValue === 'number'
