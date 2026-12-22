@@ -403,8 +403,12 @@ async function extractByseStreams(embedUrl, diagnostics = null, parentPageUrl = 
     }).map(track => ({ ...track, language: 'hu', label: track.label || track.name || 'Magyar' }));
     const sources = rawSources.filter(source => typeof source?.url === 'string' && /^https?:\/\//i.test(source.url))
       .map(source => {
-        const proxyHeaders = { ...headers,
-          ...(source.headers && typeof source.headers === 'object' ? source.headers : {}) };
+        const providerHeaders = source.headers && typeof source.headers === 'object'
+          ? Object.fromEntries(Object.entries(source.headers).filter(([name, value]) =>
+              /^(referer|origin|user-agent)$/i.test(name) && typeof value === 'string' && value.length <= 2048
+            ))
+          : {};
+        const proxyHeaders = { ...headers, ...providerHeaders };
         const mime = String(source.mime_type || source.type || '').toLowerCase(), url = source.url;
         const type = /mpegurl|m3u8/i.test(mime + ' ' + url) ? 'm3u8' :
           /dash|mpd/i.test(mime + ' ' + url) ? 'mpd' : /mp4/i.test(mime + ' ' + url) ? 'mp4' : (mime || 'm3u8');
