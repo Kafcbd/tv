@@ -8,6 +8,7 @@ on:
       - merge/optimized-magyar-addon
       - fix/sorozatcc-vk-dash-sep
       - fix/sorozatcc-vk-hungarian-audio-working-base
+      - fix/dmdamedia-byse-external-fallback
   pull_request:
     branches:
       - main
@@ -26,6 +27,9 @@ jobs:
           node-version: 20
       - name: Install dependencies
         run: npm install
+      - name: Run DMDAMedia Byse S03E04 live diagnostic
+        run: node scripts/dmdamedia-byse-live-test.js
+        continue-on-error: true
       - name: Syntax-check VK diagnostic script
         run: node --check scripts/test_sorozatcc_vk_season3.js
       - name: Run targeted Sorozat.cc VK season 3 live diagnostic

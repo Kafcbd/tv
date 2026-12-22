@@ -15,6 +15,7 @@ const {
 const { extractIndavideoStreams } = require('./indavideo');
 const { netmoziFetchWithRedirects } = require('./netmozi');
 const { webcrypto } = require('node:crypto');
+const { createByseFingerprint } = require('../utils/byse_fingerprint');
 const { resolveAnyEmbed } = require('../utils/hosters');
 const { createSourcePageContext } = require('../matching/source-page');
 
@@ -86,6 +87,8 @@ function isSupportedDMDAMediaHosterUrl(embedUrl) {
 function formatDMDAMediaHosterStream(embedUrl, cleanTitle) {
   if (!embedUrl) return null;
   const locLower = embedUrl.toLowerCase();
+  // Byse embeds are never valid native stream URLs; only extractByseStreams may emit media URLs.
+  if (locLower.includes('byse')) return null;
 
   let hosterName = 'Hoster';
   let height = 720;
@@ -263,100 +266,210 @@ function isByseHosterUrl(embedUrl) {
   }
 }
 
-async function extractByseStreams(embedUrl, diagnostics = null) {
-  const diag = (event, details = {}) => { if (Array.isArray(diagnostics)) diagnostics.push({ event, ...details }); };
+function selectByseKeyParts(version, keyParts) {
+  const v = parseInt(version, 10);
+  if (Number.isInteger(v) && v >= 1 && v <= 20) {
+    const i1 = v, i2 = 31 - v, selected = [];
+    if (i1 >= 1 && i1 <= keyParts.length) selected.push(keyParts[i1 - 1]);
+    if (i2 >= 1 && i2 <= keyParts.length) selected.push(keyParts[i2 - 1]);
+    if (selected.length) return selected;
+  }
+  return keyParts.filter(p => typeof p === 'string' && p.length > 0);
+}
+
+function decryptBysePlayback(playback) {
+  if (!playback?.key_parts || !playback.iv || !playback.payload) return null;
   try {
-    const raw = String(embedUrl || '').trim();
-    const parsed = new URL(raw.startsWith('//') ? `https:${raw}` : raw);
-    const idMatch = parsed.pathname.match(/^\/e\/([a-z0-9_-]+)/i);
+    const parts = selectByseKeyParts(playback.version, playback.key_parts);
+    const decode = value => Buffer.from(String(value).replace(/-/g, '+').replace(/_/g, '/'), 'base64');
+    const key = Buffer.concat(parts.map(decode));
+    const iv = decode(playback.iv), payload = decode(playback.payload);
+    if (key.length !== 32 || iv.length !== 12 || payload.length < 17) return null;
+    const tag = payload.subarray(payload.length - 16), data = payload.subarray(0, payload.length - 16);
+    const decipher = require('node:crypto').createDecipheriv('aes-256-gcm', key, iv);
+    decipher.setAuthTag(tag);
+    return JSON.parse(Buffer.concat([decipher.update(data), decipher.final()]).toString('utf8'));
+  } catch { return null; }
+}
+
+async function extractByseStreams(embedUrl, diagnostics = null, parentPageUrl = null) {
+  const diag = (event, details = {}) => {
+    if (Array.isArray(diagnostics)) diagnostics.push({ event, ...details });
+  };
+  const blocked = (reason, details = {}) => ({ nativePlaybackBlocked: true, reason, ...details });
+  const parseResponse = async response => {
+    const body = await response.text();
+    let json = null;
+    try { json = body ? JSON.parse(body) : null; } catch {}
+    return { ok: response.ok, status: response.status, body, json };
+  };
+
+  try {
+    const raw = String(embedUrl || '').trim().replace(/&amp;/gi, '&');
+    const parsed = new URL(raw.startsWith('//') ? 'https:' + raw : raw);
+    const idMatch = parsed.pathname.match(/^\/(?:e|embed)\/([a-z0-9_-]+)/i);
     if (!/^byse[a-z0-9]*\.(?:com|to)$/i.test(parsed.hostname) || !idMatch) {
       diag('byse_invalid_embed_url', { url: raw });
-      return null;
+      return blocked('invalid_embed_url');
     }
-    const videoCode = idMatch[1];
-    const apiUrl = `${parsed.origin}/api/videos/${encodeURIComponent(videoCode)}/`;
-    diag('byse_api_request', { url: apiUrl });
-    const response = await fetch(apiUrl, {
-      headers: {
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0.0.0 Safari/537.36',
-        'Referer': raw,
-        'Accept': 'application/json, text/plain, */*'
-      },
-      redirect: 'follow',
-      signal: AbortSignal.timeout(8000)
-    });
-    if (!response.ok) {
-      diag('byse_api_http_error', { status: response.status, videoCode });
-      return null;
-    }
-    const video = await response.json();
-    const playback = video?.playback;
-    diag('byse_video_metadata', {
-      videoCode,
-      videoTitle: video?.title || null,
-      duration: Number(video?.duration_seconds) || 0,
-      playbackAvailable: Boolean(playback)
-    });
-    if (!playback || !Array.isArray(playback.key_parts) || !playback.payload || !playback.iv) {
-      diag('byse_playback_missing', { videoCode, reason: 'Missing encrypted playback configuration.' });
-      return null;
-    }
-    if (playback.expires_at && Date.parse(playback.expires_at) <= Date.now()) {
-      diag('byse_playback_expired', { videoCode, expiresAt: playback.expires_at });
-      return null;
-    }
-
-    const keyParts = playback.key_parts;
-    const version = Number(playback.version);
-    let selectedParts = keyParts;
-    if (Number.isInteger(version) && version >= 1 && version <= 20) {
-      const firstIndex = version;
-      const secondIndex = 31 - version;
-      if (firstIndex >= 1 && secondIndex >= 1 && firstIndex <= keyParts.length && secondIndex <= keyParts.length) {
-        selectedParts = [keyParts[firstIndex - 1], keyParts[secondIndex - 1]];
+    const videoCode = idMatch[1], origin = parsed.origin;
+    let parentOrigin = '';
+    try { parentOrigin = parentPageUrl ? new URL(parentPageUrl).origin : ''; } catch {}
+    const headers = {
+      'User-Agent': 'Mozilla/5.0 (Linux; Android 15; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36',
+      'Referer': raw, 'Accept': 'application/json', 'Origin': origin,
+      ...(parentOrigin ? { 'X-Embed-Origin': parentOrigin } : {}),
+      ...(parentPageUrl ? { 'X-Embed-Referer': parentPageUrl, 'X-Embed-Parent': parentPageUrl } : {})
+    };
+    const base = origin + '/api/videos/' + encodeURIComponent(videoCode) + '/embed/';
+    const cookieJars = globalThis.__byseCookieJars || (globalThis.__byseCookieJars = new Map());
+    const cookieJar = cookieJars.get(origin) || new Map();
+    cookieJars.set(origin, cookieJar);
+    const request = async (label, url, method = 'GET', body = undefined, extraHeaders = {}) => {
+      const requestHeaders = { ...headers, ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}), ...extraHeaders };
+      const requestCookies = new Map(cookieJar);
+      for (const pair of String(requestHeaders.Cookie || '').split(';')) {
+        const separator = pair.indexOf('=');
+        if (separator > 0) requestCookies.set(pair.slice(0, separator).trim(), pair.slice(separator + 1).trim());
       }
+      if (requestCookies.size) requestHeaders.Cookie = [...requestCookies.entries()].map(([name, value]) => name + '=' + value).join('; ');
+      const response = await fetch(url, {
+        method,
+        headers: requestHeaders,
+        ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+        redirect: 'follow',
+        credentials: 'include',
+        signal: AbortSignal.timeout(9000)
+      });
+      const setCookies = typeof response.headers?.getSetCookie === 'function'
+        ? response.headers.getSetCookie()
+        : [response.headers?.get?.('set-cookie')].filter(Boolean);
+      for (const cookie of setCookies) {
+        const pair = String(cookie).split(';', 1)[0];
+        const separator = pair.indexOf('=');
+        if (separator > 0) cookieJar.set(pair.slice(0, separator).trim(), pair.slice(separator + 1).trim());
+      }
+      const result = await parseResponse(response);
+      diag('byse_http_response', { step: label, status: result.status, ok: result.ok,
+        responseBody: result.ok ? undefined : result.body });
+      return result;
+    };
+
+    diag('byse_details_start', { videoCode });
+    const detailsResult = await request('details', base + 'details');
+    const settingsResult = await request('settings', base + 'settings');
+    if (!detailsResult.ok || !detailsResult.json || !settingsResult.ok || !settingsResult.json) {
+      diag('byse_metadata_failed', { videoCode, detailsStatus: detailsResult.status, settingsStatus: settingsResult.status });
+      return blocked('metadata_unavailable', { videoCode });
     }
-    const decodeBase64Url = value => Buffer.from(String(value).replace(/-/g, '+').replace(/_/g, '/'), 'base64');
-    const keyBytes = Buffer.concat(selectedParts.filter(x => typeof x === 'string' && x.length > 0).map(decodeBase64Url));
-    const iv = decodeBase64Url(playback.iv);
-    const encryptedPayload = decodeBase64Url(playback.payload);
-    if (keyBytes.length !== 32 || iv.length !== 12 || encryptedPayload.length < 17) {
-      diag('byse_playback_invalid_crypto', { videoCode, keyLength: keyBytes.length, ivLength: iv.length, payloadLength: encryptedPayload.length });
-      return null;
+    const details = detailsResult.json, settings = settingsResult.json;
+    const videoTitle = details.title || 'Byse video';
+    const duration = Number(details.duration_seconds || details.duration) || 0;
+    let captchaToken = null;
+    let fingerprint = null;
+
+    try {
+      fingerprint = await createByseFingerprint(origin, request, diag, headers['User-Agent']);
+      diag('byse_fingerprint_attested', { videoCode, viewerId: fingerprint.viewerId, confidence: fingerprint.confidence });
+    } catch (error) {
+      diag('byse_fingerprint_failed', { videoCode, error: error?.message || String(error) });
+      return blocked('fingerprint_attestation_failed', { videoCode, reasonDetail: error?.message || String(error) });
     }
 
-    const cryptoApi = globalThis.crypto?.subtle ? globalThis.crypto : webcrypto;
-    const key = await cryptoApi.subtle.importKey('raw', keyBytes, { name: 'AES-GCM' }, false, ['decrypt']);
-    const plaintext = await cryptoApi.subtle.decrypt({ name: 'AES-GCM', iv }, key, encryptedPayload);
-    const decoded = JSON.parse(Buffer.from(plaintext).toString('utf8'));
-    const rawSources = Array.isArray(decoded?.sources) ? decoded.sources : [];
-    const sources = rawSources
-      .filter(source => typeof source?.url === 'string' && /^https?:\/\//i.test(source.url))
-      .map(source => ({
-        name: source.quality || 'Byse HLS',
-        height: Number(source.height) || 720,
-        url: source.url,
-        mimeType: source.mime_type || '',
-        headers: source.headers && typeof source.headers === 'object'
-          ? Object.fromEntries(Object.entries(source.headers).filter(([key, value]) =>
-              /^(referer|origin|user-agent)$/i.test(key) &&
-              typeof value === 'string' && value.length <= 2048
+    if (settings.captcha_required === true) {
+      diag('byse_pow_start', { videoCode, difficulty: settings.pow_difficulty || null });
+      let captchaResult = await request('captcha', base + 'captcha', 'POST', {});
+      if (!captchaResult.ok && captchaResult.status === 400) {
+        diag('byse_captcha_retry_with_fingerprint', { videoCode, responseBody: captchaResult.body });
+        captchaResult = await request('captcha_with_fingerprint', base + 'captcha', 'POST', { fingerprint });
+      }
+      if (!captchaResult.ok || !captchaResult.json) {
+        diag('byse_captcha_rejected', { videoCode, status: captchaResult.status, responseBody: captchaResult.body });
+        return blocked('captcha_request_rejected', { videoCode, httpStatus: captchaResult.status, responseBody: captchaResult.body });
+      }
+      const challenge = captchaResult.json;
+      if (!challenge.pow_nonce || !Number.isFinite(Number(challenge.pow_difficulty)) || !challenge.pow_token) {
+        diag('byse_captcha_challenge_invalid', { videoCode, challengeFields: Object.keys(challenge) });
+        return blocked('captcha_challenge_invalid', { videoCode });
+      }
+      const { solvePow } = require('../utils/byse_pow');
+      const solution = await solvePow(String(challenge.pow_nonce), Number(challenge.pow_difficulty), 25000);
+      if (solution === null) {
+        diag('byse_pow_timeout', { videoCode, difficulty: challenge.pow_difficulty });
+        return blocked('pow_timeout', { videoCode });
+      }
+      diag('byse_pow_solved', { videoCode, difficulty: challenge.pow_difficulty });
+      const verifyResult = await request('captcha_verify', base + 'captcha/verify', 'POST', {
+        pow_token: challenge.pow_token, solution
+      });
+      if (!verifyResult.ok || !verifyResult.json) {
+        diag('byse_verify_rejected', { videoCode, status: verifyResult.status, responseBody: verifyResult.body });
+        return blocked('captcha_verify_rejected', { videoCode, httpStatus: verifyResult.status, responseBody: verifyResult.body });
+      }
+      captchaToken = verifyResult.json.token || verifyResult.json.captcha_token ||
+        verifyResult.json.data?.token || verifyResult.json.data?.captcha_token || null;
+      if (!captchaToken) {
+        diag('byse_verify_token_missing', { videoCode, responseFields: Object.keys(verifyResult.json) });
+        return blocked('captcha_verify_token_missing', { videoCode });
+      }
+      diag('byse_verify_ok', { videoCode });
+    }
+
+    const playbackFingerprint = {
+      token: fingerprint.token,
+      viewer_id: fingerprint.viewerId,
+      device_id: fingerprint.deviceId,
+      confidence: fingerprint.confidence
+    };
+    const playbackResult = await request('playback', base + 'playback', 'POST', { fingerprint: playbackFingerprint },
+      captchaToken ? { 'X-Captcha-Token': captchaToken } : {});
+    if (!playbackResult.ok || !playbackResult.json) {
+      diag('byse_playback_rejected', { videoCode, status: playbackResult.status, responseBody: playbackResult.body });
+      return blocked('playback_rejected', { videoCode, httpStatus: playbackResult.status, responseBody: playbackResult.body });
+    }
+    diag('byse_playback_ok', { videoCode });
+    const decoded = decryptBysePlayback(playbackResult.json.playback || playbackResult.json);
+    if (!decoded) {
+      diag('byse_decrypt_failed', { videoCode });
+      return blocked('playback_decryption_failed', { videoCode });
+    }
+    diag('byse_decrypt_ok', { videoCode });
+
+    const rawSources = Array.isArray(decoded.sources) ? decoded.sources : [];
+    const tracks = Array.isArray(decoded.tracks) ? decoded.tracks : [];
+    const huTracks = tracks.filter(track => {
+      const language = String(track.language || track.lang || track.srclang || '').toLowerCase();
+      return /^(?:hu|hun|mag|magyar)(?:[-_].*)?$/.test(language) ||
+        /magyar|hungarian/i.test(String(track.label || track.name || ''));
+    }).map(track => ({ ...track, language: 'hu', label: track.label || track.name || 'Magyar' }));
+    const sources = rawSources.filter(source => typeof source?.url === 'string' && /^https?:\/\//i.test(source.url))
+      .map(source => {
+        const providerHeaders = source.headers && typeof source.headers === 'object'
+          ? Object.fromEntries(Object.entries(source.headers).filter(([name, value]) =>
+              /^(referer|origin|user-agent)$/i.test(name) && typeof value === 'string' && value.length <= 2048
             ))
-          : {},
-        videoTitle: video.title || 'Byse video',
-        duration: Number(video.duration_seconds) || 0
-      }));
-    diag('byse_sources_found', {
-      videoCode,
-      videoTitle: video.title || null,
-      duration: Number(video.duration_seconds) || 0,
-      sourceCount: sources.length,
-      qualities: sources.map(source => source.height)
-    });
-    return { videoTitle: video.title || 'Byse video', duration: Number(video.duration_seconds) || 0, sources, videoCode, embedUrl: raw };
+          : {};
+        // The embed URL is the authoritative Referer; provider playback metadata may only supplement it.
+        const proxyHeaders = { ...providerHeaders, ...headers };
+        const mime = String(source.mime_type || source.type || '').toLowerCase(), url = source.url;
+        const type = /mpegurl|m3u8/i.test(mime + ' ' + url) ? 'm3u8' :
+          /dash|mpd/i.test(mime + ' ' + url) ? 'mpd' : /mp4/i.test(mime + ' ' + url) ? 'mp4' : (mime || 'm3u8');
+        return {
+          name: '[HU] DMDAMedia (Byse) ' + (source.quality || source.height || 'Auto'),
+          title: videoTitle, url, type,
+          quality: source.quality || (Number(source.height) ? Number(source.height) + 'p' : 'Auto'),
+          height: Number(source.height) || 0, source: 'dmdamedia', audioTracks: huTracks,
+          behaviorHints: { bingeGroup: 'hu-dmdamedia-byse', proxyHeaders },
+          headers: proxyHeaders, videoTitle, duration
+        };
+      });
+    diag('byse_sources_found', { videoCode, sourceCount: sources.length,
+      qualities: sources.map(source => source.quality), hungarianTrackCount: huTracks.length });
+    if (!sources.length) return blocked('no_media_sources', { videoCode });
+    return { videoTitle, duration, sources, tracks: huTracks, videoCode };
   } catch (error) {
     diag('byse_resolver_error', { error: error?.message || String(error) });
-    return null;
+    return blocked('resolver_error', { error: error?.message || String(error) });
   }
 }
 
@@ -424,6 +537,10 @@ async function scrapeDMDAMedia(meta) {
           }
         }
 
+        // A movie slug must not win a series search merely because its title is similar.
+        if (isSeries && (item.url.endsWith('_film') || item.url.includes('_film/'))) continue;
+        if (!isSeries && (item.url.endsWith('_sorozat') || item.url.includes('_sorozat/'))) continue;
+
         let score = 0;
         const cleanCand = item.title
           .replace(/^(?:Film|Sorozat)\s+(?:[0-9.]+\s+)?/i, '')
@@ -446,7 +563,7 @@ async function scrapeDMDAMedia(meta) {
         }
       }
 
-      if (scored.length === 0) { diag('no_slug_candidate', { query: q, slug, isSeries }); console.warn('[DMDAMedia] no slug candidate', { q, slug, isSeries }); continue; }
+      if (scored.length === 0) { diag('no_slug_candidate', { query: q, isSeries, candidatePaths: links.slice(0, 8).map(link => link.url) }); console.warn('[DMDAMedia] no slug candidate', { q, isSeries }); continue; }
       console.warn('[DMDAMedia] candidates', scored.map(x => x.url));
       scored.sort((a, b) => b.score - a.score);
       const candidates = scored.slice(0, 3);
@@ -570,8 +687,9 @@ async function scrapeDMDAMedia(meta) {
                 });
               }
             } else if (/videa\.hu|videakid\.hu|indavideo\.hu|ok\.ru|rpm(?:share|stream|vid)/i.test(iframeSrc) || isSupportedDMDAMediaHosterUrl(iframeSrc)) {
+              let byseData = null;
               if (isByseHosterUrl(iframeSrc)) {
-                const byseData = await extractByseStreams(iframeSrc, diagnostics);
+                byseData = await extractByseStreams(iframeSrc, diagnostics, targetUrl);
                 if (byseData?.sources?.length) {
                   if (!isValidRuntime(byseData.duration, meta)) {
                     diag('byse_stream_discarded', { requestedTitle: hu, foundTitle: byseData.videoTitle, reason: 'runtime_mismatch', duration: byseData.duration, runtimeMinutes: meta.runtimeMinutes });
@@ -584,34 +702,37 @@ async function scrapeDMDAMedia(meta) {
                     streams.push({
                       name: `[HU] DMDAMedia (Byse HLS) ${qualLabel}`,
                       title: `${cleanItemTitle}\n🇭🇺 DMDAMedia (Byse HLS) • ${qualLabel} • Szinkron`,
-                      // Keep the signed CDN URL behind our server-side HLS proxy.
-                      // This avoids Android DNS/CDN quirks and applies the browser headers
-                      // required by Byse to both playlists and media segments.
-                      url: meta.hostUrl
-                        ? (() => {
-                            const proxyParams = new URLSearchParams({
-                              code: byseData.videoCode,
-                              quality: String(height),
-                              base: source.url,
-                              url: source.url,
-                              ref: byseData.embedUrl,
-                              headers: Buffer.from(JSON.stringify(source.headers || {})).toString('base64url')
-                            });
-                            return String(meta.hostUrl).replace(/\/+$/, '') + '/proxy/byse?' + proxyParams.toString();
-                          })()
-                        : source.url,
+                      // Use the decrypted media URL directly in Nuvio's native player.
+                      url: source.url,
+                      type: source.type,
+                      audioTracks: source.audioTracks,
+                      behaviorHints: {
+                        ...(source.behaviorHints || {}),
+                        bingeGroup: 'hu-dmdamedia-byse',
+                        proxyHeaders: source.behaviorHints?.proxyHeaders || source.headers || {}
+                      },
                       quality: height >= 1080 ? '1080p' : height >= 720 ? '720p' : '480p',
                       height,
                       source: 'dmdamedia',
                       sourcePage: { ...sourceContext.sourcePage },
-                      embed: { provider: 'byse', title: byseData.videoTitle || '', url: iframeSrc },
-                      behaviorHints: { bingeGroup: 'hu-dmdamedia-byse' }
+                      embed: { provider: 'byse', title: byseData.videoTitle || '', url: iframeSrc }
                     });
                   }
                   diag('byse_resolved', { requestedTitle: hu, foundTitle: byseData.videoTitle, sourceCount: byseData.sources.length });
                   continue;
                 }
               }
+              if (isByseHosterUrl(iframeSrc) && (!byseData || byseData.nativePlaybackBlocked)) {
+                diag('byse_native_playback_blocked', {
+                  requestedTitle: hu,
+                  videoCode: byseData?.videoCode || null,
+                  reason: byseData?.reason || 'native_resolution_failed',
+                  httpStatus: byseData?.httpStatus || null,
+                  responseBody: byseData?.responseBody || null
+                });
+                continue;
+              }
+
               const resolvedHosterStreams = await resolveAnyEmbed(iframeSrc, sourceContext);
               if (resolvedHosterStreams.length > 0) {
                 for (const resolved of resolvedHosterStreams) streams.push({ ...resolved, source: 'dmdamedia' });
