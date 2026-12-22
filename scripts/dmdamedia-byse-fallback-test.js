@@ -2,6 +2,7 @@
 
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
+const { webcrypto } = crypto;
 const { extractByseStreams, isByseHosterUrl } = require('../src/scrapers/dmdamedia');
 
 function encryptPlayback(payload, key) {
@@ -43,7 +44,7 @@ async function run() {
     text: async () => JSON.stringify(payload)
   });
   global.fetch = async (url, options = {}) => {
-    calls.push({ url: String(url), method: options.method || 'GET', headers: options.headers || {}, body: options.body });
+    calls.push({ url: String(url), method: options.method || 'GET', headers: options.headers || {}, body: options.body, credentials: options.credentials });
     if (String(url).endsWith('/api/videos/access/challenge')) return response(200, {
       challenge_id: 'challenge-123', nonce: 'nonce-456'
     });
@@ -89,6 +90,15 @@ async function run() {
     assert.equal(attestBody.public_key.kty, 'EC');
     assert.equal(typeof attestBody.signature, 'string');
     assert.equal(attestBody.attributes.entropy, 'medium');
+    const publicKey = await webcrypto.subtle.importKey(
+      'jwk', attestBody.public_key, { name: 'ECDSA', namedCurve: 'P-256' }, true, ['verify']
+    );
+    const signatureBytes = Buffer.from(attestBody.signature, 'base64url');
+    const signatureValid = await webcrypto.subtle.verify(
+      { name: 'ECDSA', hash: 'SHA-256' }, publicKey, signatureBytes, Buffer.from('nonce-456')
+    );
+    assert.equal(signatureValid, true, 'attestation signature must verify against the challenge nonce');
+    assert.ok(calls.every(item => item.credentials === 'include'));
     assert.equal(calls.find(item => item.url.endsWith('/embed/captcha/verify')).headers['Content-Type'], 'application/json');
     assert.equal(calls.find(item => item.url.endsWith('/embed/playback')).headers['X-Captcha-Token'], 'verified-captcha-token');
     assert.ok(diagnostics.some(item => item.event === 'byse_pow_solved'));
