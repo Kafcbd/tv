@@ -18,5 +18,7 @@ jobs:
           node-version: 20
       - name: Install dependencies
         run: npm install
+      - name: Inspect exact Byse fingerprint implementation
+        run: node scripts/inspect-byse-bundle.js
       - name: Run live Byse S03E04 diagnostic
         run: node scripts/dmdamedia-byse-live-test.js
