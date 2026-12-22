@@ -362,7 +362,7 @@ async function extractByseStreams(embedUrl, diagnostics = null, parentPageUrl = 
     let fingerprint = null;
 
     try {
-      fingerprint = await createByseFingerprint(origin, request, diag);
+      fingerprint = await createByseFingerprint(origin, request, diag, headers['User-Agent']);
       diag('byse_fingerprint_attested', { videoCode, viewerId: fingerprint.viewer_id, confidence: fingerprint.confidence });
     } catch (error) {
       diag('byse_fingerprint_failed', { videoCode, error: error?.message || String(error) });
@@ -404,13 +404,8 @@ async function extractByseStreams(embedUrl, diagnostics = null, parentPageUrl = 
       diag('byse_verify_ok', { videoCode });
     }
 
-    const playbackHeaders = {
-      'X-Viewer-Id': fingerprint.viewer_id,
-      'X-Device-Id': fingerprint.device_id,
-      'X-Access-Token': fingerprint.token,
-      ...(captchaToken ? { 'X-Captcha-Token': captchaToken } : {})
-    };
-    const playbackResult = await request('playback', base + 'playback', 'POST', {}, playbackHeaders);
+    const playbackResult = await request('playback', base + 'playback', 'POST', {},
+      captchaToken ? { 'X-Captcha-Token': captchaToken } : {});
     if (!playbackResult.ok || !playbackResult.json) {
       diag('byse_playback_rejected', { videoCode, status: playbackResult.status, responseBody: playbackResult.body });
       return blocked('playback_rejected', { videoCode, httpStatus: playbackResult.status, responseBody: playbackResult.body });
