@@ -41,13 +41,27 @@ async function main() {
     });
     const js = await jsResponse.text();
     console.log('\n===== SCRIPT ' + scriptUrl + ' status=' + jsResponse.status + ' bytes=' + js.length + ' =====');
-    for (const marker of ['captcha/verify', 'captcha', 'pow_token', 'playback', 'fingerprint', 'api/videos']) {
-      let index = js.indexOf(marker);
-      let shown = 0;
-      while (index >= 0 && shown < 5) {
-        console.log('\n--- ' + marker + ' @ ' + index + ' ---\n' + js.slice(Math.max(0, index - 1800), index + 2600));
-        index = js.indexOf(marker, index + marker.length);
-        shown += 1;
+    const chunks = [...js.matchAll(/["'](\\.?\\/[^"']+\\.js)["']/g)].map(match => match[1]);
+    console.log('dynamic_chunks=' + JSON.stringify(chunks.slice(0, 60)));
+    const resources = [{ url: scriptUrl, text: js }];
+    for (const chunk of [...new Set(chunks)].slice(0, 40)) {
+      const chunkUrl = new URL(chunk, scriptUrl).toString();
+      const chunkResponse = await fetch(chunkUrl, {
+        headers: { 'User-Agent': userAgent, Referer: embedUrl },
+        signal: AbortSignal.timeout(20000)
+      });
+      const chunkText = await chunkResponse.text();
+      if (chunkResponse.ok && chunkText.length > 1000) resources.push({ url: chunkUrl, text: chunkText });
+    }
+    for (const resource of resources) {
+      for (const marker of ['captcha/verify', 'captcha', 'pow_token', 'playback', 'fingerprint', 'api/videos', 'embed/playback']) {
+        let index = resource.text.indexOf(marker);
+        let shown = 0;
+        while (index >= 0 && shown < 4) {
+          console.log('\\n--- ' + marker + ' in ' + resource.url + ' @ ' + index + ' ---\\n' + resource.text.slice(Math.max(0, index - 1800), index + 2600));
+          index = resource.text.indexOf(marker, index + marker.length);
+          shown += 1;
+        }
       }
     }
   }
