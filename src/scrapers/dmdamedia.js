@@ -415,7 +415,13 @@ async function extractByseStreams(embedUrl, diagnostics = null, parentPageUrl = 
       diag('byse_verify_ok', { videoCode });
     }
 
-    const playbackResult = await request('playback', base + 'playback', 'POST', { fingerprint },
+    const playbackFingerprint = {
+      token: fingerprint.token,
+      viewer_id: fingerprint.viewerId,
+      device_id: fingerprint.deviceId,
+      confidence: fingerprint.confidence
+    };
+    const playbackResult = await request('playback', base + 'playback', 'POST', { fingerprint: playbackFingerprint },
       captchaToken ? { 'X-Captcha-Token': captchaToken } : {});
     if (!playbackResult.ok || !playbackResult.json) {
       diag('byse_playback_rejected', { videoCode, status: playbackResult.status, responseBody: playbackResult.body });
