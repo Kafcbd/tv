@@ -115,7 +115,7 @@ async function createByseFingerprint(origin, request, diagnostic = () => {}, use
   };
   const attest = await request('access_attest', origin + '/api/videos/access/attest', 'POST', attestBody);
   if (!attest.ok || !attest.json) {
-    throw new Error('Access attestation rejected (HTTP ' + attest.status + ')');
+    throw new Error('Access attestation rejected (HTTP ' + attest.status + '): ' + String(attest.body || '').slice(0, 3000));
   }
   const data = attest.json.data || attest.json;
   const token = data.token || attest.json.token;
