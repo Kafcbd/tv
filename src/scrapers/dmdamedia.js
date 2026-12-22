@@ -400,7 +400,7 @@ async function extractByseStreams(embedUrl, diagnostics = null, parentPageUrl = 
       }
       diag('byse_pow_solved', { videoCode, difficulty: challenge.pow_difficulty });
       const verifyResult = await request('captcha_verify', base + 'captcha/verify', 'POST', {
-        pow_token: challenge.pow_token, solution, fingerprint
+        pow_token: challenge.pow_token, solution
       });
       if (!verifyResult.ok || !verifyResult.json) {
         diag('byse_verify_rejected', { videoCode, status: verifyResult.status, responseBody: verifyResult.body });
@@ -415,8 +415,13 @@ async function extractByseStreams(embedUrl, diagnostics = null, parentPageUrl = 
       diag('byse_verify_ok', { videoCode });
     }
 
-    const playbackResult = await request('playback', base + 'playback', 'POST', { fingerprint },
+    let playbackResult = await request('playback', base + 'playback', 'POST', {},
       captchaToken ? { 'X-Captcha-Token': captchaToken } : {});
+    if (!playbackResult.ok && playbackResult.status === 400) {
+      diag('byse_playback_retry_with_fingerprint', { videoCode, responseBody: playbackResult.body });
+      playbackResult = await request('playback_with_fingerprint', base + 'playback', 'POST', { fingerprint },
+        captchaToken ? { 'X-Captcha-Token': captchaToken } : {});
+    }
     if (!playbackResult.ok || !playbackResult.json) {
       diag('byse_playback_rejected', { videoCode, status: playbackResult.status, responseBody: playbackResult.body });
       return blocked('playback_rejected', { videoCode, httpStatus: playbackResult.status, responseBody: playbackResult.body });
