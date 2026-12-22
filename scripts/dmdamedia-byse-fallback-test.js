@@ -38,16 +38,17 @@ async function run() {
 
   const originalFetch = global.fetch;
   const calls = [];
-  const response = (status, payload) => ({
+  const response = (status, payload, setCookies = []) => ({
     ok: status >= 200 && status < 300,
     status,
+    headers: { getSetCookie: () => setCookies },
     text: async () => JSON.stringify(payload)
   });
   global.fetch = async (url, options = {}) => {
     calls.push({ url: String(url), method: options.method || 'GET', headers: options.headers || {}, body: options.body, credentials: options.credentials });
     if (String(url).endsWith('/api/videos/access/challenge')) return response(200, {
       challenge_id: 'challenge-123', nonce: 'nonce-456'
-    });
+    }, ['byse_session=session-123; Path=/; HttpOnly']);
     if (String(url).endsWith('/api/videos/access/attest')) return response(200, {
       viewer_id: 'viewer-test', device_id: 'device-test', token: 'access-token',
       confidence: 'medium', expires_at: Date.now() + 600000
@@ -90,6 +91,7 @@ async function run() {
     assert.equal(playbackBody.fingerprint.token, 'access-token');
     const attestCall = calls.find(item => item.url.endsWith('/api/videos/access/attest'));
     const attestBody = JSON.parse(attestCall.body);
+    assert.equal(attestCall.headers.Cookie, 'byse_session=session-123');
     assert.equal(attestBody.challenge_id, 'challenge-123');
     assert.equal(attestBody.nonce, 'nonce-456');
     assert.equal(attestBody.public_key.crv, 'P-256');
