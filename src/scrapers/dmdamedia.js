@@ -389,7 +389,7 @@ async function extractByseStreams(embedUrl, diagnostics = null, parentPageUrl = 
       }
       diag('byse_pow_solved', { videoCode, difficulty: challenge.pow_difficulty });
       const verifyResult = await request('captcha_verify', base + 'captcha/verify', 'POST', {
-        pow_token: challenge.pow_token, solution
+        pow_token: challenge.pow_token, solution, fingerprint
       });
       if (!verifyResult.ok || !verifyResult.json) {
         diag('byse_verify_rejected', { videoCode, status: verifyResult.status, responseBody: verifyResult.body });
@@ -404,7 +404,7 @@ async function extractByseStreams(embedUrl, diagnostics = null, parentPageUrl = 
       diag('byse_verify_ok', { videoCode });
     }
 
-    const playbackResult = await request('playback', base + 'playback', 'POST', {},
+    const playbackResult = await request('playback', base + 'playback', 'POST', { fingerprint },
       captchaToken ? { 'X-Captcha-Token': captchaToken } : {});
     if (!playbackResult.ok || !playbackResult.json) {
       diag('byse_playback_rejected', { videoCode, status: playbackResult.status, responseBody: playbackResult.body });
