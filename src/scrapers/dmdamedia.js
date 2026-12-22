@@ -370,7 +370,7 @@ async function extractByseStreams(embedUrl, diagnostics = null, parentPageUrl = 
 
     try {
       fingerprint = await createByseFingerprint(origin, request, diag, headers['User-Agent']);
-      diag('byse_fingerprint_attested', { videoCode, viewerId: fingerprint.viewer_id, confidence: fingerprint.confidence });
+      diag('byse_fingerprint_attested', { videoCode, viewerId: fingerprint.viewerId, confidence: fingerprint.confidence });
     } catch (error) {
       diag('byse_fingerprint_failed', { videoCode, error: error?.message || String(error) });
       return blocked('fingerprint_attestation_failed', { videoCode, reasonDetail: error?.message || String(error) });
