@@ -44,6 +44,13 @@ async function run() {
   });
   global.fetch = async (url, options = {}) => {
     calls.push({ url: String(url), method: options.method || 'GET', headers: options.headers || {}, body: options.body });
+    if (String(url).endsWith('/api/videos/access/challenge')) return response(200, {
+      challenge_id: 'challenge-123', nonce: 'nonce-456'
+    });
+    if (String(url).endsWith('/api/videos/access/attest')) return response(200, {
+      viewer_id: 'viewer-test', device_id: 'device-test', token: 'access-token',
+      confidence: 'medium', expires_at: Date.now() + 600000
+    });
     if (String(url).endsWith('/embed/details')) return response(200, {
       code: 'testcode', title: 'Visszatérők S03E04 - test', duration_seconds: 2400
     });
@@ -69,8 +76,19 @@ async function run() {
     assert.equal(result.sources[0].behaviorHints.proxyHeaders.Referer, 'https://bysefujedu.com/e/testcode');
     assert.equal(result.tracks.length, 1);
     assert.equal(result.tracks[0].language, 'hu');
-    assert.equal(calls.length, 5);
-    assert.equal(calls.find(item => item.url.endsWith('/embed/captcha')).body, '{}');
+    assert.equal(calls.length, 7);
+    const captchaBody = JSON.parse(calls.find(item => item.url.endsWith('/embed/captcha')).body);
+    assert.equal(captchaBody.fingerprint.token, 'access-token');
+    assert.equal(captchaBody.fingerprint.viewer_id, 'viewer-test');
+    assert.equal(calls.some(item => item.url.endsWith('/api/videos/access/challenge')), true);
+    const attestCall = calls.find(item => item.url.endsWith('/api/videos/access/attest'));
+    const attestBody = JSON.parse(attestCall.body);
+    assert.equal(attestBody.challenge_id, 'challenge-123');
+    assert.equal(attestBody.nonce, 'nonce-456');
+    assert.equal(attestBody.public_key.crv, 'P-256');
+    assert.equal(attestBody.public_key.kty, 'EC');
+    assert.equal(typeof attestBody.signature, 'string');
+    assert.equal(attestBody.attributes.entropy, 'medium');
     assert.equal(calls.find(item => item.url.endsWith('/embed/captcha/verify')).headers['Content-Type'], 'application/json');
     assert.equal(calls.find(item => item.url.endsWith('/embed/playback')).headers['X-Captcha-Token'], 'verified-captcha-token');
     assert.ok(diagnostics.some(item => item.event === 'byse_pow_solved'));
