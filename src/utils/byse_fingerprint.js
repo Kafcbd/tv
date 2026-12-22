@@ -84,6 +84,9 @@ async function createByseFingerprint(origin, request, diagnostic = () => {}, use
     return state.cachedFingerprint;
   }
 
+  const identityCookie = 'byse_viewer_id=' + encodeURIComponent(state.viewerId) +
+    '; byse_device_id=' + encodeURIComponent(state.deviceId);
+
   const challenge = await request('access_challenge', origin + '/api/videos/access/challenge', 'POST', undefined, { Cookie: identityCookie });
   if (!challenge.ok || !challenge.json?.challenge_id || !challenge.json?.nonce) {
     throw new Error('Access challenge rejected (HTTP ' + challenge.status + ')');
@@ -97,8 +100,6 @@ async function createByseFingerprint(origin, request, diagnostic = () => {}, use
     indexed_db: storageId,
     cache_storage: storageId
   };
-  const identityCookie = 'byse_viewer_id=' + encodeURIComponent(state.viewerId) +
-    '; byse_device_id=' + encodeURIComponent(state.deviceId);
   const attributes = { entropy: entropyLevel(client) };
   const signature = await webcrypto.subtle.sign(
     { name: 'ECDSA', hash: 'SHA-256' },
