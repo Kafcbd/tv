@@ -39,6 +39,7 @@ async function run() {
   const originalFetch = global.fetch;
   const calls = [];
   let captchaAttempts = 0;
+  let playbackAttempts = 0;
   const response = (status, payload, setCookies = []) => ({
     ok: status >= 200 && status < 300,
     status,
@@ -65,8 +66,16 @@ async function run() {
         pow_nonce: 'test-nonce', pow_difficulty: 0, pow_token: 'pow-token', expires_in: 60
       });
     }
-    if (String(url).endsWith('/embed/captcha/verify')) return response(200, { token: 'verified-captcha-token' });
-    if (String(url).endsWith('/embed/playback')) return response(200, { playback });
+    if (String(url).endsWith('/embed/captcha/verify')) {
+      const verifyBody = JSON.parse(options.body);
+      assert.deepEqual(Object.keys(verifyBody).sort(), ['pow_token', 'solution']);
+      return response(200, { token: 'verified-captcha-token' });
+    }
+    if (String(url).endsWith('/embed/playback')) {
+      playbackAttempts += 1;
+      if (playbackAttempts === 1) return response(400, { error: 'invalid request body' });
+      return response(200, { playback });
+    }
     throw new Error('Unexpected Byse request: ' + url);
   };
 
@@ -83,7 +92,7 @@ async function run() {
     assert.equal(result.sources[0].behaviorHints.proxyHeaders.Referer, 'https://bysefujedu.com/e/testcode');
     assert.equal(result.tracks.length, 1);
     assert.equal(result.tracks[0].language, 'hu');
-    assert.equal(calls.length, 8);
+    assert.equal(calls.length, 9);
     const captchaCalls = calls.filter(item => item.url.endsWith('/embed/captcha'));
     assert.equal(captchaCalls.length, 2);
     assert.equal(captchaCalls[0].body, '{}');
@@ -93,10 +102,12 @@ async function run() {
     assert.equal(calls.some(item => item.url.endsWith('/api/videos/access/challenge')), true);
     assert.equal(calls.find(item => item.url.endsWith('/api/videos/access/challenge')).body, undefined);
     const verifyBody = JSON.parse(calls.find(item => item.url.endsWith('/embed/captcha/verify')).body);
-    assert.equal(verifyBody.fingerprint.token, 'access-token');
-    assert.equal(verifyBody.fingerprint.viewerId, 'viewer-test');
     assert.equal(verifyBody.pow_token, 'pow-token');
-    const playbackBody = JSON.parse(calls.find(item => item.url.endsWith('/embed/playback')).body);
+    assert.equal(verifyBody.solution, '0');
+    const playbackCalls = calls.filter(item => item.url.endsWith('/embed/playback'));
+    assert.equal(playbackCalls.length, 2);
+    assert.equal(playbackCalls[0].body, '{}');
+    const playbackBody = JSON.parse(playbackCalls[1].body);
     assert.equal(playbackBody.fingerprint.token, 'access-token');
     assert.equal(playbackBody.fingerprint.deviceId, 'device-test');
     const attestCall = calls.find(item => item.url.endsWith('/api/videos/access/attest'));
