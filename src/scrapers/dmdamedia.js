@@ -331,7 +331,7 @@ async function extractByseStreams(embedUrl, diagnostics = null, parentPageUrl = 
       });
       const result = await parseResponse(response);
       diag('byse_http_response', { step: label, status: result.status, ok: result.ok,
-        responseBody: result.ok ? undefined : result.body.slice(0, 4000) });
+        responseBody: result.ok ? undefined : result.body });
       return result;
     };
 
@@ -351,8 +351,8 @@ async function extractByseStreams(embedUrl, diagnostics = null, parentPageUrl = 
       diag('byse_pow_start', { videoCode, difficulty: settings.pow_difficulty || null });
       const captchaResult = await request('captcha', base + 'captcha', 'POST', {});
       if (!captchaResult.ok || !captchaResult.json) {
-        diag('byse_captcha_rejected', { videoCode, status: captchaResult.status, responseBody: captchaResult.body.slice(0, 4000) });
-        return blocked('captcha_request_rejected', { videoCode, httpStatus: captchaResult.status, responseBody: captchaResult.body.slice(0, 4000) });
+        diag('byse_captcha_rejected', { videoCode, status: captchaResult.status, responseBody: captchaResult.body });
+        return blocked('captcha_request_rejected', { videoCode, httpStatus: captchaResult.status, responseBody: captchaResult.body });
       }
       const challenge = captchaResult.json;
       if (!challenge.pow_nonce || !Number.isFinite(Number(challenge.pow_difficulty)) || !challenge.pow_token) {
@@ -370,8 +370,8 @@ async function extractByseStreams(embedUrl, diagnostics = null, parentPageUrl = 
         pow_token: challenge.pow_token, solution
       });
       if (!verifyResult.ok || !verifyResult.json) {
-        diag('byse_verify_rejected', { videoCode, status: verifyResult.status, responseBody: verifyResult.body.slice(0, 4000) });
-        return blocked('captcha_verify_rejected', { videoCode, httpStatus: verifyResult.status, responseBody: verifyResult.body.slice(0, 4000) });
+        diag('byse_verify_rejected', { videoCode, status: verifyResult.status, responseBody: verifyResult.body });
+        return blocked('captcha_verify_rejected', { videoCode, httpStatus: verifyResult.status, responseBody: verifyResult.body });
       }
       captchaToken = verifyResult.json.token || verifyResult.json.captcha_token ||
         verifyResult.json.data?.token || verifyResult.json.data?.captcha_token || null;
@@ -385,8 +385,8 @@ async function extractByseStreams(embedUrl, diagnostics = null, parentPageUrl = 
     const playbackResult = await request('playback', base + 'playback', 'POST', {},
       captchaToken ? { 'X-Captcha-Token': captchaToken } : {});
     if (!playbackResult.ok || !playbackResult.json) {
-      diag('byse_playback_rejected', { videoCode, status: playbackResult.status, responseBody: playbackResult.body.slice(0, 4000) });
-      return blocked('playback_rejected', { videoCode, httpStatus: playbackResult.status, responseBody: playbackResult.body.slice(0, 4000) });
+      diag('byse_playback_rejected', { videoCode, status: playbackResult.status, responseBody: playbackResult.body });
+      return blocked('playback_rejected', { videoCode, httpStatus: playbackResult.status, responseBody: playbackResult.body });
     }
     diag('byse_playback_ok', { videoCode });
     const decoded = decryptBysePlayback(playbackResult.json.playback || playbackResult.json);
