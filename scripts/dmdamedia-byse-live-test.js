@@ -14,11 +14,12 @@ async function run() {
 
   const steps = diagnostics
     .filter(item => item.event === 'byse_http_response')
-    .map(item => ({ step: item.step, status: item.status, ok: item.ok }));
+    .map(item => ({ step: item.step, status: item.status, ok: item.ok, responseBody: item.responseBody }));
   console.log(JSON.stringify({
     title: result?.videoTitle || null,
     blocked: result?.nativePlaybackBlocked || false,
     reason: result?.reason || null,
+    reasonDetail: result?.reasonDetail || null,
     sourceCount: result?.sources?.length || 0,
     qualities: (result?.sources || []).map(source => source.quality || source.height || null),
     audioTracks: (result?.tracks || []).map(track => ({
@@ -27,7 +28,7 @@ async function run() {
     })),
     steps,
     events: diagnostics.filter(item => /fingerprint|attest|pow|verify|playback|decrypt/.test(item.event))
-      .map(item => ({ event: item.event, confidence: item.confidence, status: item.status, reason: item.reason }))
+      .map(item => ({ event: item.event, confidence: item.confidence, status: item.status, reason: item.reason, error: item.error }))
   }, null, 2));
 
   assert.equal(result?.nativePlaybackBlocked, undefined, 'Byse native playback must not be blocked');
