@@ -32,8 +32,15 @@ async function run() {
 
   assert.equal(result?.nativePlaybackBlocked, undefined, 'Byse native playback must not be blocked');
   assert.ok(Array.isArray(result?.sources) && result.sources.length > 0, 'Byse must return at least one decrypted media source');
-  assert.ok(diagnostics.some(item => item.event === 'byse_attestation_complete'), 'P-256 attestation must complete');
-  assert.ok(diagnostics.some(item => item.event === 'byse_decrypt_ok'), 'AES-GCM playback payload must decrypt');
+  for (const event of [
+    'byse_attestation_complete',
+    'byse_pow_solved',
+    'byse_verify_ok',
+    'byse_playback_ok',
+    'byse_decrypt_ok'
+  ]) {
+    assert.ok(diagnostics.some(item => item.event === event), event + ' must complete');
+  }
 }
 
 run().catch(error => {
