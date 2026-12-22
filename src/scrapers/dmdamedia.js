@@ -410,7 +410,8 @@ async function extractByseStreams(embedUrl, diagnostics = null, parentPageUrl = 
               /^(referer|origin|user-agent)$/i.test(name) && typeof value === 'string' && value.length <= 2048
             ))
           : {};
-        const proxyHeaders = { ...headers, ...providerHeaders };
+        // The embed URL is the authoritative Referer; provider playback metadata may only supplement it.
+        const proxyHeaders = { ...providerHeaders, ...headers };
         const mime = String(source.mime_type || source.type || '').toLowerCase(), url = source.url;
         const type = /mpegurl|m3u8/i.test(mime + ' ' + url) ? 'm3u8' :
           /dash|mpd/i.test(mime + ' ' + url) ? 'mpd' : /mp4/i.test(mime + ' ' + url) ? 'mp4' : (mime || 'm3u8');
