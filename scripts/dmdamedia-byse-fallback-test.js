@@ -98,8 +98,11 @@ async function run() {
     assert.equal(attestBody.nonce, 'nonce-456');
     assert.equal(attestBody.public_key.crv, 'P-256');
     assert.equal(attestBody.public_key.kty, 'EC');
+    assert.equal(attestBody.client.platform, 'Android');
+    assert.equal(attestBody.client.pointer_type, 'touch');
+    assert.ok(attestBody.client.brand_full_versions.length >= 2);
     assert.equal(typeof attestBody.signature, 'string');
-    assert.equal(attestBody.attributes.entropy, 'low');
+    assert.equal(attestBody.attributes.entropy, 'high');
     assert.deepEqual(attestBody.storage, {});
     assert.equal(attestBody.viewer_id, '');
     assert.equal(attestBody.device_id, '');
