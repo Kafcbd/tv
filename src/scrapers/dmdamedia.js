@@ -327,7 +327,12 @@ async function extractByseStreams(embedUrl, diagnostics = null, parentPageUrl = 
     cookieJars.set(origin, cookieJar);
     const request = async (label, url, method = 'GET', body = undefined, extraHeaders = {}) => {
       const requestHeaders = { ...headers, ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}), ...extraHeaders };
-      if (cookieJar.size) requestHeaders.Cookie = [...cookieJar.entries()].map(([name, value]) => name + '=' + value).join('; ');
+      const requestCookies = new Map(cookieJar);
+      for (const pair of String(requestHeaders.Cookie || '').split(';')) {
+        const separator = pair.indexOf('=');
+        if (separator > 0) requestCookies.set(pair.slice(0, separator).trim(), pair.slice(separator + 1).trim());
+      }
+      if (requestCookies.size) requestHeaders.Cookie = [...requestCookies.entries()].map(([name, value]) => name + '=' + value).join('; ');
       const response = await fetch(url, {
         method,
         headers: requestHeaders,
