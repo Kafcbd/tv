@@ -1,42 +1,87 @@
 'use strict';
 
 const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
 const { extractByseStreams, isByseHosterUrl } = require('../src/scrapers/dmdamedia');
+
+function encryptPlayback(payload, key) {
+  const iv = Buffer.alloc(12, 7);
+  const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
+  const encrypted = Buffer.concat([cipher.update(JSON.stringify(payload), 'utf8'), cipher.final()]);
+  return {
+    version: 1,
+    key_parts: [key.toString('base64url')],
+    iv: iv.toString('base64url'),
+    payload: Buffer.concat([encrypted, cipher.getAuthTag()]).toString('base64url')
+  };
+}
 
 async function run() {
   assert.equal(isByseHosterUrl('https://bysefujedu.com/e/9ehec1ki6aed'), true);
   assert.equal(isByseHosterUrl('https://example.com/e/9ehec1ki6aed'), false);
 
+  const key = Buffer.alloc(32, 3);
+  const playback = encryptPlayback({
+    sources: [{
+      url: 'https://cdn.example.test/video/master.m3u8',
+      mime_type: 'application/vnd.apple.mpegurl',
+      quality: '1080p',
+      height: 1080,
+      headers: { Referer: 'https://bysefujedu.com/' }
+    }],
+    tracks: [
+      { language: 'hu', label: 'Magyar', url: 'https://cdn.example.test/audio/hu.m3u8' },
+      { language: 'en', label: 'English', url: 'https://cdn.example.test/audio/en.m3u8' }
+    ]
+  }, key);
+
   const originalFetch = global.fetch;
   const calls = [];
-  const response = (status, payload) => ({ ok: status >= 200 && status < 300, status, json: async () => payload });
+  const response = (status, payload) => ({
+    ok: status >= 200 && status < 300,
+    status,
+    text: async () => JSON.stringify(payload)
+  });
   global.fetch = async (url, options = {}) => {
-    calls.push({ url: String(url), headers: options.headers || {} });
-    if (String(url).endsWith('/api/videos/testcode/')) return response(404, { error: 'not found' });
-    if (String(url).endsWith('/embed/details')) return response(200, { code: 'testcode', title: 'Visszaterok S03E04 - test' });
-    if (String(url).endsWith('/embed/settings')) return response(200, { code: 'testcode', captcha_required: true, subtitle: { language: 'Hungarian' } });
+    calls.push({ url: String(url), method: options.method || 'GET', headers: options.headers || {}, body: options.body });
+    if (String(url).endsWith('/embed/details')) return response(200, {
+      code: 'testcode', title: 'Visszatérők S03E04 - test', duration_seconds: 2400
+    });
+    if (String(url).endsWith('/embed/settings')) return response(200, { captcha_required: true });
+    if (String(url).endsWith('/embed/captcha')) return response(200, {
+      pow_nonce: 'test-nonce', pow_difficulty: 0, pow_token: 'pow-token', expires_in: 60
+    });
+    if (String(url).endsWith('/embed/captcha/verify')) return response(200, { token: 'verified-captcha-token' });
+    if (String(url).endsWith('/embed/playback')) return response(200, { playback });
     throw new Error('Unexpected Byse request: ' + url);
   };
+
   try {
     const diagnostics = [];
     const parentPage = 'https://dmdamedia.hu/a_visszaterok_the100/3.evad/4.resz';
     const result = await extractByseStreams('https://bysefujedu.com/e/testcode', diagnostics, parentPage);
-    assert.equal(result.nativePlaybackBlocked, true);
-    assert.equal(result.requiresExternalFallback, undefined);
-    assert.equal(result.reason, 'captcha_required');
-    assert.equal(result.videoTitle, 'Visszaterok S03E04 - test');
-    assert.ok(diagnostics.some(item => item.event === 'byse_captcha_required'));
-    assert.equal(calls.length, 3, 'must stop after metadata/settings if an interactive CAPTCHA is required');
-    assert.equal(calls.some(item => item.url.endsWith('/embed/playback')), false, 'must not request a stream without the required player verification');
-    assert.equal(calls.some(item => /\/captcha(?:\/|$)/.test(item.url)), false, 'must not attempt CAPTCHA automation');
-    const modernCall = calls.find(item => item.url.endsWith('/embed/settings'));
-    assert.equal(modernCall.headers['X-Embed-Origin'], 'https://dmdamedia.hu');
-    assert.equal(modernCall.headers['X-Embed-Referer'], parentPage);
-    assert.equal(modernCall.headers['X-Embed-Parent'], parentPage);
+    assert.equal(result.nativePlaybackBlocked, undefined);
+    assert.equal(result.videoTitle, 'Visszatérők S03E04 - test');
+    assert.equal(result.sources.length, 1);
+    assert.equal(result.sources[0].url, 'https://cdn.example.test/video/master.m3u8');
+    assert.equal(result.sources[0].type, 'm3u8');
+    assert.equal(result.sources[0].height, 1080);
+    assert.equal(result.sources[0].behaviorHints.proxyHeaders.Referer, 'https://bysefujedu.com/e/testcode');
+    assert.equal(result.tracks.length, 1);
+    assert.equal(result.tracks[0].language, 'hu');
+    assert.equal(calls.length, 5);
+    assert.equal(calls.find(item => item.url.endsWith('/embed/captcha')).body, '{}');
+    assert.equal(calls.find(item => item.url.endsWith('/embed/captcha/verify')).headers['Content-Type'], 'application/json');
+    assert.equal(calls.find(item => item.url.endsWith('/embed/playback')).headers['X-Captcha-Token'], 'verified-captcha-token');
+    assert.ok(diagnostics.some(item => item.event === 'byse_pow_solved'));
+    assert.ok(diagnostics.some(item => item.event === 'byse_verify_ok'));
+    assert.ok(diagnostics.some(item => item.event === 'byse_playback_ok'));
+    assert.ok(diagnostics.some(item => item.event === 'byse_decrypt_ok'));
+    assert.ok(diagnostics.some(item => item.event === 'byse_sources_found'));
   } finally {
     global.fetch = originalFetch;
   }
-  console.log('DMDAMedia Byse native-playback guard tests passed.');
+  console.log('DMDAMedia Byse native PoW/playback tests passed.');
 }
 
 run().catch(error => { console.error(error); process.exitCode = 1; });
