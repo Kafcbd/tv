@@ -44,7 +44,7 @@ async function main() {
     const chunks = [...js.matchAll(/["'](\.?\/[^"']+\.js)["']/g)].map(match => match[1]);
     console.log('dynamic_chunks=' + JSON.stringify(chunks.slice(0, 60)));
     const resources = [{ url: scriptUrl, text: js }];
-    for (const chunk of [...new Set(chunks)].slice(0, 40)) {
+    for (const chunk of [...new Set(chunks)].filter(value => /videoPagesBundle/i.test(value)).slice(0, 10)) {
       const chunkUrl = new URL(chunk, scriptUrl).toString();
       const chunkResponse = await fetch(chunkUrl, {
         headers: { 'User-Agent': userAgent, Referer: embedUrl },
@@ -54,10 +54,10 @@ async function main() {
       if (chunkResponse.ok && chunkText.length > 1000) resources.push({ url: chunkUrl, text: chunkText });
     }
     for (const resource of resources) {
-      for (const marker of ['captcha/verify', 'captcha', 'pow_token', 'playback', 'fingerprint', 'api/videos', 'embed/playback']) {
+      for (const marker of ['captcha/verify', 'embed/captcha', 'pow_nonce', 'pow_token', 'X-Captcha-Token', 'playback', 'embed/playback', 'captcha']) {
         let index = resource.text.indexOf(marker);
         let shown = 0;
-        while (index >= 0 && shown < 4) {
+        while (index >= 0 && shown < 12) {
           console.log('\\n--- ' + marker + ' in ' + resource.url + ' @ ' + index + ' ---\\n' + resource.text.slice(Math.max(0, index - 1800), index + 2600));
           index = resource.text.indexOf(marker, index + marker.length);
           shown += 1;
