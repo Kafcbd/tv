@@ -16,32 +16,32 @@ function makeClientFingerprint(userAgent) {
   const version = marker ? ua.slice(marker.index + marker[0].length).split(/[ ;]/, 1)[0] : '';
   return {
     user_agent: ua,
-    architecture: '',
-    bitness: '',
-    platform: isAndroid ? 'Android' : isWindows ? 'Windows' : '',
-    platform_version: isAndroid ? ((ua.match(/Android ([0-9.]+)/i) || [])[1] || '') : isWindows ? '10.0.0' : '',
-    model: '',
+    architecture: undefined,
+    bitness: undefined,
+    platform: isAndroid ? 'Android' : isWindows ? 'Windows' : undefined,
+    platform_version: isAndroid ? ((ua.match(/Android ([0-9.]+)/i) || [])[1] || undefined) : isWindows ? '10.0.0' : undefined,
+    model: undefined,
     ua_full_version: version,
     brand_full_versions: version ? [
       { brand: 'Google Chrome', version },
       { brand: 'Chromium', version }
     ] : [],
     pixel_ratio: 1,
-    screen_width: 0,
-    screen_height: 0,
+    screen_width: isAndroid ? 1080 : 1920,
+    screen_height: isAndroid ? 2340 : 1080,
     color_depth: 24,
     languages: ['hu-HU', 'hu', 'en-US', 'en'],
     timezone: 'Europe/Budapest',
     hardware_concurrency: 4,
     device_memory: 4,
     touch_points: isAndroid ? 5 : 0,
-    webgl_vendor: '',
-    webgl_renderer: '',
-    webgl_params_hash: '',
-    canvas_hash: '',
-    audio_hash: '',
-    fonts_hash: '',
-    codecs_hash: '',
+    webgl_vendor: undefined,
+    webgl_renderer: undefined,
+    webgl_params_hash: undefined,
+    canvas_hash: undefined,
+    audio_hash: undefined,
+    fonts_hash: undefined,
+    codecs_hash: undefined,
     media_devices: [],
     pointer_type: isAndroid ? 'touch' : 'mouse',
     extra: { vendor: 'Google Inc.', appVersion: ua.startsWith('Mozilla/') ? ua.slice(8) : ua }
@@ -67,11 +67,12 @@ async function createByseFingerprint(origin, request, diagnostic = () => {}, use
     const pair = await webcrypto.subtle.generateKey(
       { name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']
     );
+    const exportedJwk = await webcrypto.subtle.exportKey('jwk', pair.publicKey);
     state = {
       viewerId: crypto.randomUUID(),
       deviceId: crypto.randomUUID(),
       privateKey: pair.privateKey,
-      publicKey: await webcrypto.subtle.exportKey('jwk', pair.publicKey),
+      publicKey: { kty: 'EC', crv: 'P-256', x: exportedJwk.x, y: exportedJwk.y },
       cachedFingerprint: null,
       cachedExpiry: 0
     };
