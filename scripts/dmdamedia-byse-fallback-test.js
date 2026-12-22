@@ -103,7 +103,10 @@ async function run() {
     assert.equal(playbackCalls.length, 1);
     const playbackBody = JSON.parse(playbackCalls[0].body);
     assert.equal(playbackBody.fingerprint.token, 'access-token');
-    assert.equal(playbackBody.fingerprint.deviceId, 'device-test');
+    assert.equal(playbackBody.fingerprint.viewer_id, 'viewer-test');
+    assert.equal(playbackBody.fingerprint.device_id, 'device-test');
+    assert.equal(playbackBody.fingerprint.confidence, 'medium');
+    assert.equal('expiresAt' in playbackBody.fingerprint, false);
     const attestCall = calls.find(item => item.url.endsWith('/api/videos/access/attest'));
     const attestBody = JSON.parse(attestCall.body);
     assert.equal(attestCall.headers.Cookie, 'byse_session=session-123');
