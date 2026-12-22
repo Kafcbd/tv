@@ -9,47 +9,7 @@ function base64url(value) {
 }
 
 function makeClientFingerprint(userAgent) {
-  const ua = String(userAgent || 'Mozilla/5.0 (Linux; Android 15; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36');
-  const versionMatch = ua.match(/Chrome\/([0-9.]+)/i);
-  const version = versionMatch?.[1] || '131.0.0.0';
-  const platformVersion = (ua.match(/Android ([0-9.]+)/i) || [])[1] || '15';
-  const architecture = /Android/i.test(ua) ? 'arm' : 'x86';
-  const bitness = '64';
-  const seed = [ua, platformVersion, architecture, bitness].join('|');
-  const hash = label => crypto.createHash('sha256').update(label + '|' + seed).digest('hex');
-  return {
-    user_agent: ua,
-    architecture,
-    bitness,
-    platform: 'Android',
-    platform_version: platformVersion,
-    model: '',
-    ua_full_version: version,
-    brand_full_versions: [
-      { brand: 'Not_A Brand', version: '24.0.0.0' },
-      { brand: 'Chromium', version },
-      { brand: 'Google Chrome', version }
-    ],
-    pixel_ratio: 3,
-    screen_width: 360,
-    screen_height: 780,
-    color_depth: 24,
-    languages: ['hu-HU', 'hu', 'en-US', 'en'],
-    timezone: 'Europe/Budapest',
-    hardware_concurrency: 8,
-    device_memory: 8,
-    touch_points: 10,
-    webgl_vendor: 'Google Inc.',
-    webgl_renderer: 'ANGLE (Google, Vulkan 1.3.0)',
-    webgl_params_hash: hash('webgl-params'),
-    canvas_hash: hash('canvas'),
-    audio_hash: hash('audio'),
-    fonts_hash: hash('fonts'),
-    codecs_hash: hash('codecs'),
-    media_devices: ['audioinput', 'audiooutput', 'videoinput'],
-    pointer_type: 'touch',
-    extra: { vendor: 'Google Inc.', appVersion: ua.startsWith('Mozilla/') ? ua.slice(8) : ua }
-  };
+  return { user_agent: String(userAgent || '') };
 }
 
 function entropyLevel(client) {
@@ -60,9 +20,11 @@ function entropyLevel(client) {
     client.device_memory,
     client.pointer_type,
     client.fonts_hash,
-    client.webgl_vendor || client.webgl_renderer
-  ].filter(Boolean).length;
-  if (!client.brand_full_versions?.length) return 'low';
+    client.webgl_renderer,
+    client.webgl_params_hash
+  ].filter(value => typeof value === 'string' ? value.length > 0 : typeof value === 'number' && value > 0).length;
+  const hasUserAgentData = Array.isArray(client.brand_full_versions) && client.brand_full_versions.length > 0;
+  if (!hasUserAgentData) return 'low';
   return signals < 3 ? 'medium' : 'high';
 }
 
@@ -74,10 +36,10 @@ async function createByseFingerprint(origin, request, diagnostic = () => {}, use
     );
     const exportedJwk = await webcrypto.subtle.exportKey('jwk', pair.publicKey);
     state = {
-      viewerId: crypto.randomUUID(),
-      deviceId: crypto.randomUUID(),
+      viewerId: '',
+      deviceId: '',
       privateKey: pair.privateKey,
-      publicKey: { kty: 'EC', crv: 'P-256', x: exportedJwk.x, y: exportedJwk.y },
+      publicKey: exportedJwk,
       cachedFingerprint: null,
       cachedExpiry: 0
     };
@@ -89,22 +51,20 @@ async function createByseFingerprint(origin, request, diagnostic = () => {}, use
     return state.cachedFingerprint;
   }
 
-  const identityCookie = 'byse_viewer_id=' + encodeURIComponent(state.viewerId) +
-    '; byse_device_id=' + encodeURIComponent(state.deviceId);
 
-  const challenge = await request('access_challenge', origin + '/api/videos/access/challenge', 'POST', undefined, { Cookie: identityCookie });
+  const challenge = await request('access_challenge', origin + '/api/videos/access/challenge', 'POST');
   if (!challenge.ok || !challenge.json?.challenge_id || !challenge.json?.nonce) {
     throw new Error('Access challenge rejected (HTTP ' + challenge.status + ')');
   }
 
   const client = makeClientFingerprint(userAgent);
   const storageId = state.viewerId + ':' + state.deviceId;
-  const storage = {
-    cookie: state.viewerId,
-    local_storage: state.viewerId,
-    indexed_db: storageId,
-    cache_storage: storageId
-  };
+  const storage = {};
+  if (state.viewerId) storage.local_storage = state.viewerId;
+  if (state.viewerId || state.deviceId) {
+    storage.indexed_db = storageId;
+    storage.cache_storage = storageId;
+  }
   const attributes = { entropy: entropyLevel(client) };
   const signature = await webcrypto.subtle.sign(
     { name: 'ECDSA', hash: 'SHA-256' },
@@ -122,7 +82,7 @@ async function createByseFingerprint(origin, request, diagnostic = () => {}, use
     storage,
     attributes
   };
-  const attest = await request('access_attest', origin + '/api/videos/access/attest', 'POST', attestBody, { Cookie: identityCookie });
+  const attest = await request('access_attest', origin + '/api/videos/access/attest', 'POST', attestBody);
   if (!attest.ok || !attest.json) {
     throw new Error('Access attestation rejected (HTTP ' + attest.status + '): ' + String(attest.body || '').slice(0, 3000));
   }
@@ -130,10 +90,12 @@ async function createByseFingerprint(origin, request, diagnostic = () => {}, use
   const token = data.token || attest.json.token;
   if (!token) throw new Error('Access attestation response has no token');
 
+  state.viewerId = data.viewer_id || state.viewerId || '';
+  state.deviceId = data.device_id || state.deviceId || '';
   const result = {
     token,
-    viewer_id: data.viewer_id || state.viewerId,
-    device_id: data.device_id || state.deviceId,
+    viewer_id: state.viewerId,
+    device_id: state.deviceId,
     confidence: data.confidence ?? null,
     expires_at: data.expires_at ?? null
   };
