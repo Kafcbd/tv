@@ -378,7 +378,11 @@ async function extractByseStreams(embedUrl, diagnostics = null, parentPageUrl = 
 
     if (settings.captcha_required === true) {
       diag('byse_pow_start', { videoCode, difficulty: settings.pow_difficulty || null });
-      const captchaResult = await request('captcha', base + 'captcha', 'POST', { fingerprint });
+      let captchaResult = await request('captcha', base + 'captcha', 'POST', {});
+      if (!captchaResult.ok && captchaResult.status === 400) {
+        diag('byse_captcha_retry_with_fingerprint', { videoCode, responseBody: captchaResult.body });
+        captchaResult = await request('captcha_with_fingerprint', base + 'captcha', 'POST', { fingerprint });
+      }
       if (!captchaResult.ok || !captchaResult.json) {
         diag('byse_captcha_rejected', { videoCode, status: captchaResult.status, responseBody: captchaResult.body });
         return blocked('captcha_request_rejected', { videoCode, httpStatus: captchaResult.status, responseBody: captchaResult.body });
