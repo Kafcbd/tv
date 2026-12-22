@@ -97,7 +97,7 @@ async function run() {
     assert.equal(attestBody.public_key.crv, 'P-256');
     assert.equal(attestBody.public_key.kty, 'EC');
     assert.equal(typeof attestBody.signature, 'string');
-    assert.equal(attestBody.attributes.entropy, 'medium');
+    assert.equal(attestBody.attributes.entropy, 'high');
     assert.equal(attestBody.storage.cookie, attestBody.viewer_id);
     assert.equal(attestBody.storage.local_storage, attestBody.viewer_id);
     assert.equal(attestBody.storage.indexed_db, attestBody.viewer_id + ':' + attestBody.device_id);
