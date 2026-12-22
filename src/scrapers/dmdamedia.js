@@ -316,7 +316,7 @@ async function extractByseStreams(embedUrl, diagnostics = null, parentPageUrl = 
     let parentOrigin = '';
     try { parentOrigin = parentPageUrl ? new URL(parentPageUrl).origin : ''; } catch {}
     const headers = {
-      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+      'User-Agent': 'Mozilla/5.0 (Linux; Android 15; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36',
       'Referer': raw, 'Accept': 'application/json', 'Origin': origin,
       ...(parentOrigin ? { 'X-Embed-Origin': parentOrigin } : {}),
       ...(parentPageUrl ? { 'X-Embed-Referer': parentPageUrl, 'X-Embed-Parent': parentPageUrl } : {})
