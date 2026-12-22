@@ -58,7 +58,8 @@ function entropyLevel(client) {
     client.fonts_hash,
     client.webgl_vendor || client.webgl_renderer
   ].filter(Boolean).length;
-  return signals < 3 || !client.brand_full_versions?.length ? 'low' : 'medium';
+  if (!client.brand_full_versions?.length) return 'low';
+  return signals < 3 ? 'medium' : 'high';
 }
 
 async function createByseFingerprint(origin, request, diagnostic = () => {}, userAgent = '') {
