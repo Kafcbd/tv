@@ -54,11 +54,11 @@ async function main() {
       if (chunkResponse.ok && chunkText.length > 1000) resources.push({ url: chunkUrl, text: chunkText });
     }
     for (const resource of resources) {
-      for (const marker of ['captcha/verify', 'embed/captcha', 'pow_nonce', 'pow_token', 'X-Captcha-Token', 'playback', 'embed/playback', 'captcha']) {
+      for (const marker of ['Mt=async', 'Ct=', 'Va=async', 'Pa=async', 'captcha/verify', 'embed/captcha', 'pow_nonce', 'pow_token', 'X-Captcha-Token', 'playback', 'embed/playback', 'captcha']) {
         let index = resource.text.indexOf(marker);
         let shown = 0;
         while (index >= 0 && shown < 12) {
-          console.log('\\n--- ' + marker + ' in ' + resource.url + ' @ ' + index + ' ---\\n' + resource.text.slice(Math.max(0, index - 1800), index + 2600));
+          console.log('\\n--- ' + marker + ' in ' + resource.url + ' @ ' + index + ' ---\\n' + resource.text.slice(Math.max(0, index - 1800), index + (marker.endsWith('=async') ? 6500 : 2600)));
           index = resource.text.indexOf(marker, index + marker.length);
           shown += 1;
         }
