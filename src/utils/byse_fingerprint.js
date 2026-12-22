@@ -9,7 +9,35 @@ function base64url(value) {
 }
 
 function makeClientFingerprint(userAgent) {
-  return { user_agent: String(userAgent || '') };
+  const ua = String(userAgent || '');
+  const versionMatch = ua.match(/Chrome\/([0-9.]+)/i);
+  const version = versionMatch?.[1] || '';
+  const platformVersion = (ua.match(/Android ([0-9.]+)/i) || [])[1] || '';
+  return {
+    user_agent: ua,
+    architecture: 'arm',
+    bitness: '64',
+    platform: 'Android',
+    platform_version: platformVersion,
+    model: '',
+    ua_full_version: version,
+    brand_full_versions: version ? [
+      { brand: 'Not_A Brand', version: '24.0.0.0' },
+      { brand: 'Chromium', version },
+      { brand: 'Google Chrome', version }
+    ] : [],
+    pixel_ratio: 3,
+    screen_width: 360,
+    screen_height: 780,
+    color_depth: 24,
+    languages: ['hu-HU', 'hu', 'en-US', 'en'],
+    timezone: 'Europe/Budapest',
+    hardware_concurrency: 8,
+    device_memory: 8,
+    touch_points: 10,
+    pointer_type: 'touch',
+    extra: { vendor: 'Google Inc.', appVersion: ua.startsWith('Mozilla/') ? ua.slice(8) : ua }
+  };
 }
 
 function entropyLevel(client) {
