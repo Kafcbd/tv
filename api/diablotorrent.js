@@ -533,7 +533,7 @@ module.exports = async function handler(req, res) {
 
     if (action === "search") {
       const q = String(query.q || "").trim().slice(0, 160);
-      const imdb = String(query.imdb || "").trim().match(/^tt\\d{5,12}$/i)?.[0] || "";
+      const imdb = String(query.imdb || "").trim().match(/^tt\d{5,12}$/i)?.[0] || "";
       if (!q && !imdb) return sendJson(res, 400, { error: "Missing q or valid IMDb ID" });
       const params = new URLSearchParams();
       for (const category of CATEGORIES) params.append("category[]", String(category));
