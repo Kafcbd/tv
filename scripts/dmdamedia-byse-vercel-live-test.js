@@ -35,7 +35,7 @@ async function run() {
   assert.equal(result.ok, true, 'DMDAMedia provider test must complete');
   assert.ok(result.count > 0, 'Dexter S01E01 must return at least one DMDAMedia stream');
   assert.ok((result.streams || []).some(stream =>
-    stream.source === 'dmdamedia' && stream.url && /^https?:\\/\\//i.test(stream.url)
+    stream.source === 'dmdamedia' && (String(stream.url || '').startsWith('http://') || String(stream.url || '').startsWith('https://'))
   ), 'Dexter must return a playable HTTP(S) DMDAMedia stream');
 }
 run().catch(error => {
