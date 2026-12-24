@@ -336,10 +336,46 @@ async function extractByseStreams(embedUrl, diagnostics = null, parentPageUrl = 
         const separator = pair.indexOf('=');
         if (separator > 0) requestCookies.set(pair.slice(0, separator).trim(), pair.slice(separator + 1).trim());
       }
-      if (requestCookies.size) requestHeaders.Cookie = [...requestCookies.entries()].map(([name, value]) => name + '=' + value).join('; ');
+      delete requestHeaders.Cookie;
+
+      // Byse's access API intermittently rejects the default fetch TLS fingerprint.
+      // Try the same TLS transport already used successfully for DMDAMedia pages first.
+      try {
+        const tlsResponse = await netmoziFetchWithRedirects(url, {
+          method,
+          headers: requestHeaders,
+          body: body !== undefined ? JSON.stringify(body) : undefined,
+          referer: requestHeaders.Referer || raw,
+          clientIp
+        }, requestCookies, 2);
+        for (const [name, value] of requestCookies.entries()) cookieJar.set(name, value);
+        const tlsBody = String(tlsResponse?.body || '');
+        let tlsJson = null;
+        try { tlsJson = tlsBody ? JSON.parse(tlsBody) : null; } catch {}
+        const tlsResult = {
+          ok: Number(tlsResponse?.statusCode) >= 200 && Number(tlsResponse?.statusCode) < 300,
+          status: Number(tlsResponse?.statusCode) || 0,
+          body: tlsBody,
+          json: tlsJson
+        };
+        diag('byse_tls_response', { step: label, status: tlsResult.status, ok: tlsResult.ok });
+        if (tlsResult.ok && tlsResult.json) {
+          diag('byse_http_response', { step: label, transport: 'tls', status: tlsResult.status, ok: true });
+          return tlsResult;
+        }
+        diag('byse_tls_fallback', { step: label, status: tlsResult.status });
+      } catch (error) {
+        diag('byse_tls_error', { step: label, error: error?.message || String(error) });
+      }
+
+      // Standard fetch fallback preserves the previous resolver path.
+      const fetchHeaders = { ...requestHeaders };
+      if (requestCookies.size) {
+        fetchHeaders.Cookie = [...requestCookies.entries()].map(([name, value]) => name + '=' + value).join('; ');
+      }
       const response = await fetch(url, {
         method,
-        headers: requestHeaders,
+        headers: fetchHeaders,
         ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
         redirect: 'follow',
         credentials: 'include',
@@ -354,11 +390,10 @@ async function extractByseStreams(embedUrl, diagnostics = null, parentPageUrl = 
         if (separator > 0) cookieJar.set(pair.slice(0, separator).trim(), pair.slice(separator + 1).trim());
       }
       const result = await parseResponse(response);
-      diag('byse_http_response', { step: label, status: result.status, ok: result.ok,
+      diag('byse_http_response', { step: label, transport: 'fetch', status: result.status, ok: result.ok,
         responseBody: result.ok ? undefined : result.body });
       return result;
     };
-
     diag('byse_details_start', { videoCode });
     const detailsResult = await request('details', base + 'details');
     const settingsResult = await request('settings', base + 'settings');
