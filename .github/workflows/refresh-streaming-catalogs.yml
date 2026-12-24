@@ -1,0 +1,74 @@
+name: Daily FilmTár streaming catalog refresh
+
+on:
+  schedule:
+    # Twice daily (UTC) so every streaming shelf is refreshed after the 6h app cache expires.
+    - cron: '17 3,15 * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: filmtar-streaming-catalog-refresh
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Fetch all 132 Hungarian streaming shelves from the live preview
+        env:
+          FILMTAR_BASE_URL: https://tv-git-merge-optimized-magyar-addon-kafcbd.vercel.app
+        run: |
+          node --input-type=module <<'NODE'
+          const base = process.env.FILMTAR_BASE_URL.replace(/\\/+$/, '');
+          const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+          const get = async (url, label) => {
+            let lastError;
+            for (let attempt = 1; attempt <= 4; attempt++) {
+              try {
+                const response = await fetch(url, {
+                  headers: { 'Cache-Control': 'no-cache', 'Pragma': 'no-cache' },
+                  signal: AbortSignal.timeout(25000)
+                });
+                if (response.ok) return response;
+                lastError = new Error(`${label}: HTTP ${response.status}`);
+                if (![429, 500, 502, 503, 504].includes(response.status)) break;
+              } catch (error) {
+                lastError = error;
+              }
+              await sleep(attempt * 2500);
+            }
+            throw lastError || new Error(`${label}: request failed`);
+          };
+
+          const manifestResponse = await get(`${base}/manifest.json`, 'manifest');
+          const manifest = await manifestResponse.json();
+          const catalogs = (manifest.catalogs || []).filter(item =>
+            typeof item.id === 'string' && item.id.startsWith('hu-stream-') &&
+            (item.type === 'movie' || item.type === 'series')
+          );
+          if (catalogs.length !== 132) {
+            throw new Error(`Expected 132 streaming catalogs, received ${catalogs.length}`);
+          }
+
+          let refreshed = 0;
+          let failed = 0;
+          for (const catalog of catalogs) {
+            const url = `${base}/catalog/${catalog.type}/${encodeURIComponent(catalog.id)}.json`;
+            try {
+              const response = await get(url, catalog.id);
+              const payload = await response.json();
+              if (!Array.isArray(payload.metas)) throw new Error(`${catalog.id}: invalid catalog payload`);
+              refreshed++;
+              console.log(`OK ${catalog.id}: ${payload.metas.length} items`);
+            } catch (error) {
+              failed++;
+              console.error(`FAIL ${catalog.id}: ${error.message}`);
+            }
+            // Keep TMDB/IMDb resolution traffic controlled; each catalog resolves its own IMDb IDs.
+            await sleep(350);
+          }
+
+          console.log(`Streaming refresh complete: ${refreshed}/${catalogs.length} refreshed, ${failed} failed.`);
+          if (failed > 0) process.exitCode = 1;
+          NODE
