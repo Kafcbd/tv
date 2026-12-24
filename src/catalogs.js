@@ -225,12 +225,12 @@ const CATALOG_DEFINITIONS = [
     defaultEnabled: true
   })),
   {
-    id: 'hu-live-channel-switcher-test',
+    id: 'hu-channel-switcher-test',
     name: '🧪 Élő TV – Csatornaváltó teszt',
     type: 'series',
     category: 'livetv',
     description: 'Kísérleti Live TV lejátszás: a lejátszó Epizódok listájában minden csatorna elérhető.',
-    coverImageUrl: `${(process.env.HOST_URL || 'https://tv-git-merge-optimized-magyar-addon-kafcbd.vercel.app').replace(/\\/+$/, '')}/elotv/hu-live-channel-switcher-test.png`,
+    coverImageUrl: `${(process.env.HOST_URL || 'https://tv-git-merge-optimized-magyar-addon-kafcbd.vercel.app').replace(/\\/+$/, '')}/elotv/hu-channel-switcher-test.png`,
     defaultEnabled: true
   },
   {
