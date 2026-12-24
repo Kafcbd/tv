@@ -221,6 +221,7 @@ const CATALOG_DEFINITIONS = [
     type: 'movie',
     category: 'livetv',
     description: c.description,
+    coverImageUrl: `${(process.env.HOST_URL || 'https://tv-git-merge-optimized-magyar-addon-kafcbd.vercel.app').replace(/\\/$/, '')}/elotv/${c.id}.png`,
     defaultEnabled: true
   })),
   {
@@ -229,6 +230,7 @@ const CATALOG_DEFINITIONS = [
     type: 'series',
     category: 'classics',
     description: '30 ellenőrzött magyar retro sorozat és klasszikus az MTVA archívumából + Magyar népmesék.',
+    coverImageUrl: `${(process.env.HOST_URL || 'https://tv-git-merge-optimized-magyar-addon-kafcbd.vercel.app').replace(/\\/$/, '')}/elotv/hu-mediaklikk-classics.png`,
     defaultEnabled: true
   },
 
@@ -914,6 +916,7 @@ function getEnabledManifestCatalogs(configuredCatalogIds = null) {
     type: c.type,
     id: c.id,
     name: c.name,
+    ...(c.coverImageUrl ? { coverImageUrl: c.coverImageUrl } : {}),
     extra: [
       { name: 'skip', isRequired: false },
       ...((c.category !== 'livetv' && (c.type === 'movie' || c.type === 'series'))
