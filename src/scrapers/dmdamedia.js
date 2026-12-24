@@ -340,7 +340,7 @@ async function extractByseStreams(embedUrl, diagnostics = null, parentPageUrl = 
 
       // Byse's access API intermittently rejects the default fetch TLS fingerprint.
       // Try the same TLS transport already used successfully for DMDAMedia pages first.
-      try {
+      if (globalThis.__byseDisableTlsTransport !== true) try {
         const tlsResponse = await netmoziFetchWithRedirects(url, {
           method,
           headers: requestHeaders,
