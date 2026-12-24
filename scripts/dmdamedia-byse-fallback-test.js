@@ -77,7 +77,7 @@ async function run() {
   try {
     const diagnostics = [];
     const parentPage = 'https://dmdamedia.hu/a_visszaterok_the100/3.evad/4.resz';
-    const result = await extractByseStreams('https://bysefujedu.com/e/testcode', diagnostics, parentPage);
+    const result = await extractByseStreams('https://bysefujedu.com/e/testcode', diagnostics, parentPage, '203.0.113.42');
     assert.equal(result.nativePlaybackBlocked, undefined);
     assert.equal(result.videoTitle, 'Visszatérők S03E04 - test');
     assert.equal(result.sources.length, 1);
@@ -133,6 +133,9 @@ async function run() {
     );
     assert.equal(signatureValid, true, 'attestation signature must verify against the challenge nonce');
     assert.ok(calls.every(item => item.credentials === 'include'));
+    assert.ok(calls.every(item => item.headers['X-Forwarded-For'] === '203.0.113.42'));
+    assert.ok(calls.every(item => item.headers['X-Real-IP'] === '203.0.113.42'));
+    assert.ok(calls.every(item => item.headers['Client-IP'] === '203.0.113.42'));
     assert.equal(calls.find(item => item.url.endsWith('/embed/captcha/verify')).headers['Content-Type'], 'application/json');
     assert.equal(calls.find(item => item.url.endsWith('/embed/playback')).headers['X-Captcha-Token'], 'verified-captcha-token');
     assert.ok(diagnostics.some(item => item.event === 'byse_pow_solved'));
