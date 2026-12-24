@@ -24,6 +24,7 @@ const { scrapeSorozatCC } = require('./scrapers/sorozat_cc');
 const { scrapeFilmi } = require('./scrapers/filmi');
 const { scrapeMozigo24 } = require('./scrapers/mozigo24');
 const { shouldWarnCommunityUpload } = require('./matching/community-warning');
+const { resolveLiveTvLineupEpisode } = require('./live-tv-lineup');
 
 const FAST_SCRAPER_IDS = new Set([
   'videa',
@@ -398,6 +399,7 @@ function getManifest(config = {}) {
     'tvmaze:',
     'onlinestream-live-',
     'mediaklikk-live-',
+    'hu-live-lineup-',
     'mediaklikk:',
     'title:'
   ];
@@ -415,6 +417,7 @@ function getManifest(config = {}) {
         'title:',
         'onlinestream-live-',
         'mediaklikk-live-',
+        'hu-live-lineup-',
         'mediaklikk:',
         'tmdb:',
         'title:',
@@ -474,6 +477,27 @@ async function getStreams(type, rawId, config = {}) {
     id = decodeURIComponent(id);
   } catch (e) {}
   id = id.replace(/\.json$/, '');
+
+  // Experimental: represent live channels as series episodes so the stock player episode panel can switch channels.
+  const lineupEpisode = type === 'series' ? resolveLiveTvLineupEpisode(id, config.hostUrl) : null;
+  if (lineupEpisode) {
+    const channel = lineupEpisode.channel;
+    const [onlineStreams, epg] = await Promise.all([
+      getOnlineStreamStreams(channel.id, config.clientIp, config.hostUrl, config),
+      getChannelEpg(channel.name, channel.id).catch(() => null)
+    ]);
+    const streams = onlineStreams.length > 0
+      ? onlineStreams
+      : await getLiveChannelStreams(channel.id, config.clientIp, config.hostUrl);
+    const epgBanner = formatEpgStreamBanner(epg);
+    const enrichedStreams = epgBanner
+      ? streams.map(stream => ({
+          ...stream,
+          title: stream.title ? `${epgBanner}\\n${stream.title}` : epgBanner
+        }))
+      : streams;
+    return { streams: prependVercelNoticeIfNeeded(enrichedStreams, config) };
+  }
 
   // 1. Handle Live TV channels (OnlineStream + MTVA MédiaKlikk) with live EPG banner in parallel
   if (type === 'tv' || type === 'channel' || (id && (id.startsWith('onlinestream-live-') || id.startsWith('mediaklikk-live-')))) {
