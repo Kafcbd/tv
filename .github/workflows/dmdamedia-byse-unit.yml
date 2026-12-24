@@ -24,3 +24,5 @@ jobs:
         run: node scripts/byse-pow-test.js
       - name: Test Byse fingerprint and encrypted playback flow
         run: node scripts/dmdamedia-byse-fallback-test.js
+
+# Endpoint probe included in the unit diagnostic run.
