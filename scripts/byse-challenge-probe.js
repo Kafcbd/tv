@@ -27,3 +27,5 @@ const code = '7tzp3c9kr0zl';
     }
   }
 })().catch(error => { console.error(error); process.exitCode = 1; });
+
+// Probe endpoint matrix includes host and method combinations.
