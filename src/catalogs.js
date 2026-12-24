@@ -433,6 +433,8 @@ function buildStreamingDiscoverQuery(catalogId, type, { today = getHungarianToda
     language: 'hu-HU',
     watch_region: 'HU',
     with_watch_providers: String(spec.providerId),
+    // Only titles included with a Hungarian subscription; exclude rent/buy-only availability.
+    with_watch_monetization_types: 'flatrate',
     include_adult: 'false',
     sort_by: isNew ? `${dateField}.desc` : (isTop ? 'vote_average.desc' : 'popularity.desc'),
     'vote_count.gte': isTop ? (isSeries ? '150' : '300') : (isNew ? (isSeries ? '3' : '5') : (isSeries ? '15' : '25')),
