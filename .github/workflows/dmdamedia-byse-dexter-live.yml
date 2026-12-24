@@ -19,5 +19,5 @@ jobs:
           node-version: 20
       - name: Install dependencies
         run: npm install
-      - name: Run live Dexter and known-good Byse diagnostics
-        run: node scripts/dmdamedia-byse-dexter-multi-live-test.js
+      - name: Run Dexter Byse live test from Vercel runtime
+        run: node scripts/dmdamedia-byse-vercel-live-test.js
