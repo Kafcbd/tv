@@ -119,7 +119,7 @@ async function request(origin, url, referer, label, method = 'GET', body) {
       new RegExp('Wt\\s*=\\s*\\(', 'gi'),
       new RegExp('baseURL', 'gi'),
       new RegExp('apiBase', 'gi'),
-      new RegExp('https://[^\\"\\']+', 'gi')
+      new RegExp('https://', 'gi')
     ];
     const snippets = [];
     for (const pattern of patterns) {
