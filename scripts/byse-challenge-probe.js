@@ -148,6 +148,21 @@ async function request(origin, url, referer, label, method = 'GET', body) {
   }
 
 
+
+  const powBundle = await request(frame.origin, frame.origin + '/assets/pow-vUyNeC_7.js', frame.href, 'pow_bundle_targeted');
+  if (powBundle?.text) {
+    const source = powBundle.text;
+    console.log(JSON.stringify({ label: 'pow_bundle_exports', tail: source.slice(-2400) }));
+    for (const term of ['Oe=', 'hs=', 'pow_nonce', 'difficulty', 'argon2', 'sha256', 'blake3', 'nonce']) {
+      const snippets = [];
+      let at = -1, count = 0;
+      while ((at = source.indexOf(term, at + 1)) >= 0 && count++ < 5) {
+        snippets.push(source.slice(Math.max(0, at - 240), Math.min(source.length, at + 500)));
+      }
+      if (snippets.length) console.log(JSON.stringify({ label: 'pow_algorithm_scan', term, snippets }));
+    }
+  }
+
   for (const [label, origin] of [
     ['frame_minimal_challenge', frame.origin],
     ['source_minimal_challenge', sourceOrigin]
