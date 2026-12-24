@@ -125,8 +125,9 @@ function resolveLiveTvLineupEpisode(videoId, hostUrl) {
   if (!Number.isInteger(episodeNumber) || episodeNumber < 1) return null;
 
   const channels = getLiveTvLineupChannels(hostUrl);
+  const selectedChannel = channels.find(item => item.id === channelId);
   const channel = channels[episodeNumber - 1];
-  if (!channel) return null;
+  if (!selectedChannel || !channel) return null;
 
   return {
     metaId: LIVE_TV_LINEUP_PREFIX + match[1],
