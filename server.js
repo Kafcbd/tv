@@ -450,10 +450,10 @@ async function handleCatalog(req, res) {
         const etag = `W/"${crypto.createHash('sha1').update(json).digest('hex').slice(0, 16)}"`;
         const cacheControl = isLiveCatalog
           ? 'public, max-age=180, s-maxage=180, stale-while-revalidate=60'
-          : (metas.length === 0
-              ? 'public, max-age=120, s-maxage=300'
-              : (isStreamingCatalog
-                  ? 'public, max-age=21600, s-maxage=21600, stale-while-revalidate=604800'
+          : (isStreamingCatalog
+              ? 'public, max-age=0, s-maxage=0, stale-while-revalidate=0'
+              : (metas.length === 0
+                  ? 'public, max-age=120, s-maxage=300'
                   : (normSearch
                       ? 'public, max-age=1800, s-maxage=7200, stale-while-revalidate=86400'
                       : 'public, max-age=86400, s-maxage=86400, stale-while-revalidate=604800')));
