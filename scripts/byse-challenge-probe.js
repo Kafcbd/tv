@@ -1,9 +1,9 @@
 'use strict';
 
-const sourceHost = 'bysefujedu.com';
+const sourceOrigin = 'https://bysefujedu.com';
 const code = '7tzp3c9kr0zl';
-const sourceOrigin = 'https://' + sourceHost;
 const sourceEmbed = sourceOrigin + '/e/' + code;
+const parentPage = 'https://dmdamedia.hu/dexter/1.evad/1.resz';
 const jars = new Map();
 
 function jarFor(origin) {
@@ -11,7 +11,7 @@ function jarFor(origin) {
   return jars.get(origin);
 }
 
-function cookieHeader(origin) {
+function cookiesFor(origin) {
   return [...jarFor(origin).entries()].map(([name, value]) => name + '=' + value).join('; ');
 }
 
@@ -26,17 +26,20 @@ function saveCookies(origin, headers) {
   }
 }
 
-async function probe(origin, referer, label, path, method = 'GET', body) {
+async function request(origin, url, referer, label, method = 'GET', body) {
   const headers = {
     'User-Agent': 'Mozilla/5.0 (Linux; Android 15; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36',
     'Accept': 'application/json, text/plain, */*',
     'Origin': origin,
     'Referer': referer,
-    ...(cookieHeader(origin) ? { Cookie: cookieHeader(origin) } : {}),
+    'X-Embed-Origin': 'https://dmdamedia.hu',
+    'X-Embed-Referer': parentPage,
+    'X-Embed-Parent': parentPage,
+    ...(cookiesFor(origin) ? { Cookie: cookiesFor(origin) } : {}),
     ...(body !== undefined ? { 'Content-Type': 'application/json' } : {})
   };
   try {
-    const response = await fetch(origin + path, {
+    const response = await fetch(url, {
       method, headers,
       ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
       redirect: 'manual',
@@ -47,48 +50,53 @@ async function probe(origin, referer, label, path, method = 'GET', body) {
     let json = null;
     try { json = text ? JSON.parse(text) : null; } catch {}
     console.log(JSON.stringify({
-      origin, label, method, status: response.status,
+      label, status: response.status,
       contentType: response.headers.get('content-type'),
       location: response.headers.get('location'),
       cookieNames: [...jarFor(origin).keys()],
-      body: text.slice(0, 900),
+      body: text.slice(0, 500),
       jsonKeys: json && typeof json === 'object' ? Object.keys(json) : [],
       embedFrameUrl: json?.embed_frame_url || null
     }));
-    return json;
+    return { response, text, json };
   } catch (error) {
-    console.log(JSON.stringify({ origin, label, method, error: error.message }));
+    console.log(JSON.stringify({ label, error: error.message }));
     return null;
   }
 }
 
 (async () => {
-  const details = await probe(
-    sourceOrigin, sourceEmbed, 'source_details',
-    '/api/videos/' + encodeURIComponent(code) + '/embed/details'
+  const detail = await request(
+    sourceOrigin,
+    sourceOrigin + '/api/videos/' + encodeURIComponent(code) + '/embed/details',
+    sourceEmbed,
+    'source_details'
   );
-  await probe(
-    sourceOrigin, sourceEmbed, 'source_settings',
-    '/api/videos/' + encodeURIComponent(code) + '/embed/settings'
-  );
-
-  const frameUrl = details?.embed_frame_url;
-  if (!frameUrl) {
-    console.log(JSON.stringify({ label: 'frame_origin_probe', skipped: 'details did not return embed_frame_url' }));
-    return;
-  }
+  const frameUrl = detail?.json?.embed_frame_url;
+  if (!frameUrl) throw new Error('Byse details did not return embed_frame_url');
   const frame = new URL(frameUrl);
-  const frameOrigin = frame.origin;
-  const frameReferer = frame.href;
-
-  await probe(frameOrigin, frameReferer, 'frame_page', frame.pathname + frame.search);
-  await probe(frameOrigin, frameReferer, 'frame_access_challenge_post', '/api/videos/access/challenge', 'POST', {});
-  await probe(frameOrigin, frameReferer, 'frame_embed_captcha_post',
-    '/api/videos/' + encodeURIComponent(code) + '/embed/captcha', 'POST', {});
-  await probe(frameOrigin, frameReferer, 'frame_details',
-    '/api/videos/' + encodeURIComponent(code) + '/embed/details');
-  await probe(sourceOrigin, sourceEmbed, 'source_access_challenge_post',
-    '/api/videos/access/challenge', 'POST', {});
-  await probe(sourceOrigin, sourceEmbed, 'source_embed_captcha_post',
-    '/api/videos/' + encodeURIComponent(code) + '/embed/captcha', 'POST', {});
+  const framePage = await request(frame.origin, frame.href, parentPage, 'frame_page');
+  if (framePage?.text) {
+    const assets = [...framePage.text.matchAll(/<script[^>]+src=["']([^"']+\.js(?:\?[^"']*)?)["']/gi)]
+      .map(match => new URL(match[1], frame.origin).href);
+    console.log(JSON.stringify({ label: 'frontend_assets', count: assets.length, assets }));
+    for (const asset of assets.slice(0, 8)) {
+      const loaded = await request(frame.origin, asset, frame.href, 'frontend_asset');
+      if (!loaded?.text) continue;
+      const source = loaded.text;
+      const patterns = [/access\/challenge/gi, /captcha\/verify/gi, /embed\/captcha/gi, /\/playback/gi, /embed\/details/gi];
+      const snippets = [];
+      for (const pattern of patterns) {
+        let match, count = 0;
+        while ((match = pattern.exec(source)) && count++ < 4) {
+          snippets.push(source.slice(Math.max(0, match.index - 220), Math.min(source.length, match.index + 420)));
+        }
+      }
+      console.log(JSON.stringify({ label: 'frontend_routes', asset, snippets }));
+    }
+  }
+  await request(frame.origin, frame.origin + '/api/videos/access/challenge', frame.href, 'frame_access_challenge');
+  await request(frame.origin, frame.origin + '/api/videos/' + encodeURIComponent(code) + '/embed/captcha', frame.href, 'frame_captcha', 'POST', {});
+  await request(sourceOrigin, sourceOrigin + '/api/videos/access/challenge', sourceEmbed, 'source_access_challenge');
+  await request(sourceOrigin, sourceOrigin + '/api/videos/' + encodeURIComponent(code) + '/embed/captcha', sourceEmbed, 'source_captcha', 'POST', {});
 })().catch(error => { console.error(error); process.exitCode = 1; });
