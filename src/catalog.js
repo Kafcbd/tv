@@ -14,6 +14,12 @@ const {
 const { searchNetMozi, getNetMoziMovieMeta, getNetMoziSeriesEpisodes } = require('./scrapers/netmozi');
 const { fetchCatalogItems, rotateWeekly } = require('./catalogs');
 const { getOnlineStreamChannels, getOnlineStreamMeta } = require('./scrapers/onlinestream');
+const {
+  LIVE_TV_LINEUP_CATALOG_ID,
+  LIVE_TV_LINEUP_PREFIX,
+  getLiveTvLineupCatalogItems,
+  buildLiveTvLineupMeta
+} = require('./live-tv-lineup');
 const { getChannelEpg, formatEpgMetaText } = require('./epg');
 const { createBoundedCache } = require('./cache');
 const { fetchOnianimeCatalogItems } = require('./scrapers/onianime');
@@ -355,6 +361,9 @@ const CATALOG_SEARCH_CACHE = createBoundedCache({ maxEntries: 100, ttlMs: SEARCH
 async function searchCatalog(type, query, catalogId = null, extra = {}) {
   const skipNum = typeof extra === 'number' ? extra : (extra?.skip || 0);
   const trimmedQuery = String(query || '').trim();
+  if (catalogId === LIVE_TV_LINEUP_CATALOG_ID) {
+    return getLiveTvLineupCatalogItems(extra?.hostUrl || process.env.HOST_URL || 'http://127.0.0.1:7000', trimmedQuery, skipNum);
+  }
   const isDynamicShelf = Boolean(catalogId && (
     catalogId.startsWith('hu-trending-') ||
     catalogId.startsWith('hu-cinema-') ||
@@ -931,6 +940,9 @@ async function getMeta(type, id, hostUrl = null) {
 }
 
 async function fetchMetaUncached(type, id, baseHost) {
+  if (type === 'series' && id.startsWith(LIVE_TV_LINEUP_PREFIX)) {
+    return buildLiveTvLineupMeta(id, baseHost);
+  }
   if (type === 'tv' || type === 'channel' || (id && (id.startsWith('onlinestream-live-') || id.startsWith('mediaklikk-live-')))) {
     const onlineMeta = getOnlineStreamMeta(id, baseHost);
     let liveResult = onlineMeta;

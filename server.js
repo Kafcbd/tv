@@ -631,7 +631,7 @@ async function handleStream(req, res) {
       return copy;
     });
 
-    const isLive = type === 'tv' || type === 'channel' || cleanId.startsWith('onlinestream-live-') || cleanId.startsWith('mediaklikk-live-');
+    const isLive = type === 'tv' || type === 'channel' || cleanId.startsWith('onlinestream-live-') || cleanId.startsWith('mediaklikk-live-') || cleanId.startsWith('hu-live-lineup-');
     const hasEphemeralDMDAMediaStream = cleanStreams.some(stream => {
       if (stream?.source !== 'dmdamedia' || !stream.url) return false;
       try {

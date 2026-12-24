@@ -225,6 +225,15 @@ const CATALOG_DEFINITIONS = [
     defaultEnabled: true
   })),
   {
+    id: 'hu-channel-switcher-test',
+    name: '🧪 Élő TV – Csatornaváltó teszt',
+    type: 'series',
+    category: 'livetv',
+    description: 'Kísérleti Live TV lejátszás: a lejátszó Epizódok listájában minden csatorna elérhető.',
+    coverImageUrl: `${(process.env.HOST_URL || 'https://tv-git-merge-optimized-magyar-addon-kafcbd.vercel.app').replace(/\\/+$/, '')}/elotv/hu-channel-switcher-test.png`,
+    defaultEnabled: true
+  },
+  {
     id: 'hu-mediaklikk-classics',
     name: '🏛️ MédiaKlikk Klasszikusok (MTVA)',
     type: 'series',
