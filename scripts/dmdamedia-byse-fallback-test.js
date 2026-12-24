@@ -97,7 +97,7 @@ async function run() {
     assert.equal(captchaBody.fingerprint.token, 'access-token');
     assert.equal(captchaBody.fingerprint.viewerId, 'viewer-test');
     assert.equal(calls.some(item => item.url.endsWith('/api/videos/access/challenge')), true);
-    assert.equal(calls.find(item => item.url.endsWith('/api/videos/access/challenge')).body, undefined);
+    assert.equal(calls.find(item => item.url.endsWith('/api/videos/access/challenge')).body, '{}');
     const verifyBody = JSON.parse(calls.find(item => item.url.endsWith('/embed/captcha/verify')).body);
     assert.equal(verifyBody.pow_token, 'pow-token');
     assert.equal(verifyBody.solution, '0');
