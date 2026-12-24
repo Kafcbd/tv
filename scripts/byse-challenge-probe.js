@@ -95,6 +95,30 @@ async function request(origin, url, referer, label, method = 'GET', body) {
       console.log(JSON.stringify({ label: 'frontend_routes', asset, snippets }));
     }
   }
+
+  for (const assetPath of [
+    '/assets/videoPagesBundle-BMETAW6D.js',
+    '/assets/pow-vUyNeC_7.js',
+    '/assets/frontPagesBundle-Cc-1fwCd.js'
+  ]) {
+    const loaded = await request(frame.origin, frame.origin + assetPath, frame.href, 'application_chunk');
+    if (!loaded?.text) continue;
+    const source = loaded.text;
+    const patterns = [
+      /access\\/challenge/gi, /captcha\\/verify/gi, /embed\\/captcha/gi,
+      /\\/playback/gi, /embed\\/details/gi, /api\\/videos/gi,
+      /pow_nonce/gi, /pow_difficulty/gi, /sessionToken/gi
+    ];
+    const snippets = [];
+    for (const pattern of patterns) {
+      let match, count = 0;
+      while ((match = pattern.exec(source)) && count++ < 8) {
+        snippets.push(source.slice(Math.max(0, match.index - 260), Math.min(source.length, match.index + 520)));
+      }
+    }
+    console.log(JSON.stringify({ label: 'chunk_route_scan', assetPath, sourceLength: source.length, snippets }));
+  }
+
   await request(frame.origin, frame.origin + '/api/videos/access/challenge', frame.href, 'frame_access_challenge');
   await request(frame.origin, frame.origin + '/api/videos/' + encodeURIComponent(code) + '/embed/captcha', frame.href, 'frame_captcha', 'POST', {});
   await request(sourceOrigin, sourceOrigin + '/api/videos/access/challenge', sourceEmbed, 'source_access_challenge');
