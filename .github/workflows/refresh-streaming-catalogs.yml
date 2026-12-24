@@ -20,7 +20,7 @@ jobs:
           FILMTAR_BASE_URL: https://tv-git-merge-optimized-magyar-addon-kafcbd.vercel.app
         run: |
           node --input-type=module <<'NODE'
-          const base = process.env.FILMTAR_BASE_URL.replace(/\\/+$/, '');
+          const base = process.env.FILMTAR_BASE_URL.replace(/\/+$/, '');
           const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
           const get = async (url, label) => {
             let lastError;
