@@ -11,7 +11,7 @@ const {
 
 const host = 'https://example.test';
 const channels = getLiveTvLineupChannels(host);
-assert.ok(channels.length >= 100, `expected at least 100 live channels, got ${channels.length}`);
+assert.ok(channels.length >= 150, `expected at least 150 live channels, got ${channels.length}`);
 
 const catalog = getLiveTvLineupCatalogItems(host, '', 0);
 assert.ok(catalog.length > 0, 'lineup catalog should return channel entries');
