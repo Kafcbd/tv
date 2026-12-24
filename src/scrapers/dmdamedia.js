@@ -290,7 +290,7 @@ function decryptBysePlayback(playback) {
   } catch { return null; }
 }
 
-async function extractByseStreams(embedUrl, diagnostics = null, parentPageUrl = null) {
+async function extractByseStreams(embedUrl, diagnostics = null, parentPageUrl = null, clientIp = null) {
   const diag = (event, details = {}) => {
     if (Array.isArray(diagnostics)) diagnostics.push({ event, ...details });
   };
@@ -313,9 +313,15 @@ async function extractByseStreams(embedUrl, diagnostics = null, parentPageUrl = 
     const videoCode = idMatch[1], origin = parsed.origin;
     let parentOrigin = '';
     try { parentOrigin = parentPageUrl ? new URL(parentPageUrl).origin : ''; } catch {}
+    const forwardedIp = String(clientIp || '').trim();
     const headers = {
       'User-Agent': 'Mozilla/5.0 (Linux; Android 15; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36',
       'Referer': raw, 'Accept': 'application/json', 'Origin': origin,
+      ...(forwardedIp ? {
+        'X-Forwarded-For': forwardedIp,
+        'X-Real-IP': forwardedIp,
+        'Client-IP': forwardedIp
+      } : {}),
       ...(parentOrigin ? { 'X-Embed-Origin': parentOrigin } : {}),
       ...(parentPageUrl ? { 'X-Embed-Referer': parentPageUrl, 'X-Embed-Parent': parentPageUrl } : {})
     };
@@ -682,7 +688,7 @@ async function scrapeDMDAMedia(meta) {
               }
             } else if (/videa\.hu|videakid\.hu|indavideo\.hu|ok\.ru|rpm(?:share|stream|vid)/i.test(iframeSrc) || isSupportedDMDAMediaHosterUrl(iframeSrc)) {
               if (isByseHosterUrl(iframeSrc)) {
-                const byseData = await extractByseStreams(iframeSrc, diagnostics, targetUrl);
+                const byseData = await extractByseStreams(iframeSrc, diagnostics, targetUrl, clientIp);
                 if (byseData?.sources?.length) {
                   if (!isValidRuntime(byseData.duration, meta)) {
                     diag('byse_stream_discarded', { requestedTitle: hu, foundTitle: byseData.videoTitle, reason: 'runtime_mismatch', duration: byseData.duration, runtimeMinutes: meta.runtimeMinutes });
