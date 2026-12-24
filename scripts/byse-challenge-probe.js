@@ -105,9 +105,15 @@ async function request(origin, url, referer, label, method = 'GET', body) {
     if (!loaded?.text) continue;
     const source = loaded.text;
     const patterns = [
-      /access\\/challenge/gi, /captcha\\/verify/gi, /embed\\/captcha/gi,
-      /\\/playback/gi, /embed\\/details/gi, /api\\/videos/gi,
-      /pow_nonce/gi, /pow_difficulty/gi, /sessionToken/gi
+      new RegExp('access/challenge', 'gi'),
+      new RegExp('captcha/verify', 'gi'),
+      new RegExp('embed/captcha', 'gi'),
+      new RegExp('/playback', 'gi'),
+      new RegExp('embed/details', 'gi'),
+      new RegExp('api/videos', 'gi'),
+      new RegExp('pow_nonce', 'gi'),
+      new RegExp('pow_difficulty', 'gi'),
+      new RegExp('sessionToken', 'gi')
     ];
     const snippets = [];
     for (const pattern of patterns) {
