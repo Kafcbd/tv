@@ -1,0 +1,24 @@
+name: DMDAMedia Byse unit regressions
+
+on:
+  push:
+    branches:
+      - merge/optimized-magyar-addon
+  workflow_dispatch:
+
+jobs:
+  byse-unit:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Install dependencies
+        run: npm install
+      - name: Test Byse proof-of-work solver
+        run: node scripts/byse-pow-test.js
+      - name: Test Byse fingerprint and encrypted playback flow
+        run: node scripts/dmdamedia-byse-fallback-test.js
