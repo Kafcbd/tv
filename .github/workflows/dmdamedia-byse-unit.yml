@@ -18,6 +18,8 @@ jobs:
           node-version: 20
       - name: Install dependencies
         run: npm install
+      - name: Probe Byse access challenge hosts and methods
+        run: node scripts/byse-challenge-probe.js
       - name: Test Byse proof-of-work solver
         run: node scripts/byse-pow-test.js
       - name: Test Byse fingerprint and encrypted playback flow
