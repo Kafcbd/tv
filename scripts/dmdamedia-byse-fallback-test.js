@@ -37,6 +37,8 @@ async function run() {
   }, key);
 
   const originalFetch = global.fetch;
+  const originalDisableTls = globalThis.__byseDisableTlsTransport;
+  globalThis.__byseDisableTlsTransport = true;
   const calls = [];
   let captchaAttempts = 0;
   const response = (status, payload, setCookies = []) => ({
@@ -145,6 +147,8 @@ async function run() {
     assert.ok(diagnostics.some(item => item.event === 'byse_sources_found'));
   } finally {
     global.fetch = originalFetch;
+    if (originalDisableTls === undefined) delete globalThis.__byseDisableTlsTransport;
+    else globalThis.__byseDisableTlsTransport = originalDisableTls;
   }
   console.log('DMDAMedia Byse native PoW/playback tests passed.');
 }
