@@ -62,7 +62,7 @@ for (const [provider,providerId] of providers) {
   assert.equal(popularMovie.params.get('watch_region'),'HU');
   assert.equal(popularMovie.params.get('language'),'hu-HU');
   assert.equal(popularMovie.params.get('include_adult'),'false');
-  assert.equal(popularMovie.params.has('with_watch_monetization_types'),false,'monetization filter intentionally removed');
+  assert.equal(popularMovie.params.get('with_watch_monetization_types'),'flatrate','streaming catalogs must only include subscription titles');
   const popularSeries=buildStreamingDiscoverQuery(`hu-stream-${provider}-popular-series`,'series',{today:'2026-12-08'});
   assert.equal(popularSeries.endpoint,'discover/tv');
   assert.equal(popularSeries.params.get('vote_count.gte'),'15');
