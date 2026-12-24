@@ -99,7 +99,8 @@ async function request(origin, url, referer, label, method = 'GET', body) {
   for (const assetPath of [
     '/assets/videoPagesBundle-BMETAW6D.js',
     '/assets/pow-vUyNeC_7.js',
-    '/assets/frontPagesBundle-Cc-1fwCd.js'
+    '/assets/frontPagesBundle-Cc-1fwCd.js',
+    '/assets/index-BtAl4LEK.js'
   ]) {
     const loaded = await request(frame.origin, frame.origin + assetPath, frame.href, 'application_chunk');
     if (!loaded?.text) continue;
@@ -113,7 +114,12 @@ async function request(origin, url, referer, label, method = 'GET', body) {
       new RegExp('api/videos', 'gi'),
       new RegExp('pow_nonce', 'gi'),
       new RegExp('pow_difficulty', 'gi'),
-      new RegExp('sessionToken', 'gi')
+      new RegExp('sessionToken', 'gi'),
+      new RegExp('cr\\s*=\\s*\\(', 'gi'),
+      new RegExp('Wt\\s*=\\s*\\(', 'gi'),
+      new RegExp('baseURL', 'gi'),
+      new RegExp('apiBase', 'gi'),
+      new RegExp('https://[^\\"\\']+', 'gi')
     ];
     const snippets = [];
     for (const pattern of patterns) {
