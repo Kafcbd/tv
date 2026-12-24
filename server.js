@@ -2069,6 +2069,13 @@ app.get('/api/provider-test', async (req, res) => {
           episode
         };
     if (!meta) throw new Error('A metaadat nem oldható fel.');
+    // The provider-test endpoint receives episode coordinates separately from the IMDb ID.
+    // getMediaMeta resolves the show metadata only, so preserve the requested episode here.
+    meta.type = type;
+    if (type === 'series') {
+      if (season !== null) meta.season = season;
+      if (episode !== null) meta.episode = episode;
+    }
     meta.hostUrl = getHostUrl(req);
     meta.clientIp = clientIp;
     meta.diagnostics = req.query.debug === '1' ? [] : null;
