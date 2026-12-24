@@ -33,5 +33,6 @@ const lastEpisode = resolveLiveTvLineupEpisode(`${metaId}:1:${channels.length}`,
 assert.equal(lastEpisode.channel.id, channels[channels.length - 1].id);
 assert.equal(resolveLiveTvLineupEpisode(`${metaId}:2:1`, host), null);
 assert.equal(resolveLiveTvLineupEpisode('not-a-lineup:1:1', host), null);
+assert.equal(resolveLiveTvLineupEpisode('hu-live-lineup-not-a-real-channel:1:1', host), null);
 
 console.log(`Live TV lineup unit checks passed (${channels.length} channels).`);
