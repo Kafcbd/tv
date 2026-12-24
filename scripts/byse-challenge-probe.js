@@ -147,6 +147,28 @@ async function request(origin, url, referer, label, method = 'GET', body) {
     }
   }
 
+
+  for (const [label, origin] of [
+    ['frame_minimal_challenge', frame.origin],
+    ['source_minimal_challenge', sourceOrigin]
+  ]) {
+    try {
+      const response = await fetch(origin + '/api/videos/access/challenge', {
+        method: 'POST',
+        credentials: 'include',
+        signal: AbortSignal.timeout(12000)
+      });
+      const body = await response.text();
+      console.log(JSON.stringify({
+        label, status: response.status,
+        contentType: response.headers.get('content-type'),
+        body: body.slice(0, 700)
+      }));
+    } catch (error) {
+      console.log(JSON.stringify({ label, error: error.message }));
+    }
+  }
+
   await request(frame.origin, frame.origin + '/api/videos/access/challenge', frame.href, 'frame_access_challenge');
   await request(frame.origin, frame.origin + '/api/videos/' + encodeURIComponent(code) + '/embed/captcha', frame.href, 'frame_captcha', 'POST', {});
   await request(sourceOrigin, sourceOrigin + '/api/videos/access/challenge', sourceEmbed, 'source_access_challenge');
