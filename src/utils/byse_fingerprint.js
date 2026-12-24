@@ -80,7 +80,7 @@ async function createByseFingerprint(origin, request, diagnostic = () => {}, use
   }
 
 
-  const challenge = await request('access_challenge', origin + '/api/videos/access/challenge', 'POST');
+  const challenge = await request('access_challenge', origin + '/api/videos/access/challenge', 'POST', {});
   if (!challenge.ok || !challenge.json?.challenge_id || !challenge.json?.nonce) {
     throw new Error('Access challenge rejected (HTTP ' + challenge.status + ')');
   }
