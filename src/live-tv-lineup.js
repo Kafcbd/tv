@@ -4,7 +4,7 @@ const { getOnlineStreamChannels } = require('./scrapers/onlinestream');
 const { LIVE_CHANNELS } = require('./scrapers/mediaklikk');
 
 const LIVE_TV_LINEUP_PREFIX = 'hu-live-lineup-';
-const LIVE_TV_LINEUP_CATALOG_ID = 'hu-live-channel-switcher-test';
+const LIVE_TV_LINEUP_CATALOG_ID = 'hu-channel-switcher-test';
 
 function getLiveTvLineupChannels(hostUrl) {
   const onlineChannels = getOnlineStreamChannels('all', '', hostUrl);
