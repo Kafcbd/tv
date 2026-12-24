@@ -131,6 +131,22 @@ async function request(origin, url, referer, label, method = 'GET', body) {
     console.log(JSON.stringify({ label: 'chunk_route_scan', assetPath, sourceLength: source.length, snippets }));
   }
 
+
+  const apiOrigin = 'https://api.byse.sx';
+  await request(apiOrigin, apiOrigin + '/api/videos/access/challenge', frame.href, 'api_domain_access_challenge');
+  await request(apiOrigin, apiOrigin + '/api/videos/' + encodeURIComponent(code) + '/embed/details', frame.href, 'api_domain_details');
+  const indexChunk = await request(frame.origin, frame.origin + '/assets/index-BtAl4LEK.js', frame.href, 'frontend_index_config');
+  if (indexChunk?.text) {
+    for (const term of ['api.byse.sx', 'location.origin', 'apiBaseUrl', 'baseURL', 'const C=', 'C=()=>', 'C=']) {
+      const snippets = [];
+      let at = -1, count = 0;
+      while ((at = indexChunk.text.indexOf(term, at + 1)) >= 0 && count++ < 6) {
+        snippets.push(indexChunk.text.slice(Math.max(0, at - 240), Math.min(indexChunk.text.length, at + 520)));
+      }
+      if (snippets.length) console.log(JSON.stringify({ label: 'index_config_scan', term, snippets }));
+    }
+  }
+
   await request(frame.origin, frame.origin + '/api/videos/access/challenge', frame.href, 'frame_access_challenge');
   await request(frame.origin, frame.origin + '/api/videos/' + encodeURIComponent(code) + '/embed/captcha', frame.href, 'frame_captcha', 'POST', {});
   await request(sourceOrigin, sourceOrigin + '/api/videos/access/challenge', sourceEmbed, 'source_access_challenge');
